@@ -191,7 +191,7 @@ function buildRoster(){
     const b=document.createElement('button'); b.id='fl'+i; b.setAttribute('aria-pressed','false'); b.setAttribute('aria-label',f.name);
     b.innerHTML=`<span class="mkw"></span><span class="no"><b></b><small></small></span>${op.ground?groundSupplyTile(f):'<span class="bar"><i></i></span>'}`;
     b.addEventListener('click',e=>{ if(b._dragged){ b._dragged=false; return; } if(!f.alive) return;
-      if(op.ground&&groundWorkAiming==='edit'&&groundEditMode==='delete'&&groundFrontDeleteUnit(f))return;
+      if(op.ground&&groundWorkAiming==='edit'&&groundEditMode==='delete'&&(groundAirPatrolDetach(f)||groundFrontDeleteUnit(f)))return;
       if(e.shiftKey) toggleMulti(f); else { const t=orderTargets(); select(t.length===1&&t[0]===f?null:f); } });
     dragSource(b,f);
     /* the corner triangle: 自動交戦/命令優先 for this fleet */
@@ -400,6 +400,7 @@ function saveUndo(t){
   const units=(front?.units||t).map(f=>({
     f,order:copyOrder(f.order?.groundSupplyMove?null:f.order,f),queue:f.queue.map(o=>copyOrder(o)),strike:f.strike,sync:f.syncSpeed,
     ...(op.ground?{
+      groundAirPatrol:f.groundAirPatrol,groundAirPatrolRecallTarget:f.groundAirPatrolRecallTarget,groundAirPatrolReturning:f.groundAirPatrolReturning,
       groundFrontAway:f.groundFrontAway,groundFrontEngagement:f.groundFrontEngagement?{...f.groundFrontEngagement}:null,
       groundFrontRecallTarget:f.groundFrontRecallTarget,
       groundLine:f.groundLine,groundDeployed:f.groundDeployed,groundPost:f.post.clone(),groundStance:f.stance,groundGiving:f.groundGiving,
@@ -417,6 +418,12 @@ function undo(){
   if(front)groundFrontRestore(front,units);
   for(const s of units){
     const f=s.f;
+    // 帰投中でも所属だけは戻す。飛行と補給の状態は既存のUndo条件に従う。
+    if(op.ground&&f.alive&&!f.groundExited){
+      f.groundAirPatrol=s.groundAirPatrol;
+      f.groundAirPatrolRecallTarget=s.groundAirPatrolRecallTarget;
+      f.groundAirPatrolReturning=s.groundAirPatrolReturning;
+    }
     if(!f.alive||op.ground&&(f.embarked||!groundCommandAllowed(f,'undo')))continue;
     npcAutoPlayer([f]);
     if(op.ground){groundCancelWork(f);f.groundAreaSalvo=null;f.groundGiving=null;f.groundSupplyTrip=null;}

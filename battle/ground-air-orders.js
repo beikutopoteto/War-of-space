@@ -130,7 +130,7 @@ function groundAirEngagementSpace(pos,sectorKm){
 function groundAirClearanceToEdge(p,space){
  const board=groundAirEdgeClearance(p);
  if(!space)return board;
- return Math.min(board,p.x-space.minX,space.maxX-p.x,p.z-space.minZ,space.maxZ-p.z);
+ return Math.min(board,p.x-space.minX,space.maxX-p.x,p.z-space.minZ,space.maxZ-p.z,space.clearance?.(p)??Infinity);
 }
 function groundAirInwardYaw(b){
  const center=b.engagementSpace?.center;
@@ -156,6 +156,7 @@ function groundAirSquadTrack(f){
   const shift=f.pos.clone().sub(existing.last);
   for(const b of existing.bodies){
    b.pos.add(shift);b.route=null;b.phase=null;b.navKey=null;b.turnInward=false;b.legYaw=null;
+   if(b.patrolMission)groundAirPatrolLeave(b);
    if(!existing.elapsed)b.yaw=yaw;
   }
   if(support){
@@ -224,11 +225,11 @@ function groundAirBoundaryYaw(b,yaw,radius,margin){
  if(b.turnInward&&clear&&Math.abs(groundAirAngleDelta(b.yaw,inward))<Math.PI/4)b.turnInward=false;
  return b.turnInward?inward:yaw;
 }
-function groundAirFly(b,dt,cruise,rules,yaw,pitch,route=null,heights=null,pitchRules=rules,clearanceKm=rules.ground.lowKm){
+function groundAirFly(b,dt,cruise,rules,yaw,pitch,route=null,heights=null,pitchRules=rules,clearanceKm=rules.ground.lowKm,patrolSpeed=null){
  const {clamp,degToRad}=THREE.MathUtils,old=b.pos.clone(),oldYaw=b.yaw,oldHeight=groundAirPhysicalY(old);
  const pitchLimit=degToRad(pitchRules.maxPitchDeg),pitchStep=degToRad(pitchRules.pitchRateDeg)*dt;
  b.pitch+=clamp(clamp(pitch,-pitchLimit,pitchLimit)-b.pitch,-pitchStep,pitchStep);
- const goal=cruise*(1+b.variation-rules.pitchSpeedFactor*Math.sin(b.pitch));
+ const goal=patrolSpeed===null?cruise*(1+b.variation-rules.pitchSpeedFactor*Math.sin(b.pitch)):patrolSpeed/Math.cos(b.pitch);
  b.speed=clamp(b.speed+(goal-b.speed)*(1-Math.exp(-rules.speedResponse*dt)),cruise*rules.minSpeedFactor,cruise*rules.maxSpeedFactor);
  const horizontal=b.speed*Math.cos(b.pitch);
  let distance=horizontal*dt;
@@ -514,9 +515,20 @@ function groundAirNavigate(f,b,point,key,i,dt,cruise,rules,heights,arrivalYaw){
 }
 function groundAirSquadTarget(f,previous){
  if(f.groundAirState||f.order?.type==='move')return null;
- const ready=t=>t?.alive&&t.team!==f.team&&!t.embarked&&!groundAbsent(t)&&groundManualTargetAllowed(f,t);
+ const ready=(t,source=f)=>t?.alive&&t.team!==f.team&&!t.embarked&&!groundAbsent(t)&&groundManualTargetAllowed(source,t);
  if(f.order?.type==='attack')return ready(f.order.target)?f.order.target:null;
- if(f.stance==='evade'||f.groundHoldFire||f.silent)return null;
+ if(f.groundHoldFire||f.silent)return null;
+ if(f.groundAirPatrol){
+  if(!groundAirPatrolReady(f)||f.groundAirPatrolReturning)return null;
+  const source=f.groundKind==='attack'&&f.band!=='low'?{...f,band:'low'}:f;
+  const recalled=f.groundAirPatrolRecallTarget;
+  if(recalled&&(!ready(recalled,source)||!groundAirPatrolTarget(f,recalled,recalled)))f.groundAirPatrolRecallTarget=null;
+  const allowed=t=>ready(t,source)&&t!==f.groundAirPatrolRecallTarget&&groundAirPatrolTarget(f,t,previous);
+  const space=f.groundAirSquad?.engagementSpace;
+  if(allowed(previous)&&(!space?.clearance||groundAirClearanceToEdge(previous.pos,space)>=0))return previous;
+  return groundSelectEnemy(f,t=>t!==previous&&allowed(t));
+ }
+ if(f.stance==='evade')return null;
  const track=f.groundAirSquad;
  const inGroundPass=track?.target===previous&&track.aim&&(!track.airTarget||track.wasPass)&&
   track.bodies.some((b,i)=>f.bodies[i].alive&&['align','approach','pull','dive'].includes(b.phase));
@@ -543,15 +555,19 @@ function groundAirSquadStep(f,dt){
  if(!(Number.isFinite(dt)&&dt>0))return true;
  const track=groundAirSquadTrack(f),rules=groundRuleSet().airCombat,cruise=rules.cruiseKmSec[f.groundKind]*GROUND_SCALE;
  const target=groundAirSquadTarget(f,track.target),visible=target&&groundSeenBy(f.team,target),order=f.order;
+ const patrolFight=target&&!order?f.groundAirPatrol||null:null;
+ const patrolAir=!!(patrolFight&&groundUsesAirRange(f,target));
  const fighter=f.groundKind==='fighter',limits=fighter?rules.air:rules.air.attack;
  const airRange=!!target&&groundUsesAirRange(f,target),low=!!target&&groundAirLowTarget(target,rules);
+ if(patrolFight&&!airRange&&f.groundKind==='attack'){f.band='low';f.bandTo=null;}
  const wasPass=airRange&&!low&&target.groundKind==='was'&&target.band==='low';
  const air=airRange&&!low,strafe=low&&airRange||!!target&&fighter&&!airRange;
  const escape=air&&f.groundKind==='attack'&&target.groundKind==='fighter';
  const pass=wasPass?{lowKm:groundBandHeight('low')/GROUND_SCALE,
   climbKm:groundBandHeight('low')/GROUND_SCALE+rules.wasPass.climbAboveKm,levelPass:true}:strafe?rules.strafe:null;
  const intercept=air&&fighter&&target.groundKind==='supportAircraft'&&target.band==='high';
- if(track.target!==target||track.airTarget!==air||track.strafing!==strafe||track.wasPass!==wasPass||track.intercept!==intercept){
+ if(track.target!==target||track.patrolFight!==patrolFight||track.patrolStance!==(patrolAir?f.stance:null)||track.airTarget!==air||track.strafing!==strafe||track.wasPass!==wasPass||track.intercept!==intercept){
+  track.patrolFight=patrolFight;track.patrolStance=patrolAir?f.stance:null;
   track.target=target;track.airTarget=air;track.strafing=strafe;track.wasPass=wasPass;track.intercept=intercept;track.aim=null;track.searchContact=null;track.engagementSpace=null;track.elapsed=0;track.pairs=[{pass:0},{pass:0}];
   for(const b of track.bodies){
    b.phase=null;b.route=null;b.entryYaw=null;b.entryDir=null;b.entryAim=null;b.pass=0;b.strafeBody=null;b.engagementSpace=null;b.nav=null;b.navKey=null;b.turnInward=false;b.legYaw=null;b.interceptFired=false;
@@ -567,7 +583,8 @@ function groundAirSquadStep(f,dt){
  }
  if(visible||searchContact){
   if(!track.engagementSpace){
-   track.engagementSpace=groundAirEngagementSpace(f.pos,rules.sectorKm);
+   const space=groundAirEngagementSpace(patrolFight?target.pos:f.pos,rules.sectorKm);
+   track.engagementSpace=patrolAir?groundAirPatrolFightSpace(f,target,space):space;
    for(const b of track.bodies){
     b.engagementSpace=track.engagementSpace;b.nav=null;b.navKey=null;b.turnInward=false;
    }
@@ -578,6 +595,7 @@ function groundAirSquadStep(f,dt){
  const heights=air&&!intercept&&!wasPass&&(!fighter||track.aim)?{min:(limits.minHeightKm??-Infinity)*GROUND_SCALE,max:limits.maxHeightKm*GROUND_SCALE}:null;
  if(fighter)f.band=track.aim&&!intercept?'low':'high';
  const path=order?.type==='move'?order.path:null,point=path?.points[path.atIndex];
+ const patrol=!track.aim&&f.groundAirPatrol&&groundAirPatrolReady(f);
  const before=f.pos.clone(),live=track.bodies.filter((b,i)=>f.bodies[i].alive);
  if(!live.length)return true;
  const firstPair=f.bodies.findIndex(b=>b.alive)>>1;
@@ -587,6 +605,14 @@ function groundAirSquadStep(f,dt){
    if(!f.bodies[i].alive)continue;
    const pairIndex=(i>>1)-firstPair,wingIndex=(i%2)&&f.bodies[i-1]?.alive?1:0;
    const delay=pairIndex*rules.pairDelaySec+wingIndex*rules.wingDelaySec;
+   if(patrol){groundAirPatrolFly(f,b,i,step,cruise,rules,heights);continue;}
+   if(patrolAir&&groundAirClearanceToEdge(b.pos,track.engagementSpace)<0){
+    // 区画外から来た機は先に周回へ合流し、範囲内に入ってから追撃する。
+    b.phase=null;b.route=null;groundAirPatrolFly(f,b,i,step,cruise,rules,heights);
+    b.engagementSpace=track.engagementSpace;
+    continue;
+   }
+   if(b.patrolMission)groundAirPatrolLeave(b);
    if(track.aim&&track.elapsed>=delay){
     if(escape){groundAttackFighterPass(b,step,cruise,rules,heights);continue;}
     if(air&&!wasPass&&!visible){groundAirNavigate(f,b,track.aim,searchContact||target,i,step,cruise,rules,heights,searchContact?.yaw);continue;}

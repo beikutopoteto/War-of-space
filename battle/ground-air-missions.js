@@ -162,12 +162,16 @@ function groundSupportStep(f,dt){
  if(!f.groundAirState&&!f.groundBombRun&&order?.type==='attack'&&groundManualTargetAllowed(f,order.target)&&groundSeenBy(f.team,order.target)&&
     (f.groundStrikeCooldown||0)<=1e-8)groundBombPrepare(f,{point:groundStrikeTargetPoint(f,0,order.target)});
  const run=f.groundBombRun,before=f.pos.clone();
- const threat=!run&&!f.groundVolley&&!f.groundAirState?groundSupportThreat(f):null;
+ const contact=!run&&!f.groundVolley&&!f.groundAirState?groundSupportThreat(f):null;
+ if(f.groundAirPatrolRecallTarget&&f.groundAirPatrolRecallTarget!==contact)f.groundAirPatrolRecallTarget=null;
+ const threat=f.groundAirPatrolReturning||contact===f.groundAirPatrolRecallTarget?null:contact;
+ const patrol=!threat&&f.groundAirPatrol&&groundAirPatrolReady(f);
  if(track.supportThreat!==threat){
   track.supportThreat=threat;track.supportPatrol=null;b.nav=null;b.navKey=null;b.turnInward=false;
   if(threat){track.supportPass=null;track.supportSpace=groundAirEngagementSpace(b.pos,rules.sectorKm);}
  }
  const navigating=path&&!threat;
+ if(!patrol&&b.patrolMission)groundAirPatrolLeave(b);
  if(navigating){
   track.supportSpace=null;track.supportPass=null;track.supportPatrol=null;b.engagementSpace=null;
  }else if(run&&track.supportPass!==run){
@@ -184,7 +188,8 @@ function groundSupportStep(f,dt){
  const heights=height===null?null:{min:height,max:height};
  for(let left=dt;left>1e-8;){
   const step=Math.min(left,rules.stepSec,GROUND_BOMB_APPROACH.tolerance/cruise);left-=step;track.elapsed+=step;
-  if(navigating)groundAirNavigate(f,b,point,point,0,step,cruise,rules,heights);
+  if(patrol)groundAirPatrolFly(f,b,0,step,cruise,rules,heights);
+  else if(navigating)groundAirNavigate(f,b,point,point,0,step,cruise,rules,heights);
   else{
    if(run&&!run.ledger.issued&&!run.route?.segments.length&&!track.supportPatrol?.segments.length){
     // 帰投・Undo・通り過ぎたときも、台帳の同じ狙点へ進入し直す。

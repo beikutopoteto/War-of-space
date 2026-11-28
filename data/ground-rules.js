@@ -15,6 +15,10 @@ window.WOS_GROUND_RULES = {
     cruiseKmSec:{fighter:10.5,attack:7.5,supportAircraft:1.25}, minSpeedFactor:.6, maxSpeedFactor:1.22, speedVariation:.045,
     turnGravityKmSec2:9.8*60**2/1000, turnLoadG:{fighter:[5,7],attack:[3,4],supportAircraft:[1.5,2]}, maxPitchDeg:28, pitchRateDeg:85,
     sectorKm:12, // 仮。航空巡回（#521）と同じ左下 A1 の格子。
+    // #521 の仮値。km とゲーム秒。盤の縁では経路を段階的に内側へ寄せる。
+    patrol:{sectorsPerSquad:4,chaseKm:12,insetKm:[1.2,2,3,4,5,6.5],cornerKm:2.8,minCornerKm:1,
+      sampleKm:.25,entrySamples:12,entryDistanceWeight:.2,retrySec:.25,phaseResponse:.8,variationMix:.12,
+      wingKm:.18,pairKm:.55,npcSectors:2},
     pitchSpeedFactor:.65, speedResponse:3, stepSec:.05, boundaryMarginKm:1,
     pairDelaySec:.55, wingDelaySec:.14, pairAngleDeg:23, wingAngleDeg:2.5, reentryAngleDeg:110,
     ground:{entryKm:11,pullKm:8,diveKm:4,exitKm:4.5,lowKm:.24,diveDeg:18},

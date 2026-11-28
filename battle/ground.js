@@ -341,6 +341,7 @@ function groundSetBand(list,band){
 // 入力待ちだけを解除し、すでに発行した部隊命令は残す。
 function groundClearAiming(){
   if(typeof groundPlanCancelInput==='function')groundPlanCancelInput();
+  if(typeof groundAirPatrolCancelInput==='function')groundAirPatrolCancelInput();
   if(typeof groundAreaCancelInput==='function')groundAreaCancelInput();
   groundWorkAiming=null;groundStrikeAiming=false;groundSupplyAiming=false;
   groundTransportMessage=groundStrikeMessage=groundSupplyMessage='';
@@ -371,6 +372,7 @@ function groundSetView(band){
 function groundConfigure(active){
   if(typeof camera!=='undefined'&&camera){camera.far=active?Math.max(3000,Math.max(groundDimensions().widthWorld,groundDimensions().heightWorld)*5):3000;camera.updateProjectionMatrix?.();}
   if(typeof groundPlanReset==='function')groundPlanReset();
+  if(typeof groundAirPatrolReset==='function')groundAirPatrolReset();
   groundRangesClear();
   groundBridgeNoGoClear();
   document.getElementById('groundCommandBar').hidden=!active;
@@ -2091,6 +2093,9 @@ function groundBodyShot(f,i,t,j,range,fromGeometry=groundBodyPositions(f),toGeom
   if(air){
     const b=air.bodies[i];
     if(air.target!==t||!['dive','tail'].includes(b.phase)||!groundAirBodyInFront(b,from,toEye))return null;
+    if(air.patrolFight&&(!groundAirPatrolTarget(f,t,t)||
+      (air.engagementSpace?.clearance?groundAirClearanceToEdge(from,air.engagementSpace)<0||
+       groundAirClearanceToEdge(pos,air.engagementSpace)<0:!groundAirPatrolInside(f.groundAirPatrol,pos))))return null;
   }
   if(!groundClearLine(eye(f,from,fromGeometry),toEye))return null;
   return {from,pos,b:t.bodies?.[j]??null,j,flight:!!(fromGeometry.flight||toGeometry.flight||air||toGeometry.air),targetYaw:toGeometry.yaws?.[j]};
@@ -2462,6 +2467,7 @@ function groundDraw(){
   groundFogDraw(); groundCaptureDraw(); groundHud();
   groundStrikeDraw(); groundFxDraw(now); groundTransportDraw(); groundSupplyDraw(); groundScriptDraw();
   if(typeof groundPlanDraw==='function')groundPlanDraw();
+  if(typeof groundAirPatrolDraw==='function')groundAirPatrolDraw();
   if(typeof groundAreaDraw==='function')groundAreaDraw();
 }
 const GROUND_FRONTLINE_KINDS=new Set(['infantry','heavyInfantry','commando','mechanicalAssault','vehicle','apc','was']);
@@ -2483,6 +2489,7 @@ function groundStep(dt){
     if(typeof groundFrontKeepPlayer==='function')groundFrontKeepPlayer();
     npcGroundStep();
   }
+  if(typeof groundAirPatrolTick==='function')groundAirPatrolTick(dt);
   const movingFront=[[],[]],rear=[];
   for(const f of fleets){
     if(!f.alive||f.groundDrone||f.embarked||groundAbsent(f)||groundScriptDescending(f)) continue;
@@ -2542,7 +2549,10 @@ function groundStep(dt){
     // 戦車など air:true を持たない兵科は直射の主砲で撃ち、groundAutoAAStep 側で同じ相手への重複発射を抑える。
     const directCanFire=t=>groundCanFire(f,t)&&(groundWasDuelDirect(f,t)||
       !(groundWasCruising(t)&&groundHasAirWeapon(f)&&groundAASolution(f,t)));
-    f.fireTarget=target&&directCanFire(target)?target:f.stance==='evade'||groundStaticTarget(f)?null:groundSelectEnemy(f,directCanFire);
+    const patrolTarget=f.groundAirPatrol&&f.groundAirSquad?.target;
+    f.fireTarget=target&&directCanFire(target)?target:f.groundAirPatrol?
+      patrolTarget&&directCanFire(patrolTarget)?patrolTarget:null:
+      f.stance==='evade'||groundStaticTarget(f)?null:groundSelectEnemy(f,directCanFire);
     if(f.groundKind==='was')groundWasCombatCruise(f,f.fireTarget);
     f.groundShotT=Math.max(0,(f.groundShotT||0)-dt);
     // 敵の自動の地点攻撃。W.A.S. は自分からは撃たない（groundAutoIndirect。ユーザー決定 2026-11-19）
@@ -2961,11 +2971,12 @@ function groundCommandBarHud(list){
   groundBridgeNoGoHud(list);
   const buttons=[...document.querySelectorAll('#groundUniqueCommands button[data-command-icon]')];
   buttons.forEach(b=>b.hidden=!visible[b.dataset.commandIcon]);
+  const patrolWidth=typeof groundAirPatrolHud==='function'?groundAirPatrolHud(list):0;
   const recall=document.getElementById('groundFrontRecall');
   recall.hidden=over||deploying||!list.some(groundFrontCanRecall);
   const expand=document.getElementById('groundCommandExpand');
   document.getElementById('groundStrikeControl').hidden=!visible.strike;
-  expand.hidden=buttons.filter(b=>!b.hidden).length*51+(visible.strike?36:0)+(visible.launch?37:0)+(recall.hidden?0:85)<=204;
+  expand.hidden=patrolWidth+buttons.filter(b=>!b.hidden).length*51+(visible.strike?36:0)+(visible.launch?37:0)+(recall.hidden?0:85)<=204;
   if(expand.hidden){expand.setAttribute('aria-expanded','false');document.getElementById('groundUniqueCommands').classList.remove('expanded');}
 }
 function groundWasPlayerToggle(){
@@ -2988,6 +2999,7 @@ function groundHoldCommand(){
   if(!list.length||over)return;
   npcAutoPlayer(list);saveUndo(list);
   groundFrontRemoveMembers(list);
+  if(typeof groundAirPatrolRemove==='function')groundAirPatrolRemove(list);
   for(const f of list){if(f.groundDrone)f.groundDrone.npc=false;groundFrontDefend(f);}
   groundClearAiming();groundHud();updateRoster();
 }
