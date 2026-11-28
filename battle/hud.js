@@ -211,6 +211,10 @@ function clickable(x,y){ if(over) return false; const {best,fort}=pick(x,y);
 let labelDown=null, labelEnemy=null;
 function tap(x,y,cmdOnly=false,queue=false,labelTarget=null){
   if(over) return;
+  if(op.ground&&!deploying&&groundWorkAiming==='patrol'){
+    if(!cmdOnly){const point=groundAt(x,y,Infinity);if(point)groundAirPatrolTap(point);}
+    return;
+  }
   if(op.ground&&!deploying&&['dive','orbit'].includes(groundWorkAiming)){
     if(groundWorkAiming==='dive')groundDroneTap(null,labelTarget||pick(x,y).best);
     else groundDroneTap(groundAt(x,y),null);
@@ -288,9 +292,9 @@ function placeAt(p){
   return true;
 }
 /* the point under the screen position, at the altitude set on the altitude bar */
-function groundAt(x,y){
+function groundAt(x,y,reach=REACH){
   ray.setFromCamera({x:x/W*2-1,y:-(y/H)*2+1},camera); const hit=new THREE.Vector3(); plane.constant=op.ground?0:-selAlt;
-  return ray.ray.intersectPlane(plane,hit)&&Math.hypot(hit.x-fieldC.x,hit.z-fieldC.z)<REACH?hit:null;
+  return ray.ray.intersectPlane(plane,hit)&&Math.hypot(hit.x-fieldC.x,hit.z-fieldC.z)<reach?hit:null;
 }
 const pickEl=document.getElementById('pick'); let pickCtx=null;
 function openPick(x,y,target,dest,queue){

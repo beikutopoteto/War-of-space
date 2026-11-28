@@ -38,6 +38,7 @@ const {nodeChecks:groundCapabilityChecks}=require('./ground-command-capabilities
 const {nodeChecks:groundAirChecks}=require('./ground-air.cjs');
 const {nodeChecks:groundAirOrderChecks}=require('./ground-air-orders.cjs');
 const {nodeChecks:groundAirIntegrationChecks}=require('./ground-air-integration.cjs');
+const {nodeChecks:groundAirPatrolChecks,checkGroundAirPatrol}=require('./ground-air-patrol.cjs');
 const {nodeChecks:groundBallisticChecks}=require('./ground-ballistics.cjs');
 const {nodeChecks:groundScatterChecks}=require('./ground-scatter.cjs');
 const {nodeChecks:groundVolleyChecks}=require('./ground-volley.cjs');
@@ -295,6 +296,8 @@ function check(ok, label, detail = '') {
     await checkGroundCapture(page, check);
     await checkGroundOrg(page, check);
     await checkGroundPlanDrag(page, check);
+    await groundPage();
+    await checkGroundAirPatrol(page, check);
     await checkGroundFormations(page, check);
     await checkGroundBodies(page, check);
     await checkGroundVisuals(page, check);

@@ -22,7 +22,7 @@ function npcAutoPlayer(list){
   }
 }
 function npcAutoBusy(f){
-  return !!(f.order||f.queue?.length||f.groundPlan||f.groundAreaSalvo||f.groundVolley||f.groundBombRun||
+  return !!(f.order||f.queue?.length||f.groundAirPatrol&&!f.groundAirPatrol.npc||f.groundPlan||f.groundAreaSalvo||f.groundVolley||f.groundBombRun||
     f.groundBuilding||f.groundUnloading||f.groundGiving||f.groundSupplyTrip||f.bandTo||f.pending||f.groundAirTask);
 }
 function npcAutoSync(state,create,fullPower){
@@ -478,7 +478,41 @@ function npcGroundSync(c,plan){
     for(const f of group){f.syncSpeed=slow/groundSupplySpeedFactor(f);npcGroundState.synced.add(f);}
   }
 }
+function npcGroundPatrol(c,sit,plan){
+  const air=fleets.filter(f=>f.team===c.team&&sit.units.some(u=>u.id===f.id)&&
+    groundAirPatrolAvailable(f)&&npcGroundFree(f)&&!npcAutoPlayerUnit(f)&&!f.groundAirPatrol);
+  if(!air.length)return;
+  const home=sit.zones.find(z=>z.base==='own')||sit.zones.find(z=>z.owner==='own');
+  const frontTask=plan.tasks.find(k=>['seize','cut','hold'].includes(k.type)&&
+    k.units.some(u=>fleets.some(f=>f.id===u.id&&!groundFlyingAircraft(f))));
+  const front=sit.zones.find(z=>z.id===frontTask?.zone&&z.owner==='own')||
+    sit.zones.find(z=>z.id===frontTask?.from&&z.owner==='own');
+  const grid=groundAirSectorGrid(),{npcSectors,sectorsPerSquad}=groundRuleSet().airCombat.patrol;
+  const limit=Math.min(npcSectors,sectorsPerSquad);
+  for(const [i,f] of air.entries()){
+    const anchor=(f.groundKind==='fighter'&&i===0?home:front)||home;
+    const point=anchor?groundPoint(anchor.x,anchor.z):f.home||f.pos;
+    const distance=cell=>(cell.center.x-point.x)**2+(cell.center.z-point.z)**2;
+    const cells=[...grid.cells.values()].sort((a,b)=>distance(a)-distance(b));
+    const closest=groundAirSectorAt(point);
+    if(closest)cells.unshift(...cells.splice(cells.indexOf(closest),1));
+    for(const cell of cells){
+      const keys=[cell.key];
+      for(const key of keys){
+        if(keys.length>=limit)break;
+        const neighbors=grid.cells.get(key).neighbors.map(k=>grid.cells.get(k)).filter(c=>c&&!keys.includes(c.key));
+        neighbors.sort((a,b)=>distance(a)-distance(b));
+        keys.push(...neighbors.slice(0,limit-keys.length).map(c=>c.key));
+      }
+      let mission=null;
+      for(let n=keys.length;n>0&&!mission;n--)mission=groundAirPatrolCreate(new Set(keys.slice(0,n)),[f]);
+      if(!mission)continue;
+      groundClearOrders(f);mission.npc=true;groundAirPatrolAttach(mission);break;
+    }
+  }
+}
 function npcGroundApply(c,sit,plan){
+  if(typeof groundAirPatrolAvailable==='function')npcGroundPatrol(c,sit,plan);
   npcGroundSync(c,plan);
   for(const [id] of npcGroundState.holds)if(fleets.find(f=>f.id===id)?.team===c.team&&(!c.unitIds||c.unitIds.has(id)))npcGroundState.holds.delete(id);
   const lift=npcGroundLiftActive()?npcGroundLiftOrders(c,sit,plan):new Set();
@@ -487,6 +521,7 @@ function npcGroundApply(c,sit,plan){
   for(const k of plan.tasks){
     for(let i=0;i<k.units.length;i++){
       const x=k.units[i],f=fleets.find(f=>f.id===x.id);if(!f||lift.has(f.id)||!sit.units.some(u=>u.id===f.id)||npcAutoPlayerUnit(f)||f.groundKind==='sea'||!npcGroundFree(f))continue;
+      if(f.groundAirPatrol)continue;
       const z=sit.zones.find(z=>z.id===k.zone),special=road.has(f.id)||k.type==='refit';
       if(k.type!=='refit')npcGroundState.refit?.delete(f.id);
       if(f.groundKind==='scout'&&typeof groundDroneNpc==='function'&&!['refit','retire'].includes(k.type)){

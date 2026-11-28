@@ -36,10 +36,13 @@ function groundPlanReset(){
     groundPlanVisual=null;
   }
 }
+function groundPlanEditable(list=orderTargets()){
+  return groundFronts.length>0||typeof groundAirPatrolEditing==='function'&&groundAirPatrolEditing(list);
+}
 function groundPlanToggle(mode){
   const active=groundWorkAiming===mode||mode==='edit'&&groundEditReturn;
   const list=groundPlanUnits();
-  if(!op.ground||over||deploying||(mode==='edit'?!active&&!groundFronts.length:!list.length||groundPlanPartial(orderTargets())))return;
+  if(!op.ground||over||deploying||(mode==='edit'?!active&&!groundPlanEditable():!list.length||groundPlanPartial(orderTargets())))return;
   const next=active?null:mode;
   groundClearAiming();groundWorkAiming=next;groundHud();
 }
@@ -888,7 +891,7 @@ function groundPlanHud(list){
   const edit=document.getElementById('groundEdit');
   if(edit){
     const active=mode==='edit'||groundEditReturn;
-    edit.disabled=!op.ground||over||deploying||!active&&!groundFronts.length;
+    edit.disabled=!op.ground||over||deploying||!active&&!groundPlanEditable(list);
     edit.setAttribute('aria-pressed',String(active));edit.setAttribute('aria-expanded',String(active));
     const tabs=document.getElementById('groundEditModes');
     tabs.hidden=!active;
@@ -1200,6 +1203,11 @@ function groundEditCloseChoice(){
   if(menu)menu.hidden=true;
 }
 function groundEditStatus(){
+  if(typeof groundAirPatrolEditing==='function'&&groundAirPatrolEditing()){
+    const text=groundEditMode==='merge'?(groundEditMergeFrom?'統合先の巡回区画をクリック':'移す巡回区画をクリック。巡回未指定の選択隊は統合先をクリック'):
+      groundEditMode==='delete'?'外す航空小隊か、削除する巡回区画をクリック':'引き直す巡回区画をクリック';
+    return text+'（Escで終了）'+(groundPlanMessage?'　'+groundPlanMessage:'');
+  }
   const text=groundEditMode==='merge'?(groundEditMergeFrom?'統合先の前線をクリック':'移す隊がいる前線をクリック'):
     groundEditMode==='delete'?'消す前線・侵攻線か、前線から外す部隊をクリック':
     groundEditDrag?'○を移動中（離して確定）':'線をクリックで引き直す。経路をクリックで点を追加、○をドラッグで移動';
@@ -1254,6 +1262,7 @@ function groundEditSelect(hit){
 }
 function groundEditTap(x,y,button=0,mark=null){
   groundEditCloseChoice();groundPlanMessage='';
+  if(button===0&&typeof groundAirPatrolEditTap==='function'&&groundAirPatrolEditTap(x,y,mark))return;
   const deleting=button===0&&groundEditMode==='delete';
   if(deleting&&mark){
     const unit=fleets.find(f=>f.el===mark.closest('.fleet-label'));
@@ -1287,7 +1296,7 @@ const GROUND_EDIT_TOUCH_HOLD_MS=500; // 仮
 if(typeof renderer!=='undefined'&&renderer?.domElement){
   // 名札・地図より先に編集操作を受け取る。○の外のドラッグと2本指は視点操作へ渡す。
   const mapTarget=e=>e.target===renderer.domElement||e.target.closest?.('#labels .mk2');
-  const active=()=>op.ground&&!over&&!deploying&&!paused&&!talking&&!menuOpen&&(groundWorkAiming==='edit'||groundEditReturn);
+  const active=()=>op.ground&&!over&&!deploying&&!paused&&!talking&&!menuOpen&&(groundWorkAiming==='edit'||groundEditReturn&&groundWorkAiming!=='patrol');
   const cancel=()=>{
     const dragging=!!groundEditDrag;
     clearTimeout(groundEditPress?.timer);groundEditPress=groundEditDrag=null;
@@ -1357,7 +1366,8 @@ if(typeof renderer!=='undefined'&&renderer?.domElement){
 // Undo は、選んだ隊の命令と、並び直しで動く前線の残りの隊を一緒に保存する。
 function groundFrontSnapshot(list){
   const fronts=[...new Set(list.map(f=>f.groundFrontOf).filter(Boolean))];
-  const units=[...new Set([...list,...fronts.flatMap(front=>front.members)])];
+  const patrols=[...new Set(list.map(f=>f.groundAirPatrol).filter(Boolean))];
+  const units=[...new Set([...list,...fronts.flatMap(front=>front.members),...patrols.flatMap(m=>m.members)])];
   return {units,fronts:fronts.map(front=>({front,state:{...front,nextPlans:[...front.nextPlans],custom:new Map(front.custom),passed:new Map(front.passed),
     advance:front.advance?{...front.advance,origins:new Map(front.advance.origins),detouring:new Set(front.advance.detouring)}:null}}))};
 }

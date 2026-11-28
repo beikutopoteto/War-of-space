@@ -628,3 +628,15 @@ body.noui .ground-range-label,body.noui .ground-road-label,body.nolabels .ground
 #groundDroneCount.empty{color:var(--ink-dim)}
 #roster.ground-roster button[id^="fl"]:has(.ground-drone-stock){grid-template-rows:17px auto 8px auto;height:auto;min-height:50px}
 #roster .ground-drone-stock{font:10px var(--f-ui);white-space:pre;color:var(--ink-dim)}
+
+#groundAirPatrolMap{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#groundAirPatrolMap[hidden],body.noui #groundAirPatrolMap,body.inmenu #groundAirPatrolMap,body.incut #groundAirPatrolMap{display:none}
+#groundAirPatrolMap polygon{stroke-width:1;stroke-linejoin:round}
+#groundAirPatrolMap .patrol-grid-cell{fill:none;stroke:rgba(196,222,247,.23)}
+#groundAirPatrolMap .patrol-map-own{color:#79c2f7;stroke:currentColor;fill:currentColor;fill-opacity:.15}
+#groundAirPatrolMap .patrol-map-enemy{stroke:#ff7878;stroke-dasharray:4 4;fill:none}
+#groundAirPatrolMap .patrol-map-draft{stroke:#c7ebff;fill:#79c2f7;fill-opacity:.3}
+#groundAirPatrolMap text{fill:#d1e3f5;stroke:#08101c;stroke-width:2;paint-order:stroke;text-anchor:middle;dominant-baseline:central;font:11px var(--f-num)}
+#groundAirPatrolControls{font-size:10px;color:var(--ink)}
+#alt #groundAirPatrolApply,#groundCommandBar #groundAirPatrol,#groundCommandBar #groundAirPatrolReturn{font:11px var(--f-ui)}
+#groundAirPatrolApply:disabled{opacity:.45}
