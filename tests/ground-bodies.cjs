@@ -9,7 +9,7 @@ function nodeChecks(){
    groundHeight=groundSightHeight=()=>0;groundHeightCacheReset();groundVisuals=new THREE.Group();gameSec=0;over=false;engaged.clear();bodyShots=[];bodyBursts=[];
    groundFxReset();
    groundVisualDirect=(f,i,t,j,from,to)=>bodyShots.push({from:from.clone(),to:to.clone()});
-   groundVisualLoss=(f,p)=>bodyBursts.push(p.clone());groundHud=()=>{};
+   groundVisualLandWreck=(p,body)=>bodyBursts.push({p:p.clone(),body});groundHud=()=>{};
   }
   function bodyUnit(kind='vehicle',team=0,x=0,z=0,init=true,platoons=1){
    const f=makeFleet(team,groundUnitSpec({name:kind+' '+fid,kind,at:[8,27],stance:'evade',platoons}));fleets.push(f);if(init)groundInitUnit(f);
@@ -32,7 +32,7 @@ function nodeChecks(){
  // 小隊の数（2026-11-18）: 作戦のデータの中隊は4小隊。体・耐久・撃つ量が4倍、1体の耐久と1体の1発は1小隊のときと同じ
  check('作戦データの中隊は既定で4小隊、体と耐久は4倍で1体の耐久は同じ',`const a=bodyUnit('vehicle',0,0,0,true,1),b=bodyUnit('vehicle',0,0,-3,true,4);return groundUnitSpec({name:'既定',kind:'vehicle',at:[1,1]}).groundPlatoons===4&&b.groundPlatoons===4&&b.bodies0===16&&bodyClose(b.groundMaxHp,a.groundMaxHp*4)&&bodyClose(b.bodies[0].max,a.bodies[0].max)&&bodyClose(b.hpPool,bodySum(b));`);
  check('4小隊が全体で撃つと1小隊の4倍',`const f=bodyUnit('vehicle',0,0,0,true,4),t=bodyUnit('vehicle',1,0,8,true,4);const w=groundDirectWeapon(f,t),hp=t.hpPool;bodyReady(f);groundBodyFire(f,t,0);return bodyShots.length===16&&bodyClose(hp-t.hpPool,4*w.power*w.armorFactor*groundRuleSet().combat.damageScale);`);
- check('撃破の小爆発は撃破体の位置',`const f=bodyUnit(),p=groundVisualBodyPoint(f,2,groundBodyPosition(f,2));groundBodyHit(f,f.bodies[2],1e6);return bodyBursts.length===1&&bodyBursts[0].equals(p);`);
+ check('車両の撃破演出は撃破体の位置',`const f=bodyUnit(),p=groundVisualBodyPoint(f,2,groundBodyPosition(f,2));groundBodyHit(f,f.bodies[2],1e6);return bodyBursts.length===1&&bodyBursts[0].p.equals(p)&&bodyBursts[0].body===f.groundModel.userData.formation.bodies[2];`);
  check('消耗は生きている体へ等分しhpPoolと一致',`const f=bodyUnit('mechanicalAssault');groundBodyHit(f,f.bodies[0],1e6);const before=f.bodies.map(b=>b.hp),hp=f.hpPool,amt=f.groundMaxHp*groundRuleSet().combat.mechanicalWearPerSec*2;groundMechanicalWear(f,2);return bodyClose(f.hpPool,hp-amt)&&bodyClose(f.hpPool,bodySum(f))&&f.bodies.slice(1).every((b,i)=>bodyClose(before[i+1]-b.hp,amt/(f.bodies0-1)))&&f.ships.length===1;`);
  check('輸送車撃破の損害を搭載歩兵の全生存体へ等分',`const apc=bodyUnit('apc'),p=bodyUnit('infantry');apc.groundPassenger=p;p.embarked=apc;const hp=p.hpPool,per=p.bodies[0].hp;groundTransportDestroyed(apc,apc);return !p.embarked&&p.alive&&p.bodies.every(b=>bodyClose(b.hp,per*(1-groundTransportRules().wreckLoss)))&&bodyClose(p.hpPool,hp*(1-groundTransportRules().wreckLoss))&&bodyClose(p.hpPool,bodySum(p));`);
  check('揚陸艦の搭載隊は一部損傷でも全体が撃破される',`const ship=bodyUnit('sea'),p=bodyUnit('infantry');ship.groundLanding=true;ship.groundPassengers=[p];p.embarked=ship;groundBodyHit(p,p.bodies[0],p.bodies[0].hp*.8);groundTransportDestroyed(ship,ship);return !p.alive&&p.hpPool===0&&p.bodies.every(b=>!b.alive&&b.hp===0)&&p.ships.length===0;`);
@@ -47,7 +47,16 @@ function nodeChecks(){
  check('対空も各体が射撃し元の1発と同じ合計',`const f=bodyUnit('mobileAA'),t=bodyUnit('fighter',1,0,8);for(const b of t.bodies)b.hp=b.max=1000;groundBodySync(t);const w=groundDirectWeapon(f,t,true),hp=t.hpPool;bodyReady(f);groundAutoAAStep(0);return bodyShots.length===f.bodies0&&bodyClose(hp-t.hpPool,w.power*w.armorFactor*groundRuleSet().combat.damageScale)&&!f.groundAAResolving;`);
  check('射線の再利用は同時刻だけ、移動・撃破・次の時刻で再確認',`const f=bodyUnit(),t=bodyUnit('vehicle',1,0,8),real=groundClearLine;let rays=0;groundClearLine=(...a)=>{rays++;return real(...a);};try{const hit=groundBodyTarget(f,0,t,100);groundBodyTarget(f,0,t,100);if(rays!==1)return false;t.pos.x+=1;groundBodyTarget(f,0,t,100);if(rays!==2)return false;groundBodyHit(t,hit.b,1e6);groundBodyTarget(f,0,t,100);gameSec+=.05;groundBodyTarget(f,0,t,100);return rays===4;}finally{groundClearLine=real;}`);
  check('体の位置は向きで回し、描画の座標を参照しない',`const f=bodyUnit();bodyLayout(f,[[1,2],[0,0],[0,0],[0,0]]);f.heading.set(1,0,0);const p=groundBodyPosition(f,0);f.groundModel.userData.formation.bodies[0].position.set(999,999,999);return bodyClose(p.x,f.pos.x+2)&&bodyClose(p.z,f.pos.z-1)&&groundBodyPosition(f,0).equals(p);`);
- check('航空機の体位置は隊の位置',`for(const kind of ['fighter','attack','supportAircraft']){const f=bodyUnit(kind);f.band='low';if(!f.bodies.every((b,i)=>groundBodyPosition(f,i).equals(f.pos)))return false;}return true;`);
+ check('航空機は各機の位置で照準・描画し、支援機は1機',`for(const kind of ['fighter','attack','supportAircraft']){
+   const f=bodyUnit(kind),air=groundAirSquadTrack(f),form=f.groundModel.userData.formation;
+   const count=kind==='supportAircraft'?1:4;if(f.bodies0!==count||air.bodies.length!==count)return false;
+   air.bodies.forEach((b,i)=>b.pos.add(new THREE.Vector3(i*.5,1+i,0)));f.groundBodyGeometry=null;
+   groundFormationDraw(f,gameSec);
+   const yaw=Math.atan2(f.heading.x,f.heading.z),axis=new THREE.Vector3(0,1,0);
+   if(!form.bodies.every((b,i)=>{const p=groundBodyPosition(f,i),drawn=b.position.clone().applyAxisAngle(axis,yaw).add(f.pos);
+     return p.equals(air.bodies[i].pos)&&p.distanceTo(drawn)<1e-7&&!p.equals(f.pos);}))return false;
+   if(new Set(groundBodyPositions(f).positions.map(p=>p.toArray().join())).size!==count)return false;
+ }return true;`);
  check('低・高高度の W.A.S. は各機の描画位置を使う',`const f=bodyUnit('was');for(const band of ['low','high']){f.band=band;f.pos.y=groundUnitHeight(f);groundWasFlightStep(f,.05);groundFormationDraw(f,gameSec);const yaw=Math.atan2(f.heading.x,f.heading.z),axis=new THREE.Vector3(0,1,0);const matches=f.groundModel.userData.formation.bodies.every((b,i)=>{const p=b.position.clone().applyAxisAngle(axis,yaw).add(f.pos);p.y+=GROUND_BODY_LIFT;return p.distanceTo(groundBodyPosition(f,i))<1e-7;});if(!matches||groundBodyPosition(f,0).equals(groundBodyPosition(f,1)))return false;}return true;`);
  check('全員同じ爆風位置なら合計は従来の1発',`const f=bodyUnit('artillery'),t=bodyUnit('vehicle',1,0,8);bodyLayout(t,[[0,0],[0,0],[0,0],[0,0]]);const hp=t.hpPool,s={source:f,team:0,kind:'artillery',impact:t.pos.clone(),radius:4,dmg:1,left:0};bodyBlast(s);return bodyClose(hp-t.hpPool,groundRuleSet().combat.damageScale)&&bodyClose(t.hpPool,bodySum(t));`);
  check('爆風外の体は無傷、中心と縁は体の距離で軽減',`const f=bodyUnit('artillery'),t=bodyUnit('vehicle',1,0,8);bodyLayout(t,[[0,0],[.3,0],[.6,0],[.61,0]]);const hp=t.bodies.map(b=>b.hp);bodyBlast({source:f,team:0,kind:'artillery',impact:t.pos.clone(),radius:4,dmg:1,left:0});const loss=t.bodies.map((b,i)=>hp[i]-b.hp);return loss[0]>loss[1]&&loss[1]>loss[2]&&bodyClose(loss[2],groundRuleSet().combat.damageScale*1/9/4)&&loss[3]===0;`);

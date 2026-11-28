@@ -186,7 +186,8 @@ function check(ok, label, detail = '') {
         const n=hits.length;for(let i=0;i<25;i++)tick(.05);
         arrived=attack.band==='high'&&!attack.bandTo&&hits.length===n&&attack.fireTarget===null;
         // W.A.S. は攻撃命令を維持し、巡航中も低高度へ上昇中も独立して自動迎撃する。
-        attack.order=null; fighter.team=1; fighter.pos.copy(at); fighter.band='high';
+        op={...op,groundStaticEnemies:false}; // デバッグの固定敵処理が標的を低高度の基準の高さに戻さないようにする。
+        attack.order=null; fighter.team=1; fighter.pos.copy(at); fighter.pos.y=groundSurfaceHeight(at.x,at.z)+GROUND_SCALE; fighter.band='low'; fighter.locked=true;
         // 検証用の仮耐久を置き、高度切替まで対空目標を維持する。
         for(const b of fighter.bodies)b.hp=b.max=1000;
         groundBodySync(fighter);fighter.groundMaxHp=fighter.hpPool;
@@ -196,36 +197,76 @@ function check(ok, label, detail = '') {
         const lowAllowed=!groundSetBand([was],'high')&&groundSetBand([was],'low');
         hits.length=0;
         for(let i=0;i<80;i++)tick(.05);
-        groundToAir=lowAllowed&&was.band==='cruise'&&hits.some(h=>h.target==='ground')&&hits.some(h=>h.target==='high')&&hits.every(h=>h.kind==='was'&&h.band==='cruise')&&was.groundAATarget===fighter&&was.order?.target===target;
+        groundToAir=lowAllowed&&was.band==='cruise'&&hits.some(h=>h.target==='ground')&&hits.some(h=>h.target==='low')&&hits.every(h=>h.kind==='was'&&h.band==='cruise')&&was.groundAATarget===fighter&&was.order?.target===target;
         for(let i=0;i<20;i++)tick(.05);
+        fighter.pos.y=groundUnitHeight(fighter);
         was.groundShotT=was.groundAATimer=0;for(const b of was.bodies){b.shotT=0;b.aaT=0;}hits.length=0;tick(.05);
-        lowWas=was.band==='low'&&hits.some(h=>h.kind==='was'&&h.band==='low'&&h.target==='high')&&was.groundAATarget===fighter&&was.fireTarget===target&&was.order?.target===target;
+        lowWas=was.band==='low'&&hits.some(h=>h.kind==='was'&&h.band==='low'&&h.target==='low')&&was.groundAATarget===fighter&&was.fireTarget===target&&was.order?.target===target;
       }finally{damage=originalDamage;}
-      reset({op:'groundExercise2'});setSpeed(0);op={...op,groundHQ:null};
-      const f=fleets.find(f=>f.team===0),t=fleets.find(f=>f.team===1),saved=fleets;
+      reset({op:'groundExercise2'});setSpeed(0);
+      // 高度上限と交戦機動の検証は別の場面で行う。ここでは射撃表だけを全段で比べる。
+      op={...op,groundHQ:null,groundStaticEnemies:false,groundRuleOverrides:{combat:{aaMaxHeightKm:{default:12}}}};
+      const saved=fleets;
       const rows=[['heavyInfantry','ground',[1,1,1]],['infantry','ground',[1,.5,0]],['scout','ground',[1,0,0]],['vehicle','ground',[1,.5,.5]],['apc','ground',[1,.5,.5]],['mechanicalAssault','ground',[1,.5,.5]],['fighter','low',[0,1,1]],['fighter','high',[0,1,1]],['attack','low',[1,1,1]],['attack','high',[0,1,1]],['was','ground',[1,1,1]],['was','cruise',[1,1,1]],['was','low',[1,1,1]]];
-      let cases=0,bad=0,blockedDamage=0,allowedDamage=0;
+      let cases=0,blockedDamage=0,allowedDamage=0;
+      const failures=[];
+      const unit=(team,kind,band,x)=>{
+        const f=makeFleet(team,groundUnitSpec({name:kind,kind,band,at:[16,25],platoons:1,stance:'evade'}));
+        groundInitUnit(f);f.band=band;f.pos.x+=x;f.pos.y=groundUnitHeight(f);
+        f.heading.set(1,0,0);f.groundDeployed=true;f.eva=0;
+        return f;
+      };
+      const aimAir=(f,t)=>{
+        const air=groundAirSquadTrack(f);air.target=t;
+        const target=groundBodyPosition(t,0);
+        for(const b of air.bodies){
+          const dx=target.x-b.pos.x,dz=target.z-b.pos.z;
+          b.yaw=Math.atan2(dx,dz);b.pitch=Math.atan2(groundAirPhysicalY(target)-groundAirPhysicalY(b.pos),Math.hypot(dx,dz));
+          b.phase='dive';
+        }
+      };
+      const fixture=(kind,band,targetBand,distance=1)=>{
+        const f=unit(0,kind,band,0),t=unit(1,targetBand==='ground'?'scout':'fighter',targetBand,distance);
+        fleets=[f,t];t.locked=t.groundHoldFire=true;
+        for(const b of t.bodies)b.hp=b.max=1000;
+        groundBodySync(t);
+        f.dmg=2;f.weapons=[];f.order={type:'attack',target:t};
+        if(groundAirSquad(f)){f.locked=true;aimAir(f,t);}
+        for(const b of f.bodies)b.shotT=b.aaT=0;
+        return {f,t};
+      };
       const original=damage;
       try{
-        // 段別の射撃・減衰を、共通の検証用火力2で比べる。武器選択・貫通は ground-weapons で確かめる。
-        fleets=[f,t];t.groundKind='scout';f.pos.copy(groundPoint(16,25));t.pos.copy(f.pos);f.dmg=2;f.weapons=[];f.speed=0;f.stance='evade';t.stance='evade';t.order=null;
+        // 各段で実際の体を作り、検証用火力2の1斉射で段別の減衰を確かめる。
         for(const [kind,band,expected] of rows)for(const [i,targetBand] of ['ground','low','high'].entries()){
-          f.groundKind=kind;f.band=band;f.bandTo=null;t.band=targetBand;f.order={type:'attack',target:t};f.fireTarget=t;f.groundShotT=0;f.groundAATimer=0;f.groundAATarget=null;
-          // The capability matrix now fires every body once; replenish the target to exclude overkill.
-          for(const b of f.bodies){b.shotT=0;b.aaT=0;}
-          for(const b of t.bodies){b.hp=b.max=1000/t.bodies0;b.alive=true;}groundBodySync(t);
+          const {f,t}=fixture(kind,band,targetBand);
           let calls=0;const hp=t.hpPool;damage=(u,n,src,...rest)=>{if(src===f)calls++;original(u,n,src,...rest);};
-          groundStep(.05);damage=original;
-          const delta=hp-t.hpPool;cases++;if(calls!==(expected[i]>0?f.bodies0:0)||Math.abs(delta-2*expected[i]*(f.groundPlatoons||1)*groundRuleSet().combat.damageScale)>1e-6)bad++;
-          if(expected[i])allowedDamage+=delta;else blockedDamage+=delta;
-          const autoAA=!['fighter','attack','supportAircraft'].includes(kind)&&targetBand!=='ground';
-          if(expected[i]&&(autoAA?(f.groundAATarget!==t||!!f.fireTarget):(f.fireTarget!==t||!!f.groundAATarget)))bad++;
+          groundStep(0);damage=original;
+          const factor=expected[i],delta=hp-t.hpPool,autoAA=groundAutoAASource(f)&&targetBand!=='ground';
+          cases++;
+          if(calls!==(factor>0?f.bodies0:0)||Math.abs(delta-2*factor*groundRuleSet().combat.damageScale)>1e-6)
+            failures.push({kind,band,targetBand,calls,delta});
+          if(factor)allowedDamage+=delta;else blockedDamage+=delta;
+          if((f.groundAATarget===t)!==!!(factor&&autoAA)||(f.fireTarget===t)!==!!(factor&&!autoAA))
+            failures.push({kind,band,targetBand,target:true});
           // 通常damageからの対空は、装備と射程を満たしていても解決中でなければ拒む。
-          if(!expected[i]||autoAA){const after=t.hpPool;original(t,1,f);if(t.hpPool!==after)bad++;}
+          if(!factor||autoAA){const after=t.hpPool;original(t,1,f);if(t.hpPool!==after)failures.push({kind,band,targetBand,unauthorized:true});}
+          f.el.remove();t.el.remove();
         }
-        // 高さによる距離でなく水平射程。追撃移動を止め、射程のすぐ外は撃たない。
-        f.groundKind='fighter';f.band='low';f.speed=0;t.band='high';t.pos.y=1000;f.groundShotT=0;for(const b of f.bodies)b.shotT=0;const hp=t.hpPool;groundStep(.05);
-        const horizontal=t.hpPool<hp;t.pos.x=f.pos.x+groundTargetRange(f,t)+.01;f.groundShotT=0;const hp2=t.hpPool;groundStep(.05);if(!horizontal||t.hpPool!==hp2)bad++;
+        // 各1機だけを残し、高さの違う機体を水平射程のすぐ内外へ置く。
+        const {f,t}=fixture('fighter','low','high');
+        for(const unit of [f,t]){for(const b of unit.bodies.slice(1))b.alive=false;groundBodySync(unit);}
+        const range=groundTargetRange(f,t),from=groundBodyPosition(f,0);
+        const place=offset=>{
+          const p=groundBodyPosition(t,0);
+          t.pos.x+=from.x+range+offset-p.x;t.pos.z+=from.z-p.z;
+          aimAir(f,t);f.bodies[0].shotT=0;
+        };
+        place(-.01);const hp=t.hpPool;groundStep(0);
+        const inRange=t.hpPool<hp&&from.distanceTo(groundBodyPosition(t,0))>range;
+        place(.01);const hp2=t.hpPool;groundStep(0);
+        if(!inRange||t.hpPool!==hp2)failures.push({horizontal:true,inRange,outside:t.hpPool===hp2});
+        f.el.remove();t.el.remove();
       }finally{damage=original;fleets=saved;}
       reset({op:'groundExercise2'});setSpeed(0);op={...op,groundHQ:null};
       const plane=fleets.find(f=>f.groundKind==='fighter'), groundWas=fleets.find(f=>f.groundKind==='was');
@@ -242,11 +283,11 @@ function check(ok, label, detail = '') {
       document.querySelector('#groundView [data-band="all"]').click();const viewAll=+plane.el.style.opacity===1&&plane.band===logical&&!document.getElementById('alt').hidden;
       const details=document.getElementById('groundAlt');details.open=false;const fold=!details.open;details.open=true;
       reset({op:'charybdis'});const space=!document.getElementById('alt').classList.contains('ground-alt')&&document.getElementById('groundAlt').hidden&&!groundVisuals;
-      return {composition,initial,groundButtons,airButtons,wasButtons,wasHidden,mixedButtons,sharedButtons,rejected,delayed,arrived,repeat,groundToAir,lowWas,cases,bad,blockedDamage,allowedDamage,flight:flight&&continued,noSeaLanding,rendered,formSize,viewLow,viewHigh,viewGround,viewAll,fold,space};
+      return {composition,initial,groundButtons,airButtons,wasButtons,wasHidden,mixedButtons,sharedButtons,rejected,delayed,arrived,repeat,groundToAir,lowWas,cases,failures,blockedDamage,allowedDamage,flight:flight&&continued,noSeaLanding,rendered,formSize,viewLow,viewHigh,viewGround,viewAll,fold,space};
     });
     check(bands.composition.join(',')==='11,7'&&bands.initial&&bands.rendered===bands.formSize&&bands.flight&&bands.noSeaLanding, '地上航空: 両軍の戦闘機・攻撃機、試作W.A.S.、編隊（採用の形は4機、従来は3機）と海上移動', JSON.stringify({composition:bands.composition,rendered:bands.rendered,formSize:bands.formSize,flight:bands.flight,noSeaLanding:bands.noSeaLanding}));
-    check(bands.groundButtons.join(',')==='false,true,true'&&bands.airButtons.join(',')==='true,false,false'&&bands.wasHidden&&bands.wasButtons.every(Boolean)&&bands.mixedButtons.every(Boolean)&&bands.sharedButtons.every(Boolean)&&bands.rejected&&bands.delayed&&bands.arrived&&bands.repeat&&bands.groundToAir&&bands.lowWas, '地上高度: 共通段だけ命令・5秒・到着まで元の段で射撃', JSON.stringify(bands));
-    check(bands.cases===39&&bands.bad===0&&bands.blockedDamage===0&&bands.allowedDamage>0, '地上射撃: 表39通りの打撃・無効な段は0・水平射程', JSON.stringify({cases:bands.cases,bad:bands.bad,blockedDamage:bands.blockedDamage,allowedDamage:bands.allowedDamage}));
+    check(bands.groundButtons.join(',')==='false,true,true'&&bands.airButtons.every(Boolean)&&bands.wasHidden&&bands.wasButtons.every(Boolean)&&bands.mixedButtons.every(Boolean)&&bands.sharedButtons.every(Boolean)&&bands.rejected&&bands.delayed&&bands.arrived&&bands.repeat&&bands.groundToAir&&bands.lowWas, '地上高度: 戦闘機は自動・共通段だけ命令・到着まで元の段で射撃', JSON.stringify(bands));
+    check(bands.cases===39&&!bands.failures.length&&bands.blockedDamage===0&&bands.allowedDamage>0, '地上射撃: 表39通りの打撃・無効な段は0・水平射程', JSON.stringify({cases:bands.cases,failures:bands.failures,blockedDamage:bands.blockedDamage,allowedDamage:bands.allowedDamage}));
     check(bands.viewLow&&bands.viewHigh&&bands.viewGround&&bands.viewAll&&bands.fold&&bands.space, '地上表示: 全部・地上・低・高の濃淡と格子・折り畳み・宇宙へ復帰', JSON.stringify({low:bands.viewLow,high:bands.viewHigh,ground:bands.viewGround,all:bands.viewAll,fold:bands.fold,space:bands.space}));
     await checkWasFlight(page,check);
     for(const c of groundTempoChecks())check(c.ok,'地上テンポ: '+c.name);

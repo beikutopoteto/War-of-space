@@ -87,7 +87,7 @@ for(const k of ['walk','hwalk','cwalk']) EXO_POSE[k+'2']={...EXO_POSE[k],feet:[.
    kind 'c' (commando): no power unit but a ghillie suit — shaggy tufts in two tones over the head, shoulders, back and arms and
    wrapped round the rifle (user 2026-11-12), none on the chest front, where the vest shows (user 2026-11-13) — and a long rifle with a sight; it moves in a low crouch, carrying the
    rifle across the chest as the ordinary trooper does (user 2026-11-12), and fights kneeling */
-function exoParts(kind,pose,msl=false){ const heavy=kind===true, cmd=kind==='c', BODY=.16, T=.375, P=EXO_POSE[(heavy?'h':cmd?'c':'')+pose], p=[], U=[], body=g=>tone(g,BODY), HY=.82-P.d, mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+function exoParts(kind,pose,msl=false,pitch=0){ const heavy=kind===true, cmd=kind==='c', BODY=.16, T=.375, P=EXO_POSE[(heavy?'h':cmd?'c':'')+pose], p=[], U=[], body=g=>tone(g,BODY), HY=.82-P.d, mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
   const M=new THREE.Matrix4().makeTranslation(0,HY,0).multiply(new THREE.Matrix4().makeRotationX(P.L)).multiply(new THREE.Matrix4().makeTranslation(0,-.82,0));
   const W=v=>new THREE.Vector3(...v).applyMatrix4(M).toArray();
   for(const sx of [1,-1]){ const f=P.feet[sx>0?0:1], hip=[sx*.1,HY,0], ank=[sx*f[0],f[2]||.08,f[1]], dy=ank[1]-hip[1], dz=ank[2]-hip[2], dd=Math.hypot(dy,dz), k=Math.sqrt(Math.max(0,T*T-dd*dd/4));
@@ -115,18 +115,25 @@ function exoParts(kind,pose,msl=false){ const heavy=kind===true, cmd=kind==='c',
   for(const g of U) g.applyMatrix4(M);
   p.push(...U);
   /* arms and weapon, in the world: shoulder and elbow follow the lean, the hands hold the weapon */
-  const G=P.gun, rifle=P.rifleU?P.rifleU.map(W):P.rifle, wr=heavy?[[G[0],G[1]+.01,G[2]],[G[0]+.06,G[1]+.14,G[2]+.2]]:P.wrU?P.wrU.map(W):P.wr;
+  const G=P.gun, rifle=P.rifleU?P.rifleU.map(W):P.rifle;
+  const aimM=pitch&&!rifle&&!msl?new THREE.Matrix4().makeTranslation(G[0],G[1],G[2]).multiply(new THREE.Matrix4().makeRotationX(-pitch)).multiply(new THREE.Matrix4().makeTranslation(-G[0],-G[1],-G[2])):null;
+  const A=v=>aimM?new THREE.Vector3(...v).applyMatrix4(aimM).toArray():v;
+  const wr=(heavy?[[G[0],G[1]+.01,G[2]],[G[0]+.06,G[1]+.14,G[2]+.2]]:P.wrU?P.wrU.map(W):P.wr).map(A);
   [[-.21,1.31,0],[.21,1.31,0]].forEach((s0,i)=>{ const sx=Math.sign(s0[0]), sh=W(s0), el=W(P.el[i]), o=v=>[v[0]+sx*.055,v[1]+.02,v[2]-.02];
+    if(aimM) el[1]+=Math.sin(pitch)*(i?.12:.06);
     p.push(body(segG(sh,el,.055,.045)), body(segG(el,wr[i],.045,.035)), discG(sh[0]+sx*.07,sh[1]+.02,sh[2]-.02,.062), segG(o(sh),o(el),.024,.022,5), segG(o(el),o(wr[i]),.022,.02,5), discG(el[0]+sx*.055,el[1],el[2]-.02,.045,.04));
     if(heavy) p.push(segG(mix(sh,el,.12),mix(sh,el,.86),.082,.072), segG(mix(el,wr[i],.16),mix(el,wr[i],.88),.07,.058));
     if(cmd) p.push(tuftG(...mix(sh,el,.45),.1), tuftG(...mix(el,wr[i],.4),.075)); });
+  const gun=[];
   if(rifle) p.push(tone(barG(rifle[0],rifle[1],.05,.075),DK), ...(cmd?[tuftG(...mix(rifle[0],rifle[1],.62),.07), tuftG(...mix(rifle[0],rifle[1],.85),.055)]:[]));
-  else if(cmd) p.push(tone(at(box(.045,.07,1),G[0],G[1]+.03,G[2]+.3),DK), tone(at(tube(.034,.22,5),G[0],G[1]+.03,G[2]+.9),DK), tone(at(box(.04,.12,.05),G[0],G[1]-.05,G[2]+.02),DK), tone(at(box(.035,.05,.2),G[0],G[1]+.09,G[2]+.2),GL), tuftG(G[0],G[1]+.04,G[2]+.55,.07), tuftG(G[0],G[1]+.03,G[2]+.74,.055));
-  else if(!heavy) p.push(tone(at(box(.05,.08,.8),G[0],G[1]+.03,G[2]+.22),DK), tone(at(box(.045,.13,.06),G[0],G[1]-.05,G[2]+.02),DK), tone(at(box(.03,.04,.1),G[0],G[1]+.09,G[2]+.2),DK));
-  else p.push(tone(at(box(.1,.13,.36),G[0],G[1],G[2]+.08),DK), tone(at(tube(.06,.3,6),G[0],G[1],G[2]+.4),.6), tone(at(tube(.04,.5,6),G[0],G[1],G[2]+.78),DK), tone(at(tube(.058,.1,6),G[0],G[1],G[2]+1.06),DK),
-    tone(at(box(.03,.03,.24),G[0]+.05,G[1]+.13,G[2]+.18),DK), tone(at(box(.03,.08,.03),G[0]+.05,G[1]+.09,G[2]+.08),DK), tone(at(box(.03,.08,.03),G[0]+.05,G[1]+.09,G[2]+.28),DK),
-    tone(segG(W([-.12,.97,-.22]),[G[0],G[1]+.02,G[2]-.06],.03,.03,5),DK));
-  p.muzzle=msl?W([0,1.89,-.06]):rifle?rifle[1]:[G[0],G[1]+(heavy?0:.03),G[2]+(heavy?1.11:cmd?1.01:.62)];
+  else if(cmd) gun.push(tone(at(box(.045,.07,1),G[0],G[1]+.03,G[2]+.3),DK), tone(at(tube(.034,.22,5),G[0],G[1]+.03,G[2]+.9),DK), tone(at(box(.04,.12,.05),G[0],G[1]-.05,G[2]+.02),DK), tone(at(box(.035,.05,.2),G[0],G[1]+.09,G[2]+.2),GL), tuftG(G[0],G[1]+.04,G[2]+.55,.07), tuftG(G[0],G[1]+.03,G[2]+.74,.055));
+  else if(!heavy) gun.push(tone(at(box(.05,.08,.8),G[0],G[1]+.03,G[2]+.22),DK), tone(at(box(.045,.13,.06),G[0],G[1]-.05,G[2]+.02),DK), tone(at(box(.03,.04,.1),G[0],G[1]+.09,G[2]+.2),DK));
+  else{ gun.push(tone(at(box(.1,.13,.36),G[0],G[1],G[2]+.08),DK), tone(at(tube(.06,.3,6),G[0],G[1],G[2]+.4),.6), tone(at(tube(.04,.5,6),G[0],G[1],G[2]+.78),DK), tone(at(tube(.058,.1,6),G[0],G[1],G[2]+1.06),DK),
+    tone(at(box(.03,.03,.24),G[0]+.05,G[1]+.13,G[2]+.18),DK), tone(at(box(.03,.08,.03),G[0]+.05,G[1]+.09,G[2]+.08),DK), tone(at(box(.03,.08,.03),G[0]+.05,G[1]+.09,G[2]+.28),DK));
+    p.push(tone(segG(W([-.12,.97,-.22]),A([G[0],G[1]+.02,G[2]-.06]),.03,.03,5),DK)); }
+  if(aimM) for(const g of gun) g.applyMatrix4(aimM);
+  p.push(...gun);
+  p.muzzle=msl?W([0,1.89,-.06]):rifle?rifle[1]:A([G[0],G[1]+(heavy?0:.03),G[2]+(heavy?1.11:cmd?1.01:.62)]);
   if(heavy){for(const g of p)g.scale(1.12,1.12,1.12);p.muzzle=p.muzzle.map(v=>v*1.12);}
   return p; }
 /* a tuft of a ghillie suit: an uneven faceted lump, its shape and tone fixed by where it sits */
@@ -291,7 +298,7 @@ function wasMix(P={}){ const K=WAS_KIT, p=[], U=[], NZ=[], th=(a,b,r=.028)=>segG
       ...[at(box(.15,.08,.15),ank[0],.075,ank[2]-.01), at(loft([[-.19,.01,.013,-.03],[0,.038,.04]],SLAB),ank[0],.05,ank[2]-.07),
       ...[1,-1].flatMap(f=>[at(loft([[-.02,.042,.046],[.13,.038,.045,.028],[.24,.03,.034,.012]],SLAB),ank[0]+f*.046,.05,ank[2]+.04,0,f*.26,0), tone(at(loft([[.24,.03,.034,.012],[.33,.022,.025,-.004],[.42,.005,.009,-.036]],SLAB),ank[0]+f*.046,.05,ank[2]+.04,0,f*.26,0),.45)])]
         .map(g=>{ if(ank[1]!==.13||pitch){ g.translate(-ank[0],-.13,-ank[2]); if(pitch) g.rotateX(pitch); g.translate(...ank); } return g; }));
-    NZ.push({p:new THREE.Vector3(0,.07,SL*.5-.23).applyMatrix4(S).toArray(), d:new THREE.Vector3(0,0,-1).transformDirection(S).toArray(), k:.7});
+    NZ.push({p:new THREE.Vector3(0,.07,SL*.5-.23).applyMatrix4(S).toArray(), d:new THREE.Vector3(0,0,-1).transformDirection(S).toArray(), k:.7, calfSide:sx});
     if(sx<0) p.push(K.dk(barG(add(mix(hip,knee,.14),[-.1,0,0]),add(mix(hip,knee,.78),[-.11,0,0]),.03,.06)), tone(barG(add(mix(hip,knee,.04),[-.1,0,0]),add(mix(hip,knee,.16),[-.1,0,0]),.025,.035),.6)); }
   /* the pelvis and the hip skirts (lower body, M0); then the upper body, upright: spine, shoulder beam, the body of two plates, the pilot's pod and its glass in a cage,
      the head, drums, thrusters, sub-arms; then per side the shoulder joint, its wing armour and guard plate, two truss struts */
@@ -356,19 +363,27 @@ const WAS_POSE=(()=>{
     wasMarch1:march([.22,.13,.24],[-.22,.17,-.2],-.03,1), wasMarch2:march([.22,.13,.03],[-.21,.27,.02],0,.3),
     wasMarch3:march([.22,.17,-.2],[-.22,.13,.24],-.03,-1), wasMarch4:march([.21,.27,.02],[-.22,.13,.03],0,-.3),
     wasFire:{hy:-.13,lean:.36,ank:[[.28,.13,.22],[-.28,.13,-.26]],foot:[0,.12], ...G, ...REST},
+    wasKneel:{hy:-.37,lean:.54,ank:[[.23,.13,.28],[-.21,.14,-.32]],foot:[0,.8],wrL:[.06,-.29,.23]},
     wasFly:{lean:.22,lean0:.05,ank:[[.2,.1,-.14],[-.2,.1,-.14]],foot:[.75,.75], wrL:[.03,-.24,.22]},
     wasFlyFire:{lean:.3,lean0:.08,ank:[[.4,.26,-.04],[-.4,.26,-.04]],foot:[.45,.45],thr:-.8, ...G, ...REST},
     wasFlyMove:{...flyMove, ...G}, wasFlyMarch:flyMove,
     wasFlyUp:{lean:.12,lean0:0,ank:[[.16,.04,-.06],[-.16,.04,-.06]],foot:[1.1,1.1], wrL:[.03,-.27,.17]},
     wasFlyDown:{lean:.05,lean0:-.1,ank:[[.22,.25,.3],[-.22,.25,.3]],foot:[.25,.25], wrL:[.05,-.16,.3]} }; })();
 /* the assault machine: step 1 or -1 says which foot is ahead */
-function mechParts(step){ const p=[], T=.4;
+function mechParts(step,pitch=0){ const p=[], T=.4;
   for(const sx of [1,-1]){ const hip=[sx*.13,.82,-.05], ank=[sx*.13,.1,sx*step>0?.2:-.16], dy=ank[1]-hip[1], dz=ank[2]-hip[2], dd=Math.hypot(dy,dz), k=Math.sqrt(Math.max(0,T*T-dd*dd/4));
     const knee=[hip[0],(hip[1]+ank[1])/2-k*dz/dd,(hip[2]+ank[2])/2+k*dy/dd];
     p.push(segG(hip,knee,.06,.045), segG(knee,ank,.04,.03), tone(discG(hip[0],hip[1],hip[2],.07,.08),DK), tone(discG(knee[0],knee[1],knee[2],.05,.07),DK), tone(discG(ank[0],ank[1],ank[2],.045,.07),DK), at(box(.12,.06,.26),ank[0],ank[1]-.065,ank[2]+.05)); }
+  const guns=[...pair(at(box(.07,.1,.24),.22,.93,.05)), ...pair(tone(at(tube(.028,.42,5),.22,.92,.38),DK))];
+  let muzzle=[.22,.92,.59];
+  if(pitch){
+    const aimM=new THREE.Matrix4().makeTranslation(0,.93,.05).multiply(new THREE.Matrix4().makeRotationX(-pitch)).multiply(new THREE.Matrix4().makeTranslation(0,-.93,-.05));
+    for(const g of guns) g.applyMatrix4(aimM);
+    muzzle=new THREE.Vector3(...muzzle).applyMatrix4(aimM).toArray();
+  }
   p.push(at(loft([[-.3,.13,.09],[.05,.19,.14],[.42,.1,.07,-.03]],HEX),0,.93,0), tone(at(box(.16,.03,.03),0,.93,.4),GL), tone(at(box(.1,.14,.2),0,1.05,-.18),.6),
-    ...pair(at(box(.07,.1,.24),.22,.93,.05)), ...pair(tone(at(tube(.028,.42,5),.22,.92,.38),DK)), tone(at(box(.3,.05,.08),0,.84,-.05),DK), tone(at(box(.02,.3,.02),.035,1.25,-.2),DK));
-  p.muzzle=[.22,.92,.59];
+    ...guns, tone(at(box(.3,.05,.08),0,.84,-.05),DK), tone(at(box(.02,.3,.02),.035,1.25,-.2),DK));
+  p.muzzle=muzzle;
   return p; }
 /* sea ships (docs/models.md 13): the space ships changed a little for the sea. SEA: the hull's cross-section — a flat deck,
    sides that lean in above a knuckle and flare below it, a flat bottom; lofted with half-height .1 and y offset .03 the deck
@@ -702,16 +717,20 @@ const GROUND_SHAPES={
     ...TUR([at(new THREE.CylinderGeometry(.1,.14,.07,6),0,.51,-.22)]), ...GUN(gunG([brl(.015,0,.5)],.53,-.18)), ...TUR([tone(at(box(.05,.07,.05),.0,.58,-.3),GL)])],
   /* 強化歩兵: about 2 m tall. W: moving, F: standing or fighting */
   infW:()=>exoParts(false,'walk'), infW2:()=>exoParts(false,'walk2'), infF:()=>exoParts(false,'fight'),
+  infUp1:()=>exoParts(false,'fight',false,Math.PI/9), infUp2:()=>exoParts(false,'fight',false,Math.PI/4), infUp3:()=>exoParts(false,'fight',false,Math.PI*3/8),
   /* 重強化歩兵: the same frame a little bigger, armoured all over (user decision 2026-11-12) */
   hinfMsl:()=>exoParts(true,'walk',true),
   hinf:()=>exoParts(true,'walk'), hinf2:()=>exoParts(true,'walk2'),
+  hinfUp1:()=>exoParts(true,'walk',false,Math.PI/9), hinfUp2:()=>exoParts(true,'walk',false,Math.PI/4), hinfUp3:()=>exoParts(true,'walk',false,Math.PI*3/8),
   /* 強化コマンド歩兵: the soldier who uses the ground. A ghillie suit instead of the power unit, a long rifle; W: moving in a low
      crouch, F: kneeling to shoot */
   cmdW:()=>exoParts('c','walk'), cmdW2:()=>exoParts('c','walk2'), cmdF:()=>exoParts('c','fight'),
+  cmdUp1:()=>exoParts('c','fight',false,Math.PI/9), cmdUp2:()=>exoParts('c','fight',false,Math.PI/4), cmdUp3:()=>exoParts('c','fight',false,Math.PI*3/8),
   /* 機械化突撃兵: the expendable machines that go first into a breach (only their platoon leader is human). No head and no
      body inside: a wedge-shaped trunk slung forward on legs with the knee to the rear, a sensor slit, a gun on each side.
      A and B are the two steps of its walk */
   mechA:()=>mechParts(1), mechB:()=>mechParts(-1),
+  mechUp1:()=>mechParts(1,Math.PI/9), mechUp2:()=>mechParts(1,Math.PI/4), mechUp3:()=>mechParts(1,Math.PI*3/8),
   fpv:()=>{
     const P=[];
     P.push(at(box(.34,.16,.78),0,0,0));                       // 胴（電池と基板）
@@ -1365,6 +1384,6 @@ function groundShapeGeo(key,mono=false){
   const parts=GROUND_SHAPES[key](),geo=groundJoin(parts,mono);
   if(parts.muzzle)geo.userData.muzzle=parts.muzzle;
   if(parts.guns)geo.userData.guns=parts.guns;
-  if(parts.nozzles)geo.userData.nozzles=parts.nozzles.slice(-2); // 背中の2基。脚の噴射口は見本用。
+  if(parts.nozzles)geo.userData.nozzles=parts.nozzles;
   return geo;
 }

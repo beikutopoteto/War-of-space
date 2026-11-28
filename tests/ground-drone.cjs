@@ -145,9 +145,11 @@ function droneCases(){
     setPoint(seaDrone,12.01,5);groundAutoAAStep(0);
     check('装填中に3 kmを出たドローンの照準は解除される',!ship.groundAATarget);
     const seaPlane=spawn('fighter',0,39,5);
-    setPoint(seaPlane,39,5);seaPlane.groundVisible=[true,true];
+    seaPlane.band='low';setPoint(seaPlane,39,5);
+    seaPlane.pos.y=groundSurfaceHeight(seaPlane.pos.x,seaPlane.pos.z)+GROUND_SCALE;
+    seaPlane.groundVisible=[true,true];
     ship.bodies[0].aaT=0;groundAutoAAStep(0);
-    check('海の艦は30 km先の航空機には対空を続ける',ship.groundAATarget===seaPlane&&seaPlane.hpPool<seaPlane.groundMaxHp);
+    check('海の艦は対空高度内なら30 km先の航空機を撃てる',ship.groundAATarget===seaPlane&&seaPlane.hpPool<seaPlane.groundMaxHp);
     ship.alive=seaPlane.alive=false;
     groundDroneRemove(seaDrone);groundDroneCleanup();seaDrone.groundDrone.slot.stock=3;
 

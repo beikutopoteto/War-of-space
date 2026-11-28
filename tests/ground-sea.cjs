@@ -33,8 +33,13 @@ function seaCases(){
     if(landShots.length===1){groundStrikeStep(landShots[0].left);check('命じた陸上目標には遅延弾の着弾で打撃',enemyLand.hpPool<enemyLand.hp);}
     groundStrikeReset();ship.groundStrikeCooldown=0;
     for(const band of ['low','high','sea']){
-      const target=unit(band==='sea'?'sea':'fighter',1,13,5);target.band=band;target.pos.y=groundUnitHeight(target);fleets=[ship,target];ship.order=null;ship.stance='engage';ship.groundShotT=ship.groundAATimer=0;
-      const hp=target.hpPool;groundStep(.05);check('艦が '+band+' を通常射撃または独立した自動対空で攻撃',target.hpPool<hp&&(band==='sea'?ship.fireTarget===target:ship.groundAATarget===target&&!ship.fireTarget));
+      const target=unit(band==='sea'?'sea':'fighter',1,13,5);target.band=band;
+      target.pos.y=band==='low'?groundSurfaceHeight(target.pos.x,target.pos.z)+GROUND_SCALE:groundUnitHeight(target);
+      target.locked=true;fleets=[ship,target];ship.order=null;ship.stance='engage';ship.groundShotT=ship.groundAATimer=0;
+      const hp=target.hpPool;groundStep(.05);
+      const ok=band==='high'?target.hpPool===hp&&!ship.fireTarget&&!ship.groundAATarget:
+        target.hpPool<hp&&(band==='sea'?ship.fireTarget===target:ship.groundAATarget===target&&!ship.fireTarget);
+      check('艦の通常射撃と高度上限付き自動対空 '+band,ok);
     }
     ship.stance='evade';ship.order=null;const plane=unit('attack',1,13,5);plane.band='low';fleets=[ship,plane];order(plane,{type:'attack',target:ship});let hp=ship.hpPool;groundStep(.05);
     check('低空の攻撃機が艦を実際に射撃',ship.hpPool<hp&&plane.fireTarget===ship);

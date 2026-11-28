@@ -1,4 +1,4 @@
-/* 地上専用の視線と共有視界。レーダーもこの判定を通す。宇宙の canSee は変えない。 */
+/* 地上専用の視線と共有視界。宇宙の canSee は変えない。 */
 let groundTerritorySight=null;
 let groundSightHeightSource=null;
 let groundSightHeights=null, groundFog=null, groundSightBuildingSource=null, groundSightBuildingBins=new Map();
@@ -143,9 +143,19 @@ function groundClearLine(a,b){
   return true;
 }
 function groundLineOfSight(f,t){ return groundClearLine(groundEye(f),groundEye(t)); }
+function groundAirSightPoints(f){
+  if(!groundAirSquad(f))return [groundEye(f)];
+  return groundBodyPositions(f).positions.filter((p,i)=>f.bodies[i].alive);
+}
 function groundCanSee(f,t){
   if(groundAbsent(f)||groundAbsent(t))return false;
-  return f.alive&&t.alive&&!f.embarked&&!t.embarked&&f.team!==t.team&&groundDistanceTo(f,t)<=groundSightRange(f)*groundConcealment(t)&&groundLineOfSight(f,t);
+  if(!f.alive||!t.alive||f.embarked||t.embarked||f.team===t.team)return false;
+  const largeHighTarget=groundFlyingAircraft(f)&&t.groundKind==='supportAircraft'&&t.band==='high';
+  const range=Math.max(groundSightRange(f),largeHighTarget?groundSightRules().highSupportTarget:0)*groundConcealment(t);
+  if(!groundAirSquad(f)&&!groundAirSquad(t))return groundDistanceTo(f,t)<=range&&groundLineOfSight(f,t);
+  if(!groundBodiesWithinReach(f,t,range))return false;
+  const targets=groundAirSightPoints(t);
+  return groundAirSightPoints(f).some(a=>targets.some(b=>Math.hypot(a.x-b.x,a.z-b.z)<=range&&groundClearLine(a,b)));
 }
 // 占領した拠点も、その周り（site、仮に5km）を見る（ユーザー決定 2026-11-15）。中立の拠点は誰の目にもならない。
 // 拠点の目は町の屋上（いちばん高い建物の上）に置く。地面の高さだと、まわりの建物にすべての向きを遮られる（2026-11-16）
@@ -162,8 +172,8 @@ function groundSiteObservers(team){
 }
 function groundSiteSees(observers,t){
   if(!observers.length||groundAbsent(t)||!t.alive||t.embarked)return false;
-  const eye=groundEye(t),range=groundConcealment(t);
-  return observers.some(o=>Math.hypot(eye.x-o.eye.x,eye.z-o.eye.z)<=o.range*range&&groundClearLine(o.eye,eye));
+  const eyes=groundAirSightPoints(t),range=groundConcealment(t);
+  return observers.some(o=>eyes.some(eye=>Math.hypot(eye.x-o.eye.x,eye.z-o.eye.z)<=o.range*range&&groundClearLine(o.eye,eye)));
 }
 function groundSeenBy(team,t){ return !!(t.groundVisible&&t.groundVisible[team]); }
 // 地点の観測も⑤の距離・地形遮蔽を共有する。敵部隊の有無や射手の直線遮蔽とは独立。
@@ -200,7 +210,9 @@ function groundUpdateSight(){
     for(const team of [0,1]){
       const visible=t.alive&&!t.embarked&&!groundAbsent(t)&&(t.team===team||live.some(f=>f.team===team&&groundCanSee(f,t))||groundSiteSees(sites[team],t));
       t.groundVisible[team]=visible;
-      if(visible)t.groundContacts[team]={pos:t.pos.clone(),at:gameSec,...(op.npc&&!op.groundDrill?{power:npcGroundPower(t),role:window.WOS_DATA.npc.roles.ground[t.groundKind]||'line',kind:t.groundKind}:{})};
+      if(visible)t.groundContacts[team]={pos:t.pos.clone(),at:gameSec,
+        yaw:groundAirTarget(t)&&t.heading?Math.atan2(t.heading.x,t.heading.z):undefined,
+        ...(op.npc&&!op.groundDrill?{power:npcGroundPower(t),role:window.WOS_DATA.npc.roles.ground[t.groundKind]||'line',kind:t.groundKind}:{})};
     }
     // seen は宇宙と同じ「相手に発見されている」。表示は青から見た赤だけを隠す。
     t.seen=t.groundVisible[1-t.team];
@@ -225,14 +237,29 @@ function groundFogDraw(force=false){
   const fog=groundFog;if(!fog||!force&&gameSec<fog.next)return;
   const d=groundData(),r=groundRuleSet().sight,{width,height}=fog.canvas,raw=fog.pixels.data;
   const observers=fleets.filter(f=>f.alive&&f.team===0&&!f.embarked&&!f.groundExited).map(f=>({eye:groundEye(f),range:groundSightRange(f)})).concat(groundSiteObservers(0));
+  groundSightGrid();
+  const last=fog.last;
+  fog.next=gameSec+r.fogEvery;
+  // 停止した観測点・地形が同じなら、前の霧の画像をそのまま使う。
+  if(!force&&last?.height===groundSightHeightSource&&last.buildings===groundBuildings&&last.rules===r&&
+    last.observers.length===observers.length&&observers.every(({eye,range},i)=>{
+      const old=last.observers[i];
+      return range===old.range&&eye.x===old.eye.x&&eye.y===old.eye.y&&eye.z===old.eye.z;
+    }))return;
+  fog.last={height:groundSightHeightSource,buildings:groundBuildings,rules:r,observers};
   for(let py=0;py<height;py++)for(let px=0;px<width;px++){
     const gx=(px+.5)/width*d.meta.widthKm,gy=(1-(py+.5)/height)*d.meta.heightKm,x=groundWorldX(gx),z=groundWorldZ(gy);
     const k=(py*width+px)*4;let visible=false;
     if(groundInside(gx,gy,d.display.board)){
-      const target={x,z,y:groundSightHeight(x,z)+r.eyeHeight};
-      visible=observers.some(o=>Math.hypot(x-o.eye.x,z-o.eye.z)<=o.range&&groundClearLine(o.eye,target));
+      let target;
+      visible=observers.some(({eye,range})=>{
+        const dx=x-eye.x,dz=z-eye.z;
+        if(dx*dx+dz*dz>range*range)return false;
+        target??={x,z,y:groundSightHeight(x,z)+r.eyeHeight};
+        return groundClearLine(eye,target);
+      });
       raw[k+3]=visible?0:r.fogAlpha;
     }else raw[k+3]=0;
   }
-  fog.ctx.putImageData(fog.pixels,0,0);fog.texture.needsUpdate=true;fog.next=gameSec+r.fogEvery;
+  fog.ctx.putImageData(fog.pixels,0,0);fog.texture.needsUpdate=true;
 }

@@ -186,18 +186,18 @@ function groundManualTargetAllowed(f,t){
   if(!f?.groundKind||!t||f.groundKind==='drone')return false;
   // 能力だけを調べる。groundFireMode／発射可否／距離／LOSへ戻らない。
   const r=groundFireRanges(f),band=f.band||'ground',target=t.band||'ground',positive=n=>Number.isFinite(n)&&n>0;
-  if(groundUsesAirRange(f,t))return !groundAutoAASource(f)&&positive(r.air)&&groundFireFactor(f,t)>0;
+  if(groundUsesAirRange(f,t))return (groundWasLowDuel(f,t)||!groundAutoAASource(f))&&positive(r.air)&&groundFireFactor(f,t)>0;
   if(!['ground','sea'].includes(target)&&!groundWasCruising(t)&&t.groundKind!=='drone')return false;
   if(groundWasCruising(t)&&f.groundKind==='supportAircraft')return false;
   const rules=groundStrikeRules(),weapon=rules[f.groundKind]||(['guidedRocket','was'].includes(f.groundKind)?rules.artillery:null);
   if(f.groundKind==='supportAircraft')return band==='high'&&!!weapon;
   const airborne=['fighter','attack'].includes(f.groundKind)||f.groundKind==='was'&&['low','high'].includes(band);
-  if(positive(airborne?r.ground:r.direct)&&groundFireFactor(f,t)>0)return true;
+  if(positive(airborne?r.ground:r.direct)&&groundFireFactor(f.groundKind==='fighter'?{...f,band:'low'}:f,t)>0)return true;
   const indirectSource=f.groundKind==='sea'?band==='sea':['artillery','guidedRocket','was','vehicle'].includes(f.groundKind)&&band==='ground';
   return !!(groundIndirectTarget(f,t)&&indirectSource&&weapon&&r.indirect&&positive(r.indirect.max)&&Number.isFinite(r.indirect.min)&&r.indirect.min>=0&&r.indirect.min<=r.indirect.max);
 }
 function groundFireMode(f,t){
-  if(!groundManualTargetAllowed(f,t)||!groundAirInFront(f,t))return null;
+  if(!groundManualTargetAllowed(f,t)||!groundAirSquad(f)&&!groundAirInFront(f,t))return null;
   const distance=groundDistanceTo(f,t),direct=groundTargetRange(f,t);
   if(groundFireFactor(f,t)>0&&groundShotInRange(f,t,direct))return 'direct';
   const r=groundFireRanges(f).indirect;
@@ -227,9 +227,10 @@ function groundUnitHeight(f){
 // 直接射撃の表（設計案3）。地点攻撃は ground-strike.js で別判定。
 function groundFireFactor(f,t,aa=false){
   const band=f.band||'ground', target=(groundWasCruising(t)||t.groundKind==='drone')?(aa||groundUsesAirRange(f,t)?'low':'ground'):t.band||'ground', weak=groundRules().weakFire;
+  const aircraft=band==='low'?{ground:1,low:1,high:1,sea:1}:{low:1,high:1};
   // 自走対空砲は 35 mm 連装機関砲1つで空も地上も撃つため、ここでは減衰を掛けない。
   const row={heavyInfantry:{ground:1,low:1,high:1},infantry:{ground:1,low:weak},commando:{ground:1,low:weak},guidedRocket:{ground:1},mechanicalAssault:{ground:1,low:weak,high:weak},mobileAA:{ground:1,low:1,high:1},scout:{ground:1},artillery:{ground:1},vehicle:{ground:1,low:weak,high:weak},apc:{ground:1,low:weak,high:weak},engineer:{ground:1},
-    sea:{low:1,high:1,sea:1},fighter:{low:1,high:1},attack:band==='low'?{ground:1,low:1,high:1,sea:1}:{low:1,high:1},
+    sea:{low:1,high:1,sea:1},fighter:aircraft,attack:aircraft,
     was:{ground:1,low:1,high:1}}[f.groundKind];
   return row&&row[target]||0;
 }
@@ -250,6 +251,7 @@ function groundBandCommandTarget(f,band){
 }
 function groundBandCommandAllowed(f,band){
   if(!f.alive||f.embarked||!groundCommandAllowed(f,'band'))return false;
+  if(f.groundKind==='fighter')return false; // 巡回・移動と空戦で自動的に切り替える。
   if(f.groundKind==='was')return groundWasFlying(f)&&!f.groundWasLanding&&['ground','low'].includes(band)&&(!f.bandTo||f.bandTo===groundBandCommandTarget(f,band));
   return groundBands(f).includes(band);
 }
@@ -378,7 +380,7 @@ function groundConfigure(active){
   if(typeof groundDroneReset==='function')groundDroneReset();
   if(typeof npcGroundReset==='function')npcGroundReset();
   groundInfluenceCache=null;groundTerritoryPixels=null;
-  if(typeof fleets!=='undefined')for(const f of fleets||[])if(groundFlyingAircraft(f)){groundBombCancel(f);f.groundFlightVelocity=null;f.groundAirBoundary=null;}
+  if(typeof fleets!=='undefined')for(const f of fleets||[])if(groundFlyingAircraft(f)){groundBombCancel(f);f.groundFlightVelocity=null;f.groundAirBoundary=null;f.groundAirSquad=null;f.groundBodyGeometry=null;}
   groundView='all'; groundVisuals=null; groundGrids={}; groundSightReset();
   groundSites.forEach(s=>s.el.remove()); groundSites=[]; groundTerritory=null;
   document.getElementById('alt').classList.toggle('ground-alt',active);
@@ -588,7 +590,7 @@ const GROUND_MOVE={
 function groundDriveKind(spec){return GROUND_DRIVE[spec?.key]||'foot';}
 const groundWrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 // 体の位置を1つにまとめて扱う隊。
-function groundBodyCentered(f){return !f.bodies||f.bodies0===1||!f.groundBodySpec||['fighter','attack','supportAircraft','drone'].includes(f.groundKind)||groundWasFlying(f)&&!groundWasBodyFlight(f);}
+function groundBodyCentered(f){return !f.bodies||f.bodies0===1||!f.groundBodySpec||['supportAircraft','drone'].includes(f.groundKind)||groundWasFlying(f)&&!groundWasBodyFlight(f);}
 // 体と位置の組み合わせ: 近い組から順に決める
 function groundAssign(cur,tg){
   const n=cur.length,pairs=[];
@@ -663,10 +665,13 @@ function groundBodyMove(f,T,tgt,dt){
       if(e>1e-6){const back=(px*ex+pz*ez)/e;if(back<0){px-=back*ex/e;pz-=back*ez/e;}}dx+=px;dz+=pz;}
     let dm=Math.hypot(dx,dz);if(dm>vmax){dx*=vmax/dm;dz*=vmax/dm;dm=vmax;}
     if(still&&e<arrive){dx=dz=0;dm=0;}
-    const yaw=T.yaw[i];let moved=false,turned=0;
+    const yaw=T.yaw[i];let moved=false,turned=0,aiming=false;
     if(kind==='foot'){
-      // 遠くへ進む（中隊について行く）ときは進む向きを向く。止まった並びの近くの動き直しは、並びの向きのまま横・後ろへ歩く
-      const travel=dm>1e-6&&(!still||e>4*L),want=travel?Math.atan2(dx,dz):p.yaw;
+      // 遠くへ進む（中隊について行く）ときは進む向きを向く。止まった並びの近くの動き直しは、並びの向きのまま横・後ろへ歩く。
+      // 歩兵系は撃った相手の体の向きへ速く向き直り、保持が切れたら並びの向きへ戻る。
+      const look=GROUND_INFANTRY_KINDS.has(f.groundKind)?f.bodies?.[i]?.look:null;
+      aiming=!!(look&&look.until>gameSec);
+      const travel=dm>1e-6&&(!still||e>4*L),want=travel?Math.atan2(dx,dz):aiming?look.yaw:p.yaw;
       const om=Math.min(M.cap,M.turn*vU/L)*dt,dy=groundWrap(want-yaw),t=Math.max(-om,Math.min(om,dy));T.yaw[i]=yaw+t;turned=Math.abs(t);
       let lim=vmax;if(dm>1e-6){const c=(dx*Math.sin(T.yaw[i])+dz*Math.cos(T.yaw[i]))/dm;lim*=c>=0?M.side+(1-M.side)*c:M.side+(M.back-M.side)*(-c);}
       let wx=dx,wz=dz;if(dm>lim){wx*=lim/dm;wz*=lim/dm;}
@@ -701,7 +706,7 @@ function groundBodyMove(f,T,tgt,dt){
       T.ax[i]+=Math.sin(T.yaw[i])*T.v[i]*dt;T.az[i]+=Math.cos(T.yaw[i])*T.v[i]*dt;
       moved=Math.abs(T.v[i])>.05*vU;
     }
-    T.moving[i]=moved||turned>.5*dt;
+    T.moving[i]=moved||!aiming&&turned>.5*dt;
     T.off[i].x=T.ax[i]-f.pos.x;T.off[i].z=T.az[i]-f.pos.z;
   }
 }
@@ -709,7 +714,7 @@ function groundBodyMove(f,T,tgt,dt){
    advance: 今の時刻まで進める（groundStep の中で、中隊が動いた直後に1回だけ）。進めるとき、体は世界の位置のまま中隊の動きを追う
    （体が中隊ごと平行に動いて横すべりしない）。進めないあいだに中隊が置き直されたら（台本・テスト・乗り降り・1ステップの中）、体は並びのまま一緒に動く */
 function groundBodyTrack(f,advance=false){
-  if(groundBodyCentered(f)||groundWasBodyFlight(f)){f.groundTrack=null;return null;}
+  if(groundBodyCentered(f)||groundWasBodyFlight(f)||groundAirSquad(f)){f.groundTrack=null;return null;}
   const spec=f.groundBodySpec,L=groundLayouts(f,spec),n=spec.offsets.length,state=groundFormationState(f),width=f.groundLine?.width??Infinity;
   // 止まっているあいだに向きが変わったら（布陣の正面を変えたとき）、体と位置の組み合わせを近い順に決め直す
   const key=state+'|'+width+(state==='idle'||state==='defend'?'|'+Math.round(Math.atan2(f.heading.x,f.heading.z)/(Math.PI/6)):'');
@@ -769,10 +774,6 @@ function groundWasGuard(f){
   if(g)f.groundWasGuarded=o;else if(o&&o!==f.groundWasGuarded)f.groundWasGuarded=null;
   if(!g&&f.groundTrack&&!f.groundTrack.moving.some(Boolean))f.groundWasGuarded=null;
   return g||!!f.groundWasGuarded;
-}
-function groundAircraftCombat(f){
-  const target=f.order?.type==='attack'?f.order.target:null;
-  return !!(f.fireTarget||target?.alive&&groundDistanceTo(f,target)<=groundTargetRange(f,target)*1.5);
 }
 // 採用図の組の順。小さい中隊も前から順に役割を割り当てる（内訳は仮）。
 const GROUND_WAS_ROLES=[null,[1,1],[1,2,1],[3,2,1],[3,3,2]];
@@ -1012,7 +1013,10 @@ function groundWasSwarmTarget(f,rules){
 function groundWasDuelDirect(f,t){
   return groundWasCruising(f)&&groundWasCruising(t);
 }
-function groundWasDogfightPairs(f,t){
+function groundWasLowDuel(f,t){
+  return f.groundKind==='was'&&f.band==='low'&&!f.bandTo&&t?.groundKind==='was'&&t.band==='low'&&!t.bandTo;
+}
+function groundWasDogfightPairs(f,t,paths){
   const [front,middle]=GROUND_WAS_ROLES[f.bodies.length/4];
   const [enemyFront,enemyMiddle]=GROUND_WAS_ROLES[t.bodies.length/4];
   const ends=[0,front,front+middle,f.bodies.length/2];
@@ -1024,38 +1028,244 @@ function groundWasDogfightPairs(f,t){
       const start=enemyEnds[r],count=enemyEnds[r+1]-start;
       return Array.from({length:count},(_,j)=>start+(row+j)%count);
     });
-    return {role,row,pairs};
+    const {lerp}=THREE.MathUtils;
+    return {role,row,target:t,pairs,
+      phase:paths.phaseSpread*hash(f.id,i,31),bearing:paths.angleSpread*hash(f.id,i,32),
+      radius:lerp(...paths.radiusScale,(1+hash(f.id,i,33))/2),
+      wander:Math.PI*hash(f.id,i,34)};
   });
 }
-function groundWasDogfightState(f,rules){
-  const target=groundWasSwarmTarget(f,rules);
-  if(!target||!groundWasBodyFlight(target)||groundWasSwarmTarget(target,rules)!==f)return null;
-  // このステップでどちらを先に動かしても、同じ時点の相手の位置と向きで追う。
-  const snapshot=t=>groundWasFlightTrack(t).bodies.map(b=>({pos:b.pos.clone(),yaw:b.yaw}));
-  return {target,x:(f.pos.x+target.pos.x)/2,z:(f.pos.z+target.pos.z)/2,
-    pairs:groundWasDogfightPairs(f,target),friends:snapshot(f),foes:snapshot(target)};
+function groundWasDogfightTarget(f,rules){
+  if(!f?.alive||f.embarked||groundAbsent(f)||!groundWasBodyFlight(f)||f.bandTo||gameSec-f.groundMovedAt<.4)return null;
+  const t=groundWasLowDuel(f,f.fireTarget)?f.fireTarget:groundWasSwarmTarget(f,rules);
+  return t?.alive&&t.team!==f.team&&t.band===f.band&&!t.bandTo&&!t.embarked&&!groundAbsent(t)&&groundWasBodyFlight(t)?t:null;
 }
-function groundWasDogfightAim(state,i){
-  const {target,pairs}=state,wing=i%2;
-  for(const pair of pairs[i>>1].pairs){
-    const j=2*pair+wing,k=2*pair+1-wing;
-    if(target.bodies[j].alive)return j;
-    if(target.bodies[k].alive)return k;
+// 近い組から両軍の組を結び、余った組は相手の組に1組ずつ加える。
+function groundWasDogfightMatch(members,pairsByUnit,snapshots){
+  const teams=[[],[]];
+  for(const f of members){
+    const bodies=snapshots.get(f);
+    pairsByUnit.get(f).forEach((pair,i)=>{
+      pair.target=null;pair.pairs=[];
+      const a=bodies[2*i],b=bodies[2*i+1];
+      if(!a.alive&&!b.alive)return;
+      const pos=a.alive&&b.alive?a.pos.clone().lerp(b.pos,.5):(a.alive?a:b).pos;
+      teams[f.team].push({f,pair,i,pos});
+    });
   }
-  return -1;
+  const links=teams[0].flatMap(a=>teams[1].map(b=>({a,b,d:a.pos.distanceToSquared(b.pos)}))).sort((a,b)=>a.d-b.d);
+  const assign=(a,b)=>{a.pair.target=b.f;a.pair.pairs=[b.i];};
+  for(const {a,b} of links){
+    if(a.pair.target||b.pair.target)continue;
+    assign(a,b);assign(b,a);
+  }
+  const reinforced=new Set();
+  for(const {a,b} of links){
+    const [free,foe]=a.pair.target?[b,a]:[a,b];
+    if(free.pair.target||reinforced.has(foe))continue;
+    assign(free,foe);reinforced.add(foe);
+  }
+}
+function groundWasDogfightStates(rules){
+  const {dogfight:d,swarmLayout}=rules,contacts=new Map(),states=new Map(),groups=[];
+  for(const f of fleets){
+    const t=groundWasDogfightTarget(f,rules);
+    if(t)contacts.set(f,t);
+  }
+  const nearby=new Set([...contacts].filter(([f,t])=>contacts.has(t)&&groundDistanceTo(f,t)<=d.mergeKm*GROUND_SCALE).map(([f])=>f));
+  // 同じ空域の交戦につながる隊を残す。相手が離脱した隊は参加しない。
+  let removed;
+  do{
+    removed=false;
+    for(const f of nearby)if(!nearby.has(contacts.get(f))){nearby.delete(f);removed=true;}
+  }while(removed);
+  while(nearby.size){
+    const first=nearby.values().next().value,members=[first];
+    nearby.delete(first);
+    for(const f of members)for(const t of nearby){
+      if(t.band===f.band&&groundDistanceTo(f,t)<=d.mergeKm*GROUND_SCALE){members.push(t);nearby.delete(t);}
+    }
+    if(members.length>=3)groups.push(members);
+  }
+  const grouped=new Set(groups.flat());
+  for(const [f,t] of contacts)if(!grouped.has(f)&&!grouped.has(t)&&contacts.get(t)===f){
+    groups.push([f,t]);grouped.add(f);grouped.add(t);
+  }
+  for(const members of groups){
+    members.sort((a,b)=>a.id-b.id);
+    const low=members[0].band==='low',multi=members.length>2,mode=low?d.low:d;
+    const scale=(members.length/2)**d.sizeExponent,outer=(low?mode.maxSpanKm:swarmLayout.maxSpanKm)*GROUND_SCALE*scale/2;
+    let x=0,z=0;
+    const snapshots=new Map();
+    for(const f of members){
+      x+=f.pos.x;z+=f.pos.z;
+      // 同じ時点の位置を一度だけ読む。後で動かす隊にも移動前の位置・向きを渡す。
+      snapshots.set(f,groundWasFlightTrack(f).bodies.map((b,i)=>({pos:b.pos.clone(),yaw:b.yaw,unit:f,index:i,alive:f.bodies[i].alive})));
+    }
+    x/=members.length;z/=members.length;
+    const key=members.map(f=>f.id).join(',');
+    const livePairs=multi?members.map(f=>f.bodies.reduce((mask,b,i)=>mask|(b.alive?1<<(i>>1):0),0)).join(','):null;
+    const prior=members.find(f=>{
+      const group=f.groundWasFlight?.dogfight?.group;
+      return group?.key===key&&group.paths===mode.paths&&group.livePairs===livePairs;
+    })?.groundWasFlight.dogfight.group;
+    let pairsByUnit=prior?.pairsByUnit;
+    if(!pairsByUnit){
+      pairsByUnit=new Map(members.map(f=>[f,groundWasDogfightPairs(f,contacts.get(f),mode.paths)]));
+      if(multi)groundWasDogfightMatch(members,pairsByUnit,snapshots);
+    }
+    const group={key,livePairs,paths:mode.paths,pairsByUnit,members,multi,low,x,z,outer};
+    for(const f of members){
+      const old=f.groundWasFlight?.dogfight;
+      states.set(f,{group,target:contacts.get(f),low,at:old?.low===low?old.at:gameSec,
+        x,z,outer,scale,pairs:pairsByUnit.get(f),friends:snapshots.get(f),snapshots});
+    }
+  }
+  return states;
+}
+function groundWasDogfightAim(state,i,useLock=false){
+  const {target,pairs}=state.pairs[i>>1],foes=state.snapshots.get(target),wing=i%2;
+  if(!foes)return null;
+  if(useLock){
+    const locked=state.friends[i].unit.groundBodyTargets?.get(target)?.pairTargets[i>>1];
+    if(foes[locked]?.alive&&(!state.group.multi||pairs.includes(locked>>1)))return foes[locked];
+  }
+  for(const pair of pairs){
+    const j=2*pair+wing,k=2*pair+1-wing;
+    if(foes[j].alive)return foes[j];
+    if(foes[k].alive)return foes[k];
+  }
+  return null;
+}
+function groundWasBoostJump(time,jump,fallAt,fallSec){
+  const {smootherstep:smooth,degToRad}=THREE.MathUtils;
+  const lift=smooth(time,0,jump.riseSec)*(1-smooth(time,fallAt,fallAt+fallSec));
+  const boost=smooth(time,0,.12)*(1-smooth(time,jump.riseSec-.12,jump.riseSec));
+  return {lift,boost,pitch:-degToRad(jump.pitchDeg)*boost};
+}
+function groundWasBoostSlide(time,slide){
+  const {smootherstep:smooth}=THREE.MathUtils;
+  const holdUntil=slide.durationSec+(slide.holdSec??0);
+  const rejoin=smooth(time,holdUntil,holdUntil+slide.rejoinSec);
+  const move=smooth(time,0,slide.durationSec);
+  const boost=smooth(time,0,.1)*(1-smooth(time,slide.durationSec-.15,slide.durationSec));
+  return {rejoin,move,boost};
+}
+function groundWasAirEvasion(f,track,now){
+  if(f.bandTo||f.band!=='cruise'&&f.band!=='low'){track.airEvasion=null;return null;}
+  const cfg=groundRuleSet().wasCombat.aircraft,mode=cfg[f.band],ownHeight=groundAirPhysicalY(f.pos);
+  const prior=track.airEvasion,settling=prior?.band===f.band&&prior.spreadUntil>now;
+  let target=null,contacts=[],nearest=Infinity;
+  for(const enemy of fleets){
+    const air=enemy.groundAirSquad;
+    if(enemy.team===f.team||!enemy.alive||enemy.embarked||groundAbsent(enemy)||!air||
+       !['fighter','attack'].includes(enemy.groundKind)||!groundSeenBy(f.team,enemy))continue;
+    const range=mode.noticeKm===undefined?groundAARange(f,enemy):mode.noticeKm*GROUND_SCALE;
+    const nearby=air.bodies.filter((b,i)=>enemy.bodies[i].alive&&
+      Math.hypot(b.pos.x-f.pos.x,b.pos.z-f.pos.z)<=range&&
+      Math.abs(groundAirPhysicalY(b.pos)-ownHeight)<=mode.noticeHeightKm*GROUND_SCALE);
+    const distance=Math.min(...nearby.map(b=>b.pos.distanceToSquared(f.pos)));
+    if(distance<nearest){nearest=distance;target=enemy;contacts=nearby;}
+  }
+  if(!target){
+    const canAim=prior?.band===f.band&&prior.target.alive&&!prior.target.embarked&&!groundAbsent(prior.target)&&now-prior.seenAt<=cfg.lingerSec;
+    if(settling||canAim){
+      for(const pair of prior.pairs){pair.incoming=null;if(!canAim)pair.aim=null;}
+      return prior;
+    }
+    track.airEvasion=null;return null;
+  }
+  if(settling)prior.target=target;
+  else if(prior?.target!==target||prior.band!==f.band){
+    track.airEvasion={target,band:f.band,at:now,pairs:[]};
+  }
+  const state=track.airEvasion,positions=groundBodyPositions(f).positions;
+  state.seenAt=now;
+  const centers=Array.from({length:positions.length/2},(_,pair)=>{
+    const lead=2*pair,wing=lead+1;
+    return f.bodies[lead].alive&&f.bodies[wing].alive?positions[lead].clone().lerp(positions[wing],.5):
+      positions[f.bodies[lead].alive?lead:wing];
+  });
+  for(const [pair,own] of centers.entries()){
+    const p=state.pairs[pair]??={};
+    p.aim=contacts.reduce((a,b)=>own.distanceToSquared(a.pos)<=own.distanceToSquared(b.pos)?a:b).pos.clone();
+    if(f.band==='low'){
+      const incoming=p.incoming=groundWasAirIncoming(own,contacts,cfg);
+      if(incoming)incoming.lane=Math.abs(incoming.cross)<1e-6?(pair%2?1:-1):Math.sign(incoming.cross);
+      if(incoming&&incoming.time<=cfg.threatLeadSec&&p.evade?.entry!==incoming.b.entryAim&&!(p.evade?.end>now)){
+        const {durationSec,rejoinSec}=mode.slide;
+        p.evade={entry:incoming.b.entryAim,at:now,end:now+durationSec+rejoinSec+cfg.wingDelaySec,
+          dir:incoming.dir,lane:incoming.lane};
+      }
+    }
+  }
+  if(f.band==='cruise'&&!(state.spreadUntil>now)){
+    const incoming=groundWasAirIncoming(f.pos,contacts,cfg);
+    if(incoming&&incoming.time<=cfg.threatLeadSec&&state.spreadEntry!==incoming.b.entryAim){
+      groundWasAirSpread(f,state,centers,incoming,now,cfg,mode.slide);
+    }
+  }
+  return state;
+}
+function groundWasAirIncoming(own,contacts,cfg){
+  let incoming=null;
+  for(const b of contacts){
+    if(!b.entryDir||!['approach','pull','dive'].includes(b.phase))continue;
+    const dir=b.entryDir,dx=own.x-b.pos.x,dz=own.z-b.pos.z;
+    const ahead=dx*dir.x+dz*dir.z,cross=dx*dir.z-dz*dir.x;
+    const time=ahead/Math.max(1,b.speed*Math.cos(b.pitch));
+    if(time<=0||time>=(incoming?.time??Infinity)||Math.abs(cross)>cfg.threatWidthKm*GROUND_SCALE)continue;
+    incoming={b,dir,cross,time};
+  }
+  return incoming;
+}
+function groundWasAirSpread(f,state,centers,incoming,now,cfg,slide){
+  const {dir,b}=incoming,{lerp,degToRad}=THREE.MathUtils;
+  // 進入線に直角な並びの外側へ散らし、組どうしが横切らないようにする。
+  const order=centers.map((p,i)=>({i,cross:p.x*dir.z-p.z*dir.x})).sort((a,b)=>a.cross-b.cross);
+  state.spreadEntry=b.entryAim;state.spreadUntil=now;
+  for(const [rank,{i}] of order.entries()){
+    const side=(rank+.5)/order.length*2-1;
+    const delay=(1+hash(f.id,i,43))/2*slide.staggerSec;
+    const at=now+delay,end=at+slide.durationSec+slide.holdSec+slide.rejoinSec+cfg.wingDelaySec;
+    const yaw=Math.atan2(dir.x,dir.z)+degToRad(slide.spreadDeg)*hash(f.id,i,45);
+    state.pairs[i].evade={at,end,dir:groundAirDirection(yaw),lane:Math.sign(side),
+      distanceKm:lerp(...slide.distanceKm,Math.abs(side))};
+    state.spreadUntil=Math.max(state.spreadUntil,end);
+  }
+}
+function groundWasAirSlide(f,pair,i,now,cfg,mode){
+  const evade=pair.evade;
+  if(!(evade?.end>now))return {offset:0,boost:0};
+  const slide=groundWasBoostSlide(now-evade.at-(i%2)*cfg.wingDelaySec,mode.slide);
+  const distance=(evade.distanceKm??THREE.MathUtils.lerp(...mode.slide.distanceKm,(1+hash(f.id,i,42))/2))*GROUND_SCALE;
+  return {offset:evade.lane*slide.move*(1-slide.rejoin)*distance,boost:slide.boost,dir:evade.dir,lane:evade.lane};
+}
+function groundWasDogfightSlide(f,state,b,i,foe,own,x,z,time,slide){
+  if(time<0||time>=slide.durationSec+slide.rejoinSec){b.duelSlide=null;return {x,z,boost:0};}
+  const {lerp}=THREE.MathUtils,lane=i%2?1:-1;
+  if(!b.duelSlide){
+    const dx=(foe?.pos.x??state.x)-own.x,dz=(foe?.pos.z??state.z)-own.z;
+    const yaw=dx||dz?Math.atan2(dx,dz):b.yaw;
+    b.duelSlide={x:own.x,z:own.z,dx:lane*Math.cos(yaw),dz:-lane*Math.sin(yaw)};
+  }
+  const entry=b.duelSlide,{rejoin,move,boost}=groundWasBoostSlide(time,slide);
+  const distance=lerp(...slide.distanceKm,(1+hash(f.id,i,42))/2)*GROUND_SCALE*move;
+  return {x:lerp(entry.x+entry.dx*distance,x,rejoin),z:lerp(entry.z+entry.dz*distance,z,rejoin),boost};
 }
 function groundWasDogfightMove(f,state,b,i,now,forward,rules){
-  const {dogfight:d,swarmManeuvers:m,swarmAttitude:a,swarmLayout:layout}=rules;
+  const {dogfight:d,swarmAttitude:a}=rules;
   const {clamp,lerp,smootherstep:smooth}=THREE.MathUtils;
-  const pair=i>>1,wing=i%2,lane=wing?1:-1,{role,row}=state.pairs[pair];
-  const period=d.periodSec[role]+d.periodVariationSec*hash(f.id,pair,0);
-  const clock=now/period+row*m.pairPhase+role/3;
+  const iPair=i>>1,wing=i%2,lane=wing?1:-1,pair=state.pairs[iPair],{role,row}=pair;
+  const period=d.periodSec[role]+d.periodVariationSec*hash(f.id,iPair,0);
+  const clock=now/period+pair.phase+role/3;
   const phase=clock*2*Math.PI,cycle=clock-wing*d.phaseLag/(2*Math.PI);
   const lap=Math.floor(cycle),u=cycle-lap;
-  const bearing=forward+row*d.headingSpread+role*Math.PI/3;
+  const drift=now/d.paths.wanderSec*2*Math.PI+pair.wander;
+  const bearing=forward+pair.bearing+d.paths.turnWander*Math.sin(drift);
   const side=Math.sin(bearing),ahead=Math.cos(bearing);
-  const radius=d.radiusKm[role],own=state.friends[i].pos;
-  const targetIndex=groundWasDogfightAim(state,i),foe=state.foes[targetIndex];
+  const radius=d.radiusKm[role]*pair.radius*state.scale,own=state.friends[i].pos;
+  const foe=groundWasDogfightAim(state,i,state.group.multi);
 
   // 同じ組は横に並ぶ区間を持ち、進入時に左右へ開いて各機が受け持つ相手に向かう。
   const pass=d.pass,split=smooth(u,.13,pass.enter)*(1-smooth(u,pass.end,.96));
@@ -1064,7 +1274,9 @@ function groundWasDogfightMove(f,state,b,i,now,forward,rules){
   const gap=lane*(d.pairGapKm/2+d.splitKm*split);
   const across=radius*Math.sin(phase)+gap*tangentZ/tangent+.012*Math.sin(phase*.73+i);
   const along=radius*(role===2?Math.cos(phase):d.crossWidth*Math.sin(2*phase))-gap*tangentX/tangent;
-  let x=state.x+(across*ahead+along*side)*GROUND_SCALE,z=state.z+(along*ahead-across*side)*GROUND_SCALE;
+  const wander=d.paths.wanderKm*state.scale;
+  let x=state.x+(across*ahead+along*side+wander*Math.cos(drift))*GROUND_SCALE,
+    z=state.z+(along*ahead-across*side+wander*Math.sin(drift+pair.wander))*GROUND_SCALE;
   let height=clamp(d.heightKm[role]+d.heightWaveKm*Math.sin(phase+wing+row),d.minHeightKm,d.lowMaxHeightKm);
 
   // 前衛は相手の後ろを狙い、中衛は前衛を援護する。後衛はふだん外周に残る。
@@ -1095,47 +1307,57 @@ function groundWasDogfightMove(f,state,b,i,now,forward,rules){
   // 組の開始をずらし、片方ずつ2周に1度、高く跳んで通過の半ばで低空に戻る。
   const jump=d.jump,jumpTime=(u-jump.start)*period;
   const jumping=(lap+i+row+role+f.team)%2===0;
-  const rise=jumping?smooth(jumpTime,0,jump.riseSec):0;
-  const dive=1-smooth(jumpTime,(pass.enter-jump.start)*period,(pass.enter-jump.start)*period+jump.diveSec);
-  const jumpReady=rise*dive;
-  const thrust=jumping?smooth(jumpTime,0,.12)*(1-smooth(jumpTime,jump.riseSec-.12,jump.riseSec)):0;
+  const leap=groundWasBoostJump(jumping?jumpTime:-1,jump,(pass.enter-jump.start)*period,jump.diveSec);
+  const jumpReady=leap.lift,thrust=leap.boost;
   height+=jumpReady*lerp(...jump.riseKm,(1+hash(f.id,i,43))/2);
 
   const slide=d.slide,slideTime=(u-slide.start)*period;
-  let slideBoost=0;
-  if(slideTime>=0&&slideTime<slide.durationSec+slide.rejoinSec){
-    if(!b.duelSlide){
-      const dx=(foe?.pos.x??state.x)-own.x,dz=(foe?.pos.z??state.z)-own.z;
-      const yaw=dx||dz?Math.atan2(dx,dz):b.yaw;
-      b.duelSlide={x:own.x,z:own.z,dx:lane*Math.cos(yaw),dz:-lane*Math.sin(yaw)};
-    }
-    const entry=b.duelSlide;
-    const rejoin=smooth(slideTime,slide.durationSec,slide.durationSec+slide.rejoinSec);
-    const distance=lerp(...slide.distanceKm,(1+hash(f.id,i,42))/2)*GROUND_SCALE;
-    const move=distance*smooth(slideTime,0,slide.durationSec);
-    x=lerp(entry.x+entry.dx*move,x,rejoin);
-    z=lerp(entry.z+entry.dz*move,z,rejoin);
-    slideBoost=smooth(slideTime,0,.1)*(1-smooth(slideTime,slide.durationSec-.15,slide.durationSec));
-  }else b.duelSlide=null;
+  const slip=groundWasDogfightSlide(f,state,b,i,foe,own,x,z,slideTime,slide);
+  x=slip.x;z=slip.z;
+  const slideBoost=slip.boost;
 
-  // 相手との接近時も各機が小さくよける。中点からの外周は共通。
-  for(let k=0;k<state.foes.length;k++){
-    if(!state.target.bodies[k].alive)continue;
-    const p=state.foes[k].pos,dx=own.x-p.x,dz=own.z-p.z,dy=own.y-p.y;
-    const gap=m.pair.unitClearKm*GROUND_SCALE,dist=Math.hypot(dx,dy,dz);
-    if(dist>=gap)continue;
-    const angle=dx||dz?Math.atan2(dx,dz):bearing;
-    x+=Math.sin(angle)*(gap-dist);z+=Math.cos(angle)*(gap-dist);
-    height+=(dy===0?(f.team?1:-1):Math.sign(dy))*d.heightWaveKm*(1-dist/gap);
-  }
-  const outer=layout.maxSpanKm/2*GROUND_SCALE,offset=Math.hypot(x-state.x,z-state.z);
+  const outer=state.outer,offset=Math.hypot(x-state.x,z-state.z);
   if(offset>outer){x=lerp(state.x,x,outer/offset);z=lerp(state.z,z,outer/offset);}
   const passing=attack>.6&&own.distanceToSquared(foe.pos)<=(pass.fireKm*GROUND_SCALE)**2;
   return {x:x-f.pos.x,z:z-f.pos.z,height:clamp(height,d.minHeightKm,jumpReady?d.maxHeightKm:d.lowMaxHeightKm)*GROUND_SCALE,outer,
     bank:lerp([a.frontRoll,a.middleRoll,a.rearRoll][role]*Math.cos(phase),lane*a.frontRoll,slideBoost),
-    pitch:-THREE.MathUtils.degToRad(jump.pitchDeg)*thrust,boost:Math.max(thrust,slideBoost),slideBoost,jumpReady,
+    pitch:leap.pitch,boost:Math.max(thrust,slideBoost),slideBoost,jumpReady,
     passBlend:Math.max(attack,slideTime>=0&&slideTime<slide.durationSec?1:0),
-    foe:foe?.pos,passTarget:passing?targetIndex:null};
+    foe:foe?.pos,passTarget:passing?foe.index:null,passUnit:passing?foe.unit:null};
+}
+function groundWasLowDogfightMove(f,state,b,i,forward,d){
+  const {lerp,smootherstep:smooth}=THREE.MathUtils;
+  const pair=state.pairs[i>>1],{role,row}=pair,wing=i%2,lane=wing?1:-1,pass=d.pass;
+  const period=d.periodSec[role]+d.periodVariationSec*hash(f.id,i>>1,0);
+  const delay=wing*d.wingDelaySec+b.stagger*d.unitDelaySec;
+  const cycle=(gameSec-state.at-delay)/period+row*d.pairPhase+role/3+pair.phase;
+  const lap=Math.floor(cycle),u=cycle-lap;
+  const drift=(gameSec-state.at)/d.paths.wanderSec*2*Math.PI+pair.wander;
+  const bearing=forward+pair.bearing+d.paths.turnWander*Math.sin(drift),dx=Math.sin(bearing),dz=Math.cos(bearing);
+  const run=smooth(u,pass.start,pass.end),back=smooth(u,pass.turn,pass.returnAt);
+  const along=pass.alongKm*pair.radius*state.scale*(2*(run-back)-1);
+  const split=smooth(u,0,pass.enter)*(1-smooth(u,pass.exit,pass.returnAt));
+  const turn=smooth(u,pass.end,pass.turn)*(1-back);
+  const across=lane*(d.pairGapKm/2+d.splitKm*split+d.turnWidthKm*turn);
+  const wander=d.paths.wanderKm*state.scale;
+  let x=state.x+(dx*along+dz*across+wander*Math.cos(drift))*GROUND_SCALE,
+    z=state.z+(dz*along-dx*across+wander*Math.sin(drift+pair.wander))*GROUND_SCALE;
+  const level=lane*(f.team===1?-1:1)*(lap%2?-1:1);
+  const dive=smooth(u,pass.enter,pass.exit),rise=smooth(u,0,pass.enter);
+  const height=level*lerp(...d.heightKm,b.stagger)*(rise-2*dive+smooth(u,pass.turn,1))+
+    d.heightWaveKm*Math.sin(2*Math.PI*u+i)+d.turnClimbKm*turn;
+
+  const assigned=groundWasDogfightAim(state,i);
+  if(assigned){
+    const tail=d.tailKm*GROUND_SCALE;
+    x=lerp(x,assigned.pos.x-Math.sin(assigned.yaw)*tail,d.pursuit*turn);
+    z=lerp(z,assigned.pos.z-Math.cos(assigned.yaw)*tail,d.pursuit*turn);
+  }
+  const foe=groundWasDogfightAim(state,i,true)??assigned,own=state.friends[i].pos;
+  const slip=groundWasDogfightSlide(f,state,b,i,foe,own,x,z,(u-d.slide.start)*period,d.slide);
+  const passBlend=smooth(u,pass.start,pass.enter)*(1-smooth(u,pass.exit,pass.end));
+  return {x:slip.x,z:slip.z,height,turn,aim:foe?.index,passUnit:foe?.unit,foe:foe?.pos,passBlend,slideBoost:slip.boost,
+    bank:lane*d.turnBank*Math.max(turn,slip.boost),boost:Math.max(passBlend,turn,slip.boost)};
 }
 // 反転時の役割: 先頭の小隊が前衛、最後列の小隊が後衛（1小隊のときは前2機・後2機）。
 function groundWasReverseRole(i,count){
@@ -1217,6 +1439,7 @@ function groundWasSwarmSeparate(points,alive,centerX,centerZ,outers,minYs,maxYs,
   const n=points.length,{clamp}=THREE.MathUtils;
   const pairXZ=Math.max(sepXZ,pairGap),unitXZ=Math.max(sepXZ,unitGap),needY=Math.max(sepY,avoidY);
   for(let pass=0;pass<passes;pass++){
+    let moved=false;
     for(let i=0;i<n;i++){
       if(!alive[i])continue;
       const a=points[i];
@@ -1224,18 +1447,19 @@ function groundWasSwarmSeparate(points,alive,centerX,centerZ,outers,minYs,maxYs,
         if(!alive[j])continue;
         const b=points[j],samePair=(i>>1)===(j>>1),needXZ=samePair?pairXZ:unitXZ;
         const dx=a.x-b.x,dy=a.y-b.y,dz=a.z-b.z;
-        const d3=Math.hypot(dx,dy,dz),q=Math.hypot(dx/needXZ,dy/needY,dz/needXZ);
-        const lack3=samePair?pairGap-d3:0,lackQ=1-q;
-        if(lack3<=0&&lackQ<=0)continue;
-        const dh=Math.hypot(dx,dz);
-        const ux=dh>1e-5?dx/dh:Math.cos(i*1.7+j),uz=dh>1e-5?dz/dh:Math.sin(i*1.7+j);
+        const h2=dx*dx+dz*dz,y2=dy*dy;
+        const q2=h2/(needXZ*needXZ)+y2/(needY*needY),d2=h2+y2;
+        const pairClose=samePair&&d2<pairGap*pairGap;
+        if(!pairClose&&q2>=1)continue;
+        moved=true;
         let px=0,py=0,pz=0;
-        if(lack3>0){
-          const push=lack3*gain;
+        if(pairClose){
+          const dh=Math.sqrt(h2),ux=dh>1e-5?dx/dh:Math.cos(i*1.7+j),uz=dh>1e-5?dz/dh:Math.sin(i*1.7+j);
+          const push=(pairGap-Math.sqrt(d2))*gain;
           px=ux*push;pz=uz*push;
           if(Math.abs(dy)<avoidY)py=(dy===0?(i%2?1:-1):Math.sign(dy))*(avoidY-Math.abs(dy))*.35*gain;
         }else{
-          const push=lackQ*gain/Math.max(q,1e-5);
+          const q=Math.sqrt(q2),push=(1-q)*gain/Math.max(q,1e-5);
           px=dx*push;py=dy*push;pz=dz*push;
         }
         if(Number.isFinite(maxMove)){
@@ -1248,10 +1472,60 @@ function groundWasSwarmSeparate(points,alive,centerX,centerZ,outers,minYs,maxYs,
     }
     for(let i=0;i<n;i++){
       if(!alive[i])continue;
-      const g=points[i],ox=g.x-centerX,oz=g.z-centerZ,r=Math.hypot(ox,oz),lim=outers[i];
-      if(lim>0&&r>lim){const k=lim/r;g.x=centerX+ox*k;g.z=centerZ+oz*k;}
-      g.y=clamp(g.y,minYs[i],maxYs[i]);
+      const g=points[i],ox=g.x-centerX,oz=g.z-centerZ,r2=ox*ox+oz*oz,lim=outers[i];
+      if(lim>0&&r2>lim*lim){const k=lim/Math.sqrt(r2);g.x=centerX+ox*k;g.z=centerZ+oz*k;moved=true;}
+      const y=clamp(g.y,minYs[i],maxYs[i]);
+      if(g.y!==y){g.y=y;moved=true;}
     }
+    if(!moved)break;
+  }
+}
+// 中隊ごとの補間のあと、別中隊の機体も同じ空域で押し離す。
+function groundWasDogfightSeparate(group,rules){
+  const sep=rules.swarmManeuvers.pair,drift=rules.cruiseDrift,{x,z,outer,low}=group;
+  const height=low?rules.dogfight.low.heightLimitKm:rules.dogfight.maxHeightKm;
+  const bandY=low?groundBandHeight('low'):0,minHeight=low?-height:rules.dogfight.minHeightKm;
+  const companies=[];
+  for(const f of group.members){
+    const track=f.groundWasFlight;
+    if(track?.dogfight?.group!==group)continue;
+    const dims=groundBodyDims(track.spec);
+    companies.push({f,points:track.bodies.filter((b,i)=>f.bodies[i].alive).map(b=>b.pos),
+      width:Math.max(sep.unitClearKm*GROUND_SCALE,dims.wid*drift.sepWidth),
+      height:Math.max(sep.avoidHeightKm*GROUND_SCALE,dims.ht*drift.sepHeight)});
+  }
+  const {clamp}=THREE.MathUtils,minY=minHeight*GROUND_SCALE,maxY=height*GROUND_SCALE;
+  const fit=(p,px,py,pz)=>{
+    // 参戦の途中で空域の外にいる機も、押し離しでさらに外へ出さない。
+    const ox=p.x-x,oz=p.z-z,rx=ox+px,rz=oz+pz,lim2=Math.max(outer*outer,ox*ox+oz*oz),r2=rx*rx+rz*rz;
+    const k=r2>lim2?Math.sqrt(lim2/r2):1;
+    p.x=x+rx*k;p.z=z+rz*k;
+    const surface=groundSurfaceHeight(p.x,p.z)+bandY;
+    p.y=clamp(p.y+py,surface+minY,surface+maxY);
+  };
+  for(let pass=0;pass<rules.dogfight.separationPasses;pass++){
+    let moved=false;
+    for(let i=0;i<companies.length;i++)for(let j=i+1;j<companies.length;j++){
+      const a=companies[i],b=companies[j],width=Math.max(a.width,b.width),height=Math.max(a.height,b.height);
+      for(const p of a.points)for(const q of b.points){
+        let dx=p.x-q.x,dy=p.y-q.y,dz=p.z-q.z;
+        if(Math.abs(dx)>=width||Math.abs(dy)>=height||Math.abs(dz)>=width)continue;
+        let distance=(dx*dx+dz*dz)/(width*width)+dy*dy/(height*height);
+        if(distance>=1)continue;
+        if(distance<1e-8){
+          const bearing=Math.PI*hash(a.f.id,b.f.id,35);
+          dx=Math.sin(bearing)*width;dy=0;dz=Math.cos(bearing)*width;
+          distance=0;
+        }else{
+          distance=Math.sqrt(distance);
+          dx/=distance;dy/=distance;dz/=distance;
+        }
+        const push=(1-distance)/2;
+        fit(p,dx*push,dy*push,dz*push);fit(q,-dx*push,-dy*push,-dz*push);
+        moved=true;
+      }
+    }
+    if(!moved)break;
   }
 }
 function groundWasBodyFlight(f){return !!f.bodies&&f.groundBodySpec?.form==='wasArrow'&&groundWasFlying(f);}
@@ -1263,13 +1537,14 @@ function groundWasFlightTrack(f){
     bodies:groundWasCruiseTracks(f,spec,heading,rules.cruiseDrift,rules.cruiseTurn,rules.cruiseReverse)};
 }
 // 巡航の位置・姿勢をゲーム時計で進める。描画はこの状態を読むだけ。
-function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null){
+function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null,airFight=null){
   const prev=track.last,priorHeading=track.heading;
   const {wasCombat:rules,wasFlight}=groundRuleSet(),M=rules.cruiseMotion,D=rules.cruiseDrift,T=rules.cruiseTurn,R=rules.cruiseReverse;
   const {clamp,lerp,degToRad,smoothstep,smootherstep}=THREE.MathUtils;
   const moved=now-f.groundMovedAt<.4;
   // 周回が中隊の命令位置を離れて逃げる目標を追い続けないよう、武器と陣形の届く範囲で回る。
-  const swarm=groundWasSwarmTarget(f,rules);
+  const swarm=airFight?null:groundWasSwarmTarget(f,rules);
+  if(airFight)dogfight=null;
   const swarmCenter=dogfight??swarm?.pos;
   const centerY=f.pos.y+GROUND_BODY_LIFT;
   const mx=f.pos.x-prev.x,mz=f.pos.z-prev.z,distance=Math.hypot(mx,mz),speed=wasFlight.speed.cruise;
@@ -1282,14 +1557,15 @@ function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null){
     track.reverse=null;
     for(const b of track.bodies){b.pos.add(shift);b.vel.set(0,0,0);b.revStart=null;}
   }
-  if(track.swarm!==swarm||!!track.dogfight!==!!dogfight){
+  if(track.swarm!==swarm||track.dogfight?.group?.key!==dogfight?.group.key){
     track.swarm=swarm;track.swarmAt=now;track.reverse=null;
     // 周回への出入りは、そのとき飛んでいる位置・速度から機体ごとの時間でつなぐ。
     for(const b of track.bodies){b.transfer={x:b.pos.x-prev.x,y:b.pos.y-priorCenterY,z:b.pos.z-prev.z};b.revStart=null;b.duelSlide=null;}
   }
-  track.dogfight=dogfight&&{target:dogfight.target,x:dogfight.x,z:dogfight.z,pairs:dogfight.pairs};
+  track.dogfight=dogfight&&{target:dogfight.target,x:dogfight.x,z:dogfight.z,pairs:dogfight.pairs,group:dogfight.group};
   const landing=f.bandTo==='ground';
-  if(landing)track.reverse=null;
+  if(landing||airFight)track.reverse=null;
+  const airMode=rules.aircraft.cruise;
   // 等価な角度へ折り返さずに積み上げ、180度の折り返しでも各機が同じ側から旋回する。
   const turn=groundWrap(heading-track.heading);
   const reverseAngle=degToRad(R.minAngleDeg);
@@ -1301,7 +1577,7 @@ function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null){
     track.steeredAt=now;
   }
   const totalTurn=Math.abs(groundWrap(heading-track.turnOriginHeading));
-  const shouldReverse=!landing&&!swarm&&!shift&&Math.abs(turn)>1e-6&&
+  const shouldReverse=!landing&&!swarm&&!airFight&&!shift&&Math.abs(turn)>1e-6&&
     (Math.abs(turn)>=reverseAngle||totalTurn>=reverseAngle&&(!track.reverse||now-track.reverse.at>R.turnWindowSec));
   track.heading=heading;track.course+=turn;
   const c=Math.cos(heading),s=Math.sin(heading);
@@ -1328,7 +1604,7 @@ function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null){
   const steer=T.maxYawSpeed*dt,steerK=1-Math.exp(-T.yawResponse*dt);
   const settle=1-Math.exp(-T.settleResponse*dt);
   const wave=({rate,phase})=>Math.sin(now*rate+phase);
-  const dx=swarm?swarm.pos.x-f.pos.x:0,dz=swarm?swarm.pos.z-f.pos.z:0,forward=dx||dz?Math.atan2(dx,dz):heading;
+  const dx=swarmCenter?swarmCenter.x-f.pos.x:0,dz=swarmCenter?swarmCenter.z-f.pos.z:0,forward=dx||dz?Math.atan2(dx,dz):heading;
   const velocity=Math.max(M.velocityResponse,M.follow+1,rules.swarmAttitude.maneuverResponse+1),fastDecay=Math.exp(-velocity*dt);
   const aimBlend=swarm?smoothstep(now-track.swarmAt,0,M.swarmAimSec):0;
   const rev=track.reverse;
@@ -1338,7 +1614,7 @@ function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null){
   const goals=[],minYs=[],meta=[],swarmOuters=[],swarmMaxYs=[];
   let pair,anyReversing=false;
   track.bodies.forEach((b,i)=>{
-    b.boost=0;b.slideBoost=0;b.passFiring=false;b.passTarget=null;
+    b.boost=0;b.slideBoost=0;b.passFiring=false;b.passTarget=null;b.passUnit=null;
     const slot=targets[i];
     const delay=b.stagger*T.staggerSec;
     const gap=b.gap*spacing,scatter=landing?0:D.scatter*Math.min(dims.len,gap*1.6+dims.len*.35);
@@ -1439,7 +1715,7 @@ function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null){
       foe=target.foe??null;
       b.boost=target.boost*transfer;
       b.slideBoost=(target.slideBoost??0)*transfer;
-      b.passTarget=target.passTarget??null;
+      b.passTarget=target.passTarget??null;b.passUnit=target.passUnit??null;
       b.passFiring=aim===1||b.passTarget!==null;
       swarmOuters[i]=target.outer;
       swarmMaxYs[i]=groundSurfaceHeight(goalX,goalZ)+(dogfight?rules.dogfight.maxHeightKm:rules.swarmManeuvers.maxHeightKm)*GROUND_SCALE;
@@ -1450,7 +1726,25 @@ function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null){
       goalZ=lerp(centerZ+b.transfer.z,goalZ,transfer);
       if(transfer===1)b.transfer=null;
     }
-    const clearance=dogfight?rules.dogfight.minHeightKm*GROUND_SCALE:GROUND_BODY_LIFT+minClearance;
+    if(airFight&&alive[i]){
+      const pair=airFight.pairs[i>>1],cfg=rules.aircraft;
+      const jump=airMode.jump,delay=lerp(...jump.delaySec,(1+hash(f.id,i,44))/2);
+      const time=now-(pair.evade?.at??Infinity)-delay;
+      const leap=groundWasBoostJump(time,jump,jump.riseSec,jump.fallSec);
+      const rise=lerp(...jump.riseKm,(1+hash(f.id,i,46))/2)*leap.lift;
+      const slide=groundWasAirSlide(f,pair,i,now,cfg,airMode);
+      if(slide.dir){
+        const x=goalX+slide.dir.z*slide.offset,z=goalZ-slide.dir.x*slide.offset;
+        if(groundPass(groundMapX(x),groundMapY(z),'air')){goalX=x;goalZ=z;}
+      }
+      goalY=groundSurfaceHeight(goalX,goalZ)+(airMode.minHeightKm+rise)*GROUND_SCALE;
+      foe=pair.aim;pitch=leap.pitch;
+      bank=rules.swarmAttitude.frontRoll*(slide.lane??0)*slide.boost;
+      b.boost=Math.max(leap.boost,slide.boost);b.slideBoost=slide.boost;
+      heightResponse=rules.swarmAttitude.maneuverResponse;
+    }
+    const clearance=airFight?airMode.minHeightKm*GROUND_SCALE:
+      dogfight?rules.dogfight.minHeightKm*GROUND_SCALE:GROUND_BODY_LIFT+minClearance;
     const minY=landing?-Infinity:groundSurfaceHeight(goalX,goalZ)+clearance;
     if(goalY<minY)goalY=minY;
     goals.push({x:goalX,y:goalY,z:goalZ});
@@ -1464,7 +1758,7 @@ function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null){
   // 巡航中（着陸・交戦周回を除く）は、機どうしが3Dで重ならないように目標位置をよける。
   const sepXZ=dims.wid*D.sepWidth,sepY=dims.ht*D.sepHeight;
   const transferring=track.bodies.some(b=>b.transfer);
-  const clampRadius=transferring?0:maxRadius;
+  const clampRadius=transferring?0:maxRadius+(airFight?airMode.slide.distanceKm[1]*GROUND_SCALE:0);
   if(!landing&&!swarm){
     // 現在の実位置が近すぎる組にも押し戻しを足し、すれ違い時の重なりを防ぐ。
     for(let i=0;i<goals.length;i++){
@@ -1492,8 +1786,9 @@ function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null){
       for(let j=i+1;j<goals.length;j++){
         if(!alive[j])continue;
         const bj=track.bodies[j].pos,need=((i>>1)===(j>>1)?Math.max(sepXZ,pairGap):Math.max(sepXZ,unitGap))*1.35;
-        const dx=bi.x-bj.x,dy=bi.y-bj.y,dz=bi.z-bj.z,d3=Math.hypot(dx,dy,dz);
-        if(d3>=need)continue;
+        const dx=bi.x-bj.x,dy=bi.y-bj.y,dz=bi.z-bj.z,d2=dx*dx+dy*dy+dz*dz;
+        if(d2>=need*need)continue;
+        const d3=Math.sqrt(d2);
         const dh=Math.hypot(dx,dz);
         const ux=dh>1e-5?dx/dh:Math.cos(i*1.7+j),uz=dh>1e-5?dz/dh:Math.sin(i*1.7+j);
         const push=(need-d3)*.85;
@@ -1530,6 +1825,11 @@ function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null){
           pitch=lerp(pitch,clamp(Math.atan2(b.pos.y-swarmY,Math.hypot(aimX,aimZ)),degToRad(low),degToRad(high)),m.aim);
         }
       }
+      if(airFight&&m.foe){
+        const dx=m.foe.x-b.pos.x,dz=m.foe.z-b.pos.z;
+        yaw=Math.atan2(dx,dz);limit=rules.swarmAttitude.maxYawSpeed*dt;gain=1;
+        pitch+=clamp(Math.atan2(b.pos.y-m.foe.y,Math.hypot(dx,dz)),-rules.dogfight.pitchLimit,rules.dogfight.pitchLimit);
+      }
       let turnLeft=groundWrap(yaw-b.yaw);
       if(m.forceTurnSign&&Math.abs(turnLeft)>2.8)turnLeft=Math.abs(turnLeft)*m.forceTurnSign;
       b.yaw+=lerp(clamp(turnLeft*gain,-limit,limit),turnLeft,m.aim);
@@ -1546,17 +1846,107 @@ function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null){
     groundWasSwarmSeparate(track.bodies.map(b=>b.pos),alive,swarmCenter.x,swarmCenter.z,swarmOuters,minYs,swarmMaxYs,
       pCfg.minGapKm*GROUND_SCALE,pCfg.unitClearKm*GROUND_SCALE,sepXZ,sepY,pCfg.avoidHeightKm*GROUND_SCALE,6,alpha,speed*dt*.95);
   }
-  if(dogfight&&dt>0)for(const b of track.bodies){
+  const heightLimits=airFight?airMode:dogfight?rules.dogfight:null;
+  if(heightLimits&&dt>0)for(const b of track.bodies){
     const surface=groundSurfaceHeight(b.pos.x,b.pos.z);
-    b.pos.y=clamp(b.pos.y,surface+rules.dogfight.minHeightKm*GROUND_SCALE,surface+rules.dogfight.maxHeightKm*GROUND_SCALE);
+    b.pos.y=clamp(b.pos.y,surface+heightLimits.minHeightKm*GROUND_SCALE,surface+heightLimits.maxHeightKm*GROUND_SCALE);
+  }
+}
+function groundWasLowAirStep(f,track,targets,dt,heading,airFight){
+  const {wasCombat,wasFlight}=groundRuleSet(),cfg=wasCombat.aircraft,mode=cfg.low;
+  const {clamp,lerp}=THREE.MathUtils,c=Math.cos(heading),s=Math.sin(heading);
+  const now=gameSec,k=1-Math.exp(-wasCombat.swarmAttitude.maneuverResponse*dt);
+  for(const [i,b] of track.bodies.entries()){
+    if(!f.bodies[i].alive)continue;
+    const slot=targets[i],pair=airFight.pairs[i>>1],slide=groundWasAirSlide(f,pair,i,now,cfg,mode);
+    const dir=slide.dir??pair.incoming?.dir??groundAirDirection(heading);
+    const period=lerp(...mode.periodSec,(1+hash(f.id,i,45))/2);
+    const phase=(now-airFight.at-(i>>1)*cfg.pairDelaySec-(i%2)*cfg.wingDelaySec)/period*Math.PI*2;
+    const goal=new THREE.Vector3(f.pos.x+slot.x*c+slot.z*s,f.pos.y+GROUND_BODY_LIFT+slot.y,f.pos.z+slot.z*c-slot.x*s);
+    // 近づく機の進路の横に待ち、通過前に同じ側へ強く噴射する。
+    const line=pair.incoming?.b.pos;
+    const lane=slide.lane??pair.incoming?.lane??0;
+    const cross=line?(goal.x-line.x)*dir.z-(goal.z-line.z)*dir.x:0;
+    const standOff=lane*clamp(mode.standOffKm*GROUND_SCALE-cross*lane,0,mode.standOffKm*GROUND_SCALE);
+    const side=standOff+Math.sin(phase)*mode.swayKm*GROUND_SCALE+slide.offset;
+    const along=Math.sin(phase*.8)*mode.swayKm*GROUND_SCALE;
+    const x=goal.x+dir.z*side+dir.x*along,z=goal.z-dir.x*side+dir.z*along;
+    if(groundPass(groundMapX(x),groundMapY(z),'air')){goal.x=x;goal.z=z;}
+    goal.y+=mode.heightKm*GROUND_SCALE*(Math.cos(phase)*(1-slide.boost)+(i%2?1:-1)*slide.boost);
+    const delta=goal.sub(b.pos).multiplyScalar(k).clampLength(0,wasFlight.speed.low*dt);
+    b.pos.add(delta);
+    if(dt>0)b.vel.copy(delta).divideScalar(dt);
+    const aim=pair.aim,dx=aim.x-b.pos.x,dz=aim.z-b.pos.z;
+    const limit=wasCombat.swarmAttitude.maxYawSpeed*dt;
+    b.yaw+=clamp(groundWrap(Math.atan2(dx,dz)-b.yaw),-limit,limit);
+    b.pitch=lerp(b.pitch,clamp(Math.atan2(b.pos.y-aim.y,Math.hypot(dx,dz)),-wasCombat.dogfight.pitchLimit,wasCombat.dogfight.pitchLimit),k);
+    b.bank=lerp(b.bank,lane*wasCombat.swarmAttitude.frontRoll*slide.boost,k);
+    b.boost=b.slideBoost=slide.boost;
+    b.transfer=null;b.revStart=null;b.course=heading;b.breakup=0;b.reverseFire=false;b.passFiring=false;b.passTarget=null;
+  }
+}
+function groundWasLowDogfightStep(f,track,state,dt,heading,rules){
+  const d=rules.dogfight.low,{clamp,lerp,degToRad}=THREE.MathUtils;
+  if(!track.dogfight?.low||track.dogfight.target!==state.target){
+    for(const b of track.bodies)b.duelSlide=null;
+  }
+  track.dogfight={target:state.target,low:true,at:state.at,x:state.x,z:state.z,pairs:state.pairs,group:state.group};
+  track.swarm=state.target;track.reverse=null;track.airEvasion=null;
+  track.heading=track.course=track.turnOriginHeading=heading;
+  const dx=state.x-f.pos.x,dz=state.z-f.pos.z;
+  const forward=dx||dz?Math.atan2(dx,dz):f.team*Math.PI;
+  const altitude=groundBandHeight('low'),heightLimit=d.heightLimitKm*GROUND_SCALE,outer=state.outer;
+  const velocity=rules.cruiseMotion.velocityResponse,fast=Math.exp(-velocity*dt);
+  const alive=f.bodies.map(b=>b.alive),points=track.bodies.map(b=>b.pos);
+  const minYs=[],maxYs=[],outers=[],moves=[];
+  for(const [i,b] of track.bodies.entries()){
+    if(!alive[i])continue;
+    const move=moves[i]=groundWasLowDogfightMove(f,state,b,i,forward,d);
+    const {x,z}=move,rx=x-state.x,rz=z-state.z,r=Math.hypot(rx,rz);
+    const fit=r>outer?outer/r:1;
+    // 離れた位置からの参戦でも、各機が外から詰めて空域へ入る。
+    outers[i]=Math.max(outer,Math.hypot(b.pos.x-state.x,b.pos.z-state.z));
+    const follow=lerp(d.response,d.passResponse,Math.max(move.passBlend,move.slideBoost,move.turn));
+    const slow=Math.exp(-follow*dt),baseY=groundSurfaceHeight(b.pos.x,b.pos.z)+altitude;
+    groundWasFollow(b,'x',state.x+rx*fit,follow,velocity,slow,fast);
+    groundWasFollow(b,'z',state.z+rz*fit,follow,velocity,slow,fast);
+    groundWasFollow(b,'y',baseY+move.height*GROUND_SCALE,follow,velocity,slow,fast);
+    const localY=groundSurfaceHeight(b.pos.x,b.pos.z)+altitude;
+    minYs[i]=localY-heightLimit;maxYs[i]=localY+heightLimit;
+  }
+  const pair=rules.swarmManeuvers.pair,dims=groundBodyDims(track.spec),drift=rules.cruiseDrift;
+  if(dt>0)groundWasSwarmSeparate(points,alive,state.x,state.z,outers,minYs,maxYs,
+    pair.minGapKm*GROUND_SCALE,pair.unitClearKm*GROUND_SCALE,dims.wid*drift.sepWidth,dims.ht*drift.sepHeight,
+    pair.avoidHeightKm*GROUND_SCALE,4,.5,d.pass.alongKm*GROUND_SCALE*dt);
+  for(const [i,b] of track.bodies.entries()){
+    if(!alive[i])continue;
+    const move=moves[i],baseY=groundSurfaceHeight(b.pos.x,b.pos.z)+altitude;
+    b.pos.y=clamp(b.pos.y,baseY-heightLimit,baseY+heightLimit);
+    const {foe,turn}=move,aimX=(foe?.x??state.x)-b.pos.x,aimZ=(foe?.z??state.z)-b.pos.z;
+    const yaw=Math.atan2(aimX,aimZ),yawStep=rules.swarmAttitude.maxYawSpeed*dt;
+    b.yaw+=clamp(groundWrap(yaw-b.yaw),-yawStep,yawStep);
+    const aimPitch=foe?clamp(Math.atan2(b.pos.y-foe.y,Math.hypot(aimX,aimZ)),-rules.dogfight.pitchLimit,rules.dogfight.pitchLimit):0;
+    const pose=1-Math.exp(-d.passResponse*dt);
+    b.pitch=lerp(b.pitch,lerp(aimPitch,-degToRad(d.turnPitchDeg),turn),pose);
+    b.bank=lerp(b.bank,move.bank,pose);
+    b.boost=move.boost;b.slideBoost=move.slideBoost;
+    b.passFiring=!!foe&&move.passBlend>.5&&b.pos.distanceToSquared(foe)<=(d.pass.fireKm*GROUND_SCALE)**2;
+    b.passTarget=b.passFiring?move.aim:null;b.passUnit=b.passFiring?move.passUnit:null;
+    b.transfer=null;b.revStart=null;b.course=heading;b.breakup=0;b.reverseFire=false;
   }
 }
 function groundWasFlightStep(f,dt,dogfight=null){
   if(!groundWasBodyFlight(f)){f.groundWasFlight=null;return;}
   const track=f.groundWasFlight=groundWasFlightTrack(f),heading=Math.atan2(f.heading.x,f.heading.z);
   const targets=groundLayouts(f)[groundFormationState(f)];
-  if(f.band==='cruise'||f.bandTo==='cruise'){
-    groundWasCruiseStep(f,track,targets,gameSec,dt,heading,dogfight);
+  const airFight=dogfight?.low?null:groundWasAirEvasion(f,track,gameSec);
+  if(dogfight?.low){
+    groundWasLowDogfightStep(f,track,dogfight,dt,heading,groundRuleSet().wasCombat);
+  }else if(f.band==='cruise'||f.bandTo==='cruise'){
+    groundWasCruiseStep(f,track,targets,gameSec,dt,heading,dogfight,airFight);
+  }else if(airFight){
+    groundWasLowAirStep(f,track,targets,dt,heading,airFight);
+    track.swarm=null;track.dogfight=null;track.reverse=null;
   }else{
     // 低空・高空は従来の陣形へ指数補間する。高度は中隊と一緒に上下する。
     const c=Math.cos(heading),s=Math.sin(heading),k=1-Math.exp(-4*dt);
@@ -1568,10 +1958,10 @@ function groundWasFlightStep(f,dt,dogfight=null){
       b.pos.z+=dz+(f.pos.z+slot.z*c-slot.x*s-b.pos.z-dz)*k;
       b.yaw+=groundWrap(heading+slot.yaw-b.yaw)*k;b.pitch*=1-k;b.bank*=1-k;
       b.vel.set(0,0,0);b.transfer=null;b.revStart=null;b.course=heading;b.breakup=0;
-      b.passFiring=false;b.reverseFire=false;b.boost=0;
+      b.passFiring=false;b.passTarget=null;b.reverseFire=false;b.boost=0;b.slideBoost=0;b.duelSlide=null;
     });
     track.heading=track.course=track.turnOriginHeading=heading;
-    track.swarm=null;track.dogfight=null;track.reverse=null;
+    track.swarm=null;track.dogfight=null;track.reverse=null;track.airEvasion=null;
   }
   track.last.copy(f.pos);
   f.groundBodyGeometry=null;
@@ -1586,27 +1976,41 @@ function groundFormationDraw(f,now){
   const a1=Math.atan2(f.heading.x,f.heading.z),c1=Math.cos(a1),s1=Math.sin(a1);
   const a0=data.drawYaw??a1;
   data.drawYaw=a1;data.last.copy(f.pos);
-  if(groundWasBodyFlight(f)){
-    const g=groundBodyPositions(f),track=g.flight;
-    data.wasSwarming=!!track.swarm;
+  if(groundAirSquad(f)){
+    const {air,positions}=groundBodyPositions(f);
     form.bodies.forEach((body,i)=>{
-      const b=track.bodies[i],p=g.positions[i],x=p.x-f.pos.x,z=p.z-f.pos.z;
-      body.position.set(x*c1-z*s1,p.y-f.pos.y-GROUND_BODY_LIFT,x*s1+z*c1);
-      body.rotation.set(b.pitch,b.yaw-a1,b.bank,'YXZ');
-      body.userData.wasSwarmBoost=b.boost;
-      body.userData.wasSlideBoost=b.slideBoost;
-      body.userData.wasPassFiring=b.passFiring;
-      body.userData.wasPassTarget=b.passTarget;
-      body.userData.wasReverseFire=b.reverseFire;
+      const b=air.bodies[i],p=positions[i],x=p.x-f.pos.x,z=p.z-f.pos.z;
+      body.position.set(x*c1-z*s1,p.y-f.pos.y,x*s1+z*c1);
+      body.rotation.set(-b.pitch,b.yaw-a1,b.bank,'YXZ');
       for(const moving of data.pose?.move[i]||[]){moving.position.copy(body.position);moving.rotation.copy(body.rotation);}
     });
     return;
   }
+  if(groundWasBodyFlight(f)){
+    const g=groundBodyPositions(f),track=g.flight;
+    const config=groundRuleSet().wasCombat.thrust;
+    data.wasSwarming=!!track.swarm;
+    form.bodies.forEach((body,i)=>{
+      const b=track.bodies[i],p=g.positions[i],x=p.x-f.pos.x,z=p.z-f.pos.z;
+      body.position.set(x*c1-z*s1,p.y-f.pos.y-GROUND_BODY_LIFT,x*s1+z*c1);
+      const {pitch,bank}=groundWasDrawThrust(body,p,b.yaw,now,config,b.boost);
+      body.rotation.set(pitch,b.yaw-a1,bank,'YXZ');
+      body.userData.wasPassFiring=b.passFiring;
+      body.userData.wasPassTarget=b.passTarget;
+      body.userData.wasPassUnit=b.passUnit;
+      body.userData.wasReverseFire=b.reverseFire;
+      body.userData.wasPlumePosition=p;
+    });
+    return;
+  }
   data.wasSwarming=false;
-  for(const body of form.bodies)body.userData.wasReverseFire=false;
+  for(const body of form.bodies){
+    body.userData.wasReverseFire=false;
+    delete body.userData.wasThrust;
+    delete body.userData.wasPlumePosition;
+  }
   // 地上の体: 体ごとの動き（groundBodyTrack）の位置と向きへそのまま置く（ならしは動きの側で済んでいる）
-  const air=['fighter','attack'].includes(f.groundKind)&&form.spec.form==='flight4';
-  if(!air&&!groundBodyCentered(f)){
+  if(!groundBodyCentered(f)){
     const g=groundBodyPositions(f);
     form.bodies.forEach((body,i)=>{
       const p=g.positions[i]||g.positions[0],wx=p.x-f.pos.x,wz=p.z-f.pos.z;
@@ -1616,26 +2020,19 @@ function groundFormationDraw(f,now){
     });
     return;
   }
-  const targets=groundLayouts(f,form.spec)[air?'defend':groundFormationState(f,now)];
-  const combat=air&&groundAircraftCombat(f),k=1-Math.exp(-4*dt);
+  const targets=groundLayouts(f,form.spec)[groundFormationState(f,now)],k=1-Math.exp(-4*dt);
   const da=a1-a0,cd=Math.cos(da),sd=Math.sin(da);
-  const march=targets.march&&!air,marchBodies=march?groundBodyPositions(f):null;
+  const march=targets.march,marchBodies=march?groundBodyPositions(f):null;
   form.bodies.forEach((body,i)=>{
     let target=targets[i];
-    if(combat){
-      const flight=form.flights[i],a=flight.phase+now*flight.omega;
-      target={x:Math.cos(a)*flight.radius,z:Math.sin(a)*flight.radius,y:.5*Math.sin(now*flight.sway+flight.phase),yaw:Math.atan2(-Math.sin(a)*flight.omega,Math.cos(a)*flight.omega),bank:Math.sign(flight.omega)*.28};
+    if(body.rotation.order!=='XYZ')body.rotation.reorder('XYZ');
+    // 隊の向きが変わった分だけ体を逆に回し、世界では元の所に残す。
+    if(da){const x=body.position.x,z=body.position.z;body.position.x=x*cd-z*sd;body.position.z=x*sd+z*cd;body.rotation.y-=da;}
+    if(march){
+      const p=marchBodies.positions[i]||marchBodies.positions[0],wx=p.x-f.pos.x,wz=p.z-f.pos.z;
+      target={...target,x:wx*c1-wz*s1,z:wx*s1+wz*c1,yaw:(p.yaw??marchBodies?.yaws?.[i]??a1)-a1};
     }
-    if(!air){
-      if(body.rotation.order!=='XYZ')body.rotation.reorder('XYZ');
-      // 隊の向きが変わった分だけ体を逆に回し、世界では元の所に残す。
-      if(da){const x=body.position.x,z=body.position.z;body.position.x=x*cd-z*sd;body.position.z=x*sd+z*cd;body.rotation.y-=da;}
-      if(march){
-        const p=marchBodies.positions[i]||marchBodies.positions[0],wx=p.x-f.pos.x,wz=p.z-f.pos.z;
-        target={...target,x:wx*c1-wz*s1,z:wx*s1+wz*c1,yaw:(p.yaw??marchBodies?.yaws?.[i]??a1)-a1};
-      }
-      body.rotation.x*=1-k;
-    }
+    body.rotation.x*=1-k;
     body.position.x+=(target.x-body.position.x)*k;body.position.y+=((target.y||0)-body.position.y)*k;body.position.z+=(target.z-body.position.z)*k;
     body.rotation.y+=groundWrap(target.yaw-body.rotation.y)*k;
     body.rotation.z+=((target.bank||0)-body.rotation.z)*k;
@@ -1646,6 +2043,10 @@ function groundAliveBodies(f){return f.bodies?f.bodies.reduce((n,b)=>n+(b.alive?
 // Cache only geometry. HP and living-body choices are read afresh after every hit.
 // 地上・飛行それぞれの動きから得た位置と向きを、同じ時刻・同じ位置なら再利用する。
 function groundBodyPositions(f){
+  if(groundAirSquad(f)){
+    const air=groundAirSquadTrack(f);
+    return f.groundBodyGeometry??= {air,x:f.pos.x,z:f.pos.z,positions:air.bodies.map(b=>b.pos.clone()),yaws:air.bodies.map(b=>b.yaw)};
+  }
   const spec=f.groundBodySpec,c=f.groundBodyGeometry,centered=groundBodyCentered(f);
   const flying=groundWasBodyFlight(f),flightState=f.groundWasFlight;
   if(c&&c.t===gameSec&&c.x===f.pos.x&&c.y===f.pos.y&&c.z===f.pos.z&&c.band===f.band&&c.spec===spec&&
@@ -1667,10 +2068,7 @@ function groundBodyHit(f,body,amt,showLoss=true){
   body.hp=Math.max(0,body.hp-amt);
   if(body.hp===0){
     body.alive=false;
-    if(showLoss||f.groundKind==='was'&&f.band==='cruise'){
-      const i=f.bodies.indexOf(body),at=groundVisualBodyPoint(f,i,groundBodyPosition(f,i));
-      groundVisualLoss(f,at,i);
-    }
+    groundVisualLoss(f,null,f.bodies.indexOf(body),showLoss);
   }
   groundBodySync(f);
   if(!body.alive)groundMoraleBodyLoss(f);
@@ -1679,16 +2077,25 @@ function groundBodiesSpread(f,amt){
   if(!f.bodies){f.hpPool=Math.max(0,f.hpPool-amt);return;}
   const live=groundAliveBodies(f);if(live)for(const b of f.bodies)if(b.alive)groundBodyHit(f,b,amt/live);groundBodySync(f);
 }
-function groundBodyShot(f,i,t,j,range,fromGeometry=groundBodyPositions(f),toGeometry=groundBodyPositions(t)){
+function groundBodyShot(f,i,t,j,range,fromGeometry=groundBodyPositions(f),toGeometry=groundBodyPositions(t),aa=false){
   const from=fromGeometry.positions[i]||fromGeometry.positions[0],pos=toGeometry.positions[j]||toGeometry.positions[0];
   const dx=from.x-pos.x,dz=from.z-pos.z;
   if(!(range>=0&&dx*dx+dz*dz<=range*range))return null;
+  if(aa&&!groundAAHeightAllows(f,pos,t,from))return null;
+  const pass=toGeometry.air;
+  if(aa&&f.band==='low'&&pass?.wasPass&&pass.target===f&&
+    !['dive','exit','climb'].includes(pass.bodies[j].phase))return null;
   const eyeHeight=groundSightRules().eyeHeight;
-  const eye=(unit,p,g)=>g.flight?p:unit.groundKind==='drone'?groundEye(unit):({x:p.x,z:p.z,y:groundHeight(p.x,p.z)+groundBandHeight(unit.band)+eyeHeight});
-  if(!groundClearLine(eye(f,from,fromGeometry),eye(t,pos,toGeometry)))return null;
-  return {from,pos,b:t.bodies?.[j]??null,j,flight:!!(fromGeometry.flight||toGeometry.flight),targetYaw:toGeometry.yaws?.[j]};
+  const eye=(unit,p,g)=>g.flight||g.air?p:unit.groundKind==='drone'?groundEye(unit):({x:p.x,z:p.z,y:groundHeight(p.x,p.z)+groundBandHeight(unit.band)+eyeHeight});
+  const toEye=eye(t,pos,toGeometry),air=fromGeometry.air;
+  if(air){
+    const b=air.bodies[i];
+    if(air.target!==t||!['dive','tail'].includes(b.phase)||!groundAirBodyInFront(b,from,toEye))return null;
+  }
+  if(!groundClearLine(eye(f,from,fromGeometry),toEye))return null;
+  return {from,pos,b:t.bodies?.[j]??null,j,flight:!!(fromGeometry.flight||toGeometry.flight||air||toGeometry.air),targetYaw:toGeometry.yaws?.[j]};
 }
-function groundBodyTarget(f,i,t,range){
+function groundBodyTarget(f,i,t,range,aa=false,assignedPair=null){
   const fromGeometry=groundBodyPositions(f),toGeometry=groundBodyPositions(t);
   const mask=t.bodies?t.bodies.reduce((n,b,j)=>n+(b.alive?2**j:0),0):1;
   // Reuse a ray only within this simulation instant and with identical geometry/live slots.
@@ -1699,32 +2106,59 @@ function groundBodyTarget(f,i,t,range){
     entry={fromFlight:fromGeometry.flight,toFlight:toGeometry.flight,rows:[],pairTargets:[]};
     cache.set(t,entry);
   }
-  const {rows,pairTargets}=entry;
+  const {pairTargets}=entry,rows=assignedPair===null?entry.rows:(entry.assignedRows??=[]);
   const duel=!!(fromGeometry.flight&&toGeometry.flight),pair=i>>1;
   const leader=2*pair,aimFrom=duel?(f.bodies[leader].alive?leader:leader+1):i;
   const locked=duel?pairTargets[pair]:undefined;
   const old=rows[i];if(old&&old.time===gameSec&&old.from===fromGeometry&&old.to===toGeometry&&old.mask===mask&&old.range===range&&
-    old.aimFrom===aimFrom&&old.buildings===groundBuildings)return old.hit;
+    old.aimFrom===aimFrom&&old.buildings===groundBuildings&&old.aa===aa&&old.assignedPair===assignedPair)return old.hit;
   const flight=!!(fromGeometry.flight||toGeometry.flight);
-  let best=locked!==undefined&&t.bodies[locked]?.alive?locked:-1;
+  let best=locked!==undefined&&(assignedPair===null||(locked>>1)===assignedPair)&&t.bodies[locked]?.alive&&
+    (!aa||groundAAHeightAllows(f,toGeometry.positions[locked],t,fromGeometry.positions[i]))?locked:-1;
+  let hit=null;
   if(best<0){
     const from=fromGeometry.positions[aimFrom]||fromGeometry.positions[0];
     let dist2=Infinity;
-    const count=t.bodies?t.bodies.length:1;
-    for(let j=0;j<count;j++){
+    const count=assignedPair===null?(t.bodies?t.bodies.length:1):2*assignedPair+2;
+    for(let j=assignedPair===null?0:2*assignedPair;j<count;j++){
       if(t.bodies&&!t.bodies[j].alive)continue;
       const p=toGeometry.positions[j]||toGeometry.positions[0];
       const dx=from.x-p.x,dz=from.z-p.z,dy=flight?from.y-p.y:0,d=dx*dx+dz*dz+dy*dy;
-      if(d<dist2){best=j;dist2=d;}
+      if(d>=dist2)continue;
+      // 航空機の組み合わせでは近い機体が射界外や遮蔽物の裏なら、次に近い体も調べる。
+      if(aa||fromGeometry.air||toGeometry.air){
+        const candidate=groundBodyShot(f,i,t,j,range,fromGeometry,toGeometry,aa);
+        if(!candidate)continue;
+        hit=candidate;
+      }
+      best=j;dist2=d;
     }
   }
-  const hit=best<0?null:groundBodyShot(f,i,t,best,range,fromGeometry,toGeometry);
+  if(best>=0&&!hit)hit=groundBodyShot(f,i,t,best,range,fromGeometry,toGeometry,aa);
   // 組で1機を狙い、撃墜まで維持する。射程・射線は撃つ機体ごとに確かめる。
   if(duel&&hit)pairTargets[pair]=best;
-  rows[i]={time:gameSec,from:fromGeometry,to:toGeometry,mask,range,aimFrom,buildings:groundBuildings,hit};return hit;
+  rows[i]={time:gameSec,from:fromGeometry,to:toGeometry,mask,range,aimFrom,buildings:groundBuildings,aa,assignedPair,hit};return hit;
 }
-function groundBodyInRange(f,t,range){
-  return f.bodies?f.bodies.some((b,i)=>b.alive&&groundBodyTarget(f,i,t,range)):!!groundBodyTarget(f,0,t,range);
+function groundBodyInRange(f,t,range,aa=false){
+  return f.bodies?f.bodies.some((b,i)=>b.alive&&groundBodyTarget(f,i,t,range,aa)):!!groundBodyTarget(f,0,t,range,aa);
+}
+// 受け持ちのない組は、長機を基準に乱戦内の近くにいる撃てる機体を探す。
+function groundWasDogfightFreeShot(f,i,group){
+  const from=groundBodyPositions(f),leader=i&~1;
+  const origin=from.positions[f.bodies[leader].alive?leader:leader+1];
+  let closest=null,distance=Infinity;
+  for(const t of group.members){
+    if(t.team===f.team||!t.alive||t.groundWasFlight?.dogfight?.group!==group||!groundSeenBy(f.team,t))continue;
+    const to=groundBodyPositions(t),range=groundTargetRange(f,t);
+    for(const [j,b] of t.bodies.entries()){
+      if(!b.alive)continue;
+      const d=origin.distanceToSquared(to.positions[j]);
+      if(d>=distance)continue;
+      const hit=groundBodyShot(f,i,t,j,range,from,to);
+      if(hit){closest={t,hit};distance=d;}
+    }
+  }
+  return closest;
 }
 function groundBodyReach(g){
   if(g.reach!==undefined)return g.reach;
@@ -1732,52 +2166,65 @@ function groundBodyReach(g){
   for(const p of g.positions){const dx=p.x-g.x,dz=p.z-g.z;r2=Math.max(r2,dx*dx+dz*dz);}
   return g.reach=Math.sqrt(r2);
 }
-function groundWasWithinReach(f,t,range){
+function groundBodiesWithinReach(f,t,range){
   return groundDistanceTo(f,t)<=range+groundBodyReach(groundBodyPositions(f))+groundBodyReach(groundBodyPositions(t));
 }
-function groundShotInRange(f,t,range){
+function groundUsesFlightBodies(f,t){return groundWasBodyFlight(f)||groundWasBodyFlight(t)||groundAirSquad(f)||groundAirSquad(t);}
+function groundShotInRange(f,t,range,aa=false){
   if(!(range>0))return false;
-  if(!groundWasBodyFlight(f)&&!groundWasBodyFlight(t))return groundDistanceTo(f,t)<=range&&groundLineOfSight(f,t);
+  if(!groundUsesFlightBodies(f,t))return groundDistanceTo(f,t)<=range&&(!aa||groundAAHeightAllows(f,t.pos,t))&&groundLineOfSight(f,t);
   // 離れた候補は各体の組み合わせや射線を調べる前に、陣形全体の広がりで除く。
-  return groundWasWithinReach(f,t,range)&&groundBodyInRange(f,t,range);
+  return groundBodiesWithinReach(f,t,range)&&groundBodyInRange(f,t,range,aa);
 }
 function groundAnyBodyCanFire(f,t){
   if(!f.bodies)return true;
   const mode=groundFireMode(f,t);
   if(mode!=='direct')return mode==='indirect';
-  return groundWasBodyFlight(f)||groundWasBodyFlight(t)||groundBodyInRange(f,t,groundTargetRange(f,t));
+  return groundUsesFlightBodies(f,t)||groundBodyInRange(f,t,groundTargetRange(f,t));
 }
 function groundWeaponInterval(weapon){
   return groundRules().fireEvery*(weapon?.fireFactor??1);
 }
 function groundBodyIdleClock(f,timer){
+  if(timer==='shotT'&&groundAirSquad(f))return;
   // Keep the seeded phases while there is no target, rather than making every clock wait at zero.
   for(const b of f.bodies)if(b.alive&&b[timer]<=0)b[timer]=groundRules().fireEvery;
 }
 function groundBodyDirectShot(f,i,t,hit,aa,weapon){
+  const flight=f.groundAirSquad;
+  if(!aa&&flight?.intercept&&flight.target===t)flight.bodies[i].interceptFired=true;
   groundVisualDirect(f,i,t,hit.j,hit.from,hit.pos,aa,weapon);
   groundFireDirect(f,t,1/groundBodiesPerPlatoon(f),aa,hit.b,weapon);
   groundSupplyShot(f,false,1/f.bodies0);
 }
-function groundBodyFire(f,t,dt,aa=false){
-  const duel=!aa&&groundWasDuelDirect(f,t);
+function groundBodyFire(f,primary,dt,aa=false){
+  const duel=!aa&&groundWasDuelDirect(f,primary);
+  const lowDuel=!aa&&groundWasLowDuel(f,primary),gatling=duel||lowDuel;
   // バルカンと88 mm砲は、対地戦から切り替わってもそれぞれの射撃間隔を引き継ぐ。
-  const timer=aa?'aaT':duel?'parallelT':'shotT',extraTimer=duel?'shotT':'parallelT';
-  const range=aa?groundAARange(f,t):groundTargetRange(f,t);
-  const flight=groundWasBodyFlight(f)||groundWasBodyFlight(t);
-  const parallel=!aa&&!flight?groundParallelWeapons(f,t):[];
-  const hasParallel=flight?!aa&&(f.weapons??groundRuleSet().unitTypes[f.groundKind]?.weapons)?.some(w=>w.parallel):parallel.length>0;
+  const timer=aa?'aaT':gatling?'parallelT':'shotT',extraTimer=gatling?'shotT':'parallelT';
+  const range=aa?groundAARange(f,primary):groundTargetRange(f,primary);
+  const dogfight=f.groundWasFlight?.dogfight;
+  const multi=gatling&&dogfight?.group?.multi&&dogfight.group.members.includes(primary);
+  const flight=groundWasBodyFlight(f)||groundWasBodyFlight(primary);
+  const parallel=!aa&&!flight?groundParallelWeapons(f,primary):[];
+  const hasParallel=!lowDuel&&(flight?!aa&&(f.weapons??groundRuleSet().unitTypes[f.groundKind]?.weapons)?.some(w=>w.parallel):parallel.length>0);
   for(const [i,b] of f.bodies.entries()){
     b[timer]=Math.max(0,(b[timer]??0)-dt);
     if(!aa&&b[extraTimer]!==undefined)b[extraTimer]=Math.max(0,b[extraTimer]-dt);
-    if(!b.alive||!t.alive)continue;
-    const rocket=!aa&&!duel&&b.groundRocket;
+    if(!b.alive||!primary.alive)continue;
+    const rocket=!aa&&!gatling&&b.groundRocket;
     // ロケットの発射間隔と再装填は、通常武器の射撃間隔とは別にゲーム時刻で進む。
     const mainDue=b[timer]<=0||!!(rocket&&rocket.readyAt<=gameSec+1e-8);
     const parallelDue=hasParallel&&(b[extraTimer]??0)<=0;
     if(!aa&&!hasParallel&&(b[extraTimer]??1)<=0)b[extraTimer]=groundRules().fireEvery;
     if(!mainDue&&!parallelDue)continue;
-    const hit=groundBodyTarget(f,i,t,range);if(!hit)continue;
+    const assignment=multi?dogfight.pairs[i>>1]:null;
+    const freeShot=assignment&&!assignment.target?groundWasDogfightFreeShot(f,i,dogfight.group):null;
+    if(assignment&&!assignment.target&&!freeShot)continue;
+    const t=assignment?.target??freeShot?.t??primary,assignedPair=assignment?.pairs[0]??null;
+    if(assignment?.target&&(!t.alive||t.groundWasFlight?.dogfight?.group!==dogfight.group||!groundSeenBy(f.team,t)))continue;
+    const reach=t===primary?range:groundTargetRange(f,t);
+    const hit=freeShot?.hit??groundBodyTarget(f,i,t,reach,aa,assignedPair);if(!hit)continue;
     if(mainDue){
       const weapon=groundDirectWeapon(f,t,aa,b,hit);
       if(b[timer]<=0||weapon.rounds){
@@ -1790,7 +2237,7 @@ function groundBodyFire(f,t,dt,aa=false){
       }
     }
     if(parallelDue&&t.alive){
-      const shot=hit.b&&!hit.b.alive?groundBodyTarget(f,i,t,range):hit;
+      const shot=hit.b&&!hit.b.alive?groundBodyTarget(f,i,t,reach,aa,assignedPair):hit;
       if(!shot)continue;
       const weapons=flight?groundParallelWeapons(f,t,false,shot):parallel;
       if(!weapons.length)b[extraTimer]=groundRules().fireEvery;
@@ -1805,15 +2252,22 @@ function groundBodyFire(f,t,dt,aa=false){
 /* 小隊の数（docs/spec.md「地上の部隊編成」、2026-11-18）: 1小隊は今の駒1つぶん。中隊の体の数・耐久・火力を小隊の数の倍にする。
    体1つの耐久と、体1つの射撃・地点攻撃の弾の威力は1小隊のときと同じ。海の艦は1のまま。指定のない部隊は1（作戦のデータの部隊は
    terrain.js groundUnitSpec で4） */
-function groundPlatoonCount(f){return f.groundKind==='sea'?1:Math.max(1,Math.min(4,Math.round(+f.groundPlatoons)||1));}
+function groundPlatoonCount(f){
+  const max=f.groundKind==='sea'?1:window.WOS_GROUND_RULES.unitTypes[f.groundKind]?.maxPlatoons??4;
+  return Math.max(1,Math.min(max,Math.round(+f.groundPlatoons)||1));
+}
 function groundInitUnit(f){
   f.groundPlatoons=groundPlatoonCount(f);if(!f.groundPlatoonHp){f.hpPool*=f.groundPlatoons;f.groundPlatoonHp=true;}
   f.groundMaxHp=f.hpPool;
-  const one=groundModelFor(f.groundKind==='sea'?'sea:'+(groundNavalModel(f)||f.type):f.groundKind,f.side||(f.team===1?'mars':'earth'));
+  const modelSpec=groundModelFor(f.groundKind==='sea'?'sea:'+(groundNavalModel(f)||f.type):f.groundKind,f.side||(f.team===1?'mars':'earth'));
+  const one=modelSpec&&['fighter','attack'].includes(f.groundKind)&&modelSpec.offsets.length!==4?
+    {...modelSpec,form:'flight4',offsets:GROUND_FORMS.flight4}:modelSpec;
   const bodySpec=one&&f.groundPlatoons>1?{...one,platoon:one.offsets,platoons:f.groundPlatoons,offsets:groundPlatoonOffsets({...one,platoon:one.offsets,platoons:f.groundPlatoons},f.groundPlatoons)}:one;
-  f.groundBodyGeometry=null;f.groundBodyLayouts=null;f.groundBodyTargets=null;f.groundTrack=null;f.groundWasFlight=null;f.groundWasGuarded=null;
+  f.groundBodyGeometry=null;f.groundBodyLayouts=null;f.groundBodyTargets=null;f.groundTrack=null;f.groundWasFlight=null;f.groundWasGuarded=null;f.groundAirSquad=null;
   f.groundWasAutoCruiseAt=null;f.groundWasStayGround=false;
   f.groundBodySpec=bodySpec;f.bodies0=f.groundKind==='sea'?1:(bodySpec?.offsets.length||1);
+  const cruise=groundRuleSet().airCombat.cruiseKmSec[f.groundKind];
+  if(cruise)f.speed=cruise*GROUND_SCALE;
   f.bodies=Array.from({length:f.bodies0},(_,i)=>{
     const random=groundBodyRandom(f,i),phase=random()*groundRules().fireEvery;
     return {hp:f.groundMaxHp/f.bodies0,max:f.groundMaxHp/f.bodies0,alive:true,shotT:phase,aaT:phase,parallelT:random()*groundRules().fireEvery};
@@ -1821,6 +2275,7 @@ function groundInitUnit(f){
   groundBodySync(f);f.groundMovedAt=-Infinity;f.groundSpawnAt=gameSec;
   // 古い地上作戦が指定する高高度は、W.A.S. が使える低高度へ収める。
   if(f.groundKind==='was'&&f.band==='high')f.band='low';
+  if(f.groundKind==='fighter'&&!groundTrainingEnemy(f)&&!groundStaticTarget(f))f.band='high';
   f.band=groundBands(f).includes(f.band)?f.band:groundBands(f)[0]; f.bandTo=null; f.bandLeft=0;
   // 兵科変更・追加で元の配置が通れなくなった時は、同じ出発点付近の通行可能なセルへ置く。
   if(!groundPass(groundMapX(f.pos.x),groundMapY(f.pos.z),groundMoveKind(f))){
@@ -1848,9 +2303,8 @@ function groundInitUnit(f){
     if(special.length)model.userData.special=new Map(special.map(key=>[key,geos.get(key)]));
     const rig=model.userData.rig=spec.move.length?null:groundRig(spec.key);
     model.userData.geometries=[...geos.values(),rig?.hull,rig?.turret,rig?.gun].filter(Boolean);
-    const form=model.userData.formation={spec,bodies:[],layouts:{},flights:[]};
+    const form=model.userData.formation={spec,bodies:[],layouts:{}};
     form.layouts=groundLayouts(f,spec);
-    const radius=Math.max(...spec.offsets.map(([x,z])=>Math.hypot(x,z)))*size;
     if(spec.move.length||special.length)model.userData.pose={stand:[],move:[],clocks:[],last:f.pos.clone(),movedAt:-Infinity,slidAt:-Infinity};
     for(const [i,[x,z]] of spec.offsets.entries()){
       const body=new THREE.Mesh(geo,mat);
@@ -1858,8 +2312,6 @@ function groundInitUnit(f){
       if(rig)body.userData.aimParts={rig};
       body.scale.setScalar(spec.body??size); body.position.set(x*size,0,z*size); model.add(body);
       form.bodies.push(body);
-      const flightRandom=groundBodyRandom(f,i);
-      form.flights.push({phase:flightRandom()*Math.PI*2,radius:radius*(1+flightRandom()),omega:Math.PI*2/(4+flightRandom()*3)*(flightRandom()<.5?-1:1),sway:1+flightRandom()});
       if(model.userData.pose){
         // Stable body-local seed: drawing or rebuilding this fleet must not reshuffle its steps.
         const random=groundBodyRandom(f,i);
@@ -1960,29 +2412,32 @@ function groundDraw(){
       const cyc=formation.spec.cycle||0,guard=was&&groundWasGuard(f),base=guard?cyc:0;
       const swarm=model.userData.wasSwarming;
       const duel=f.groundWasFlight?.dogfight;
-      const combat=swarm?groundRuleSet().wasCombat:null;
+      const combat=was?groundRuleSet().wasCombat:null;
+      const thrust=combat?.thrust,calf=thrust?.calf;
+      const liftOff=calf&&f.band==='ground'&&f.bandTo==='cruise'&&groundBandSeconds(f,f.bandTo)-f.bandLeft<calf.transitionSec;
+      const touchDown=calf&&f.bandTo==='ground'&&f.bandLeft<calf.transitionSec;
+      const transitionPower=liftOff||touchDown?calf.transitionPower:0;
       const flashEvery=duel?combat.dogfight.pass.flashEverySec:combat?.swarmManeuvers.front.firePass.flashEverySec;
       pose.move.forEach((moves,i)=>{
         const b=f.bodies?.[i],alive=!f.bodies||!!b?.alive,aim=groundVisualKeepAim(f,b,now),body=pose.stand[i];
         const passFiring=swarm&&body.userData.wasPassFiring;
         const reverseFiring=!swarm&&!!body.userData.wasReverseFire;
-        const key=was?groundWasVisualPose(f,aim||passFiring||reverseFiring,now-pose.slidAt<.4,guard):aim?.missile&&special?.has('hinfMsl')?'hinfMsl':null;
+        const key=was?groundWasVisualPose(f,aim||passFiring||reverseFiring,now-pose.slidAt<.4,guard):
+          aim?.missile&&special?.has('hinfMsl')?'hinfMsl':groundVisualInfantryPose(formation.spec.key,aim);
         const moving=!key&&moves.length>0&&(T?!!T.moving[i]:unit),clock=pose.clocks[i];
         const at=moving?base+(clock.start+Math.floor(now/clock.stepSec+clock.phase))%(cyc||moves.length):-1;
         body.visible=!moving&&alive;
         if(special?.size)body.geometry=special.get(key)||pose.rest;
-        if(alive&&key&&aim&&(key==='wasFire'||key==='wasFlyFire'&&!groundWasBodyFlight(f)||key==='hinfMsl')){
+        if(alive&&key&&aim&&(key==='wasFire'||key==='wasFlyFire'&&!groundWasBodyFlight(f))){
           body.userData.baseYaw=body.rotation.y;
           body.rotation.y=aim.yaw-heading;
         }
-        if(alive&&was&&groundWasPower[key]&&model.visible){
-          const boost=swarm?body.userData.wasSwarmBoost:0,slide=duel?body.userData.wasSlideBoost:0;
-          const length=slide?THREE.MathUtils.lerp(1,combat.dogfight.slide.plumeLength,slide):1;
-          plumes.push({body,key,boost,length});
+        if(alive&&thrust?.poses.includes(key)&&model.visible){
+          plumes.push({body,boost:body.userData.wasThrust?.boost??0,config:thrust,transitionPower});
         }
         if(alive&&model.visible&&f.fireTarget?.alive&&passFiring&&now-(body.userData.wasPassShotAt??-Infinity)>=flashEvery){
           body.userData.wasPassShotAt=now;
-          groundWasPassFlash(body,f,f.fireTarget,heading,now);
+          groundWasPassFlash(body,f,body.userData.wasPassUnit??f.fireTarget,heading,now);
         }
         moves.forEach((body,j)=>body.visible=moving&&j===at&&alive);
       });
@@ -2000,9 +2455,10 @@ function groundDraw(){
   }
   for(const f of fleets)if(f.groundDrone)groundDroneDraw(f,picked);
   for(const [band,grid] of Object.entries(groundGrids)) grid.material.opacity=groundView===band?.32:groundView==='all'?.08:.025;
-  // 噴射の表示枠は増やさず、横滑り中の機体を先に描く。
-  plumes.sort((a,b)=>b.length-a.length);
-  for(const {body,key,boost,length} of plumes)groundWasPlume(body,key,now,boost,length);
+  // 背中の表示を優先し、残りの枠で近くのふくらはぎを描く。
+  plumes.sort((a,b)=>b.boost-a.boost);
+  for(const {body,config} of plumes)groundWasPlume(body,now,config);
+  for(const {body,config,transitionPower} of plumes)groundWasPlume(body,now,config,true,transitionPower);
   groundFogDraw(); groundCaptureDraw(); groundHud();
   groundStrikeDraw(); groundFxDraw(now); groundTransportDraw(); groundSupplyDraw(); groundScriptDraw();
   if(typeof groundPlanDraw==='function')groundPlanDraw();
@@ -2040,7 +2496,7 @@ function groundStep(dt){
     if(f.groundKind==='was'){const rules=groundRuleSet();f.speed=groundWasCruising(f)?rules.wasFlight.speed.cruise:groundWasFlying(f)?rules.wasFlight.speed.low:rules.unitTypes.was.speed;}
     if(!groundFlyingAircraft(f)||groundTrainingEnemy(f)||groundStaticTarget(f))f.pos.y=groundUnitHeight(f);
     if(groundFlyingAircraft(f)){
-      if(f.order?.type==='attack'&&(!f.order.target.alive||!f.order.groundFrontEngage&&!groundSeenBy(f.team,f.order.target))){f.order=null;dropArrow(f.arrow);f.arrow=null;nextOrder(f);}
+      if(f.order?.type==='attack'&&(!f.order.target.alive||!groundAirSquad(f)&&!f.order.groundFrontEngage&&!groundSeenBy(f.team,f.order.target))){f.order=null;dropArrow(f.arrow);f.arrow=null;nextOrder(f);}
       groundAirMotion(f,dt);continue;
     }
     if(groundRearPaced(f)){rear.push(f);continue;}
@@ -2056,14 +2512,14 @@ function groundStep(dt){
   for(const f of fleets)if(f.groundLastPos&&f.groundLastPos.distanceToSquared(f.pos)>1e-10){f.groundMovedAt=gameSec;f.groundLastPos.copy(f.pos);}
   for(const f of fleets)if(f.alive&&f.bodies)groundTrailMark(f);
   // 体ごとの動きを、中隊が動いたあとの位置で進める（このあとの視界・射撃は進めた体の位置を使う）
-  const dogfights=new Map(),wasRules=groundRuleSet().wasCombat;
-  for(const f of fleets)if(f.alive&&!f.embarked&&!groundAbsent(f)&&groundWasBodyFlight(f)){
-    const state=groundWasDogfightState(f,wasRules);
-    if(state)dogfights.set(f,state);
-  }
+  const wasRules=groundRuleSet().wasCombat,dogfights=groundWasDogfightStates(wasRules);
   for(const f of fleets)if(f.alive&&f.bodies){
     if(f.groundKind==='was'&&!f.embarked&&!groundAbsent(f))groundWasFlightStep(f,dt,dogfights.get(f));
     groundBodyTrack(f,true);
+  }
+  if(dt>0){
+    const groups=new Set([...dogfights.values()].map(state=>state.group));
+    for(const group of groups)groundWasDogfightSeparate(group,wasRules);
   }
   groundTransportSync();
   if(typeof groundDroneStep==='function')groundDroneStep(dt);
@@ -2095,7 +2551,7 @@ function groundStep(dt){
     if(f.fireTarget&&f.groundShotT===0){
       if(groundFireMode(f,f.fireTarget)==='indirect'){if(!op.npc||!npcGroundFires(f))groundVolleyStart(f,{point:f.fireTarget.pos,target:f.fireTarget});continue;}
       const target=f.fireTarget;
-      const hit=groundWasBodyFlight(f)||groundWasBodyFlight(target)?groundBodyTarget(f,0,target,groundTargetRange(f,target)):null;
+      const hit=groundUsesFlightBodies(f,target)?groundBodyTarget(f,0,target,groundTargetRange(f,target)):null;
       const weapon=groundDirectWeapon(f,target,false,null,hit);
       groundVisualDirect(f,0,target,hit?.j??0,hit?.from??f.pos,hit?.pos??target.pos,false,weapon);
       groundFireDirect(f,target,f.groundPlatoons||1,false,hit?.b??null,weapon);

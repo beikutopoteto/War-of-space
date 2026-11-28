@@ -1,7 +1,35 @@
 /* 地上・海上専用の基本規則。地形とは独立し、宇宙の性能表には適用しない。 */
 window.WOS_GROUND_RULES = {
   clock: { minutesPerSecond:1 }, // 地上戦はゲームの1秒で作戦の時計が1分進む（#509）
-  bands: { heights: { ground:0, low:12.288, high:19.2 }, transitionSec:5, weakFire:.5, fireEvery:1, initial:{fireEvery:1.5}, dimOpacity:.15, gridStep:8 }, // 段の見た目の高さは見本と同じ比率（戦闘単位）。全て仮。
+  bands: { heights: { ground:0, low:12.288, high:40 }, transitionSec:5, weakFire:.5, fireEvery:1, initial:{fireEvery:1.5}, dimOpacity:.15, gridStep:8 }, // 戦闘単位。高高度10 kmはユーザー決定 2026-11-28。
+  // 撃破後の描画専用（ユーザー 2026-11-28）。秒数・個数・確率は仮。
+  wreckVisuals:{
+    limit:10,detailPixels:5,farSmokePuffs:4,
+    walkingWas:{lifeSec:5,collapseSec:1,fadeSec:1.5},
+    vehicle:{lifeSec:14,fadeSec:3,turretChance:.3,turretFlightSec:1},
+    aircraft:{durationSec:[1.8,3],smokePuffs:16,smokeSec:2.4,impactSize:.74,fragments:[2,3]},
+    support:{durationSec:[5,7],smokePuffs:22,smokeSec:4.4,impactSize:1.65,fragments:[1,2]}
+  },
+  // 距離は km、時間はゲーム秒。重力は 9.8 m/s² を 1ゲーム秒＝60秒で換算。
+  airCombat: {
+    cruiseKmSec:{fighter:10.5,attack:7.5,supportAircraft:1.25}, minSpeedFactor:.6, maxSpeedFactor:1.22, speedVariation:.045,
+    turnGravityKmSec2:9.8*60**2/1000, turnLoadG:{fighter:[5,7],attack:[3,4],supportAircraft:[1.5,2]}, maxPitchDeg:28, pitchRateDeg:85,
+    sectorKm:12, // 仮。航空巡回（#521）と同じ左下 A1 の格子。
+    pitchSpeedFactor:.65, speedResponse:3, stepSec:.05, boundaryMarginKm:1,
+    pairDelaySec:.55, wingDelaySec:.14, pairAngleDeg:23, wingAngleDeg:2.5, reentryAngleDeg:110,
+    ground:{entryKm:11,pullKm:8,diveKm:4,exitKm:4.5,lowKm:.24,diveDeg:18},
+    // 仮。巡航・低高度の W.A.S. への射撃通過と、その後の上昇。
+    strafe:{lowKm:.32,climbKm:2.2},
+    wasPass:{climbAboveKm:1.8},
+    // 仮。支援機は従来の巡航速度（1.25 km/ゲーム秒）で、上限1.5〜2 Gの内側に広い旋回を取る。
+    support:{entryKm:2,exitKm:2,turnRadiusKm:.75},
+    // 仮。広域支援機への迎撃と、投下進入外での回避。
+    intercept:{heightBandKm:1.5,belowKm:.45,rearKm:3,sideKm:.65,evadeAngleDeg:30,evadeLegKm:7},
+    air:{minHeightKm:1.5,maxHeightKm:6,heightAdvantageKm:1.3,diveSec:.48,exitKm:6,tailSec:.75,tailAngleDeg:24,peelDeg:45,leadSec:1.2,
+      // 戦闘機との交戦では攻撃機が低く直進し、戦闘機も通過後に間隔を開ける（仮）。
+      attack:{maxHeightKm:3,escapeHeightKm:1.1,fighterExitKm:14,breakAwayKm:3,passTurnDeg:30},
+      fighter:{maxPitchDeg:42,pitchRateDeg:145,diveSec:.62,exitKm:3.5,climbLookAheadSec:.2,divePitchBiasDeg:12,passDiveSec:.22}} // 戦闘機の一撃離脱は仮。
+  },
   // 飛ぶ速さ（ユーザー 2026-11-25）: 巡航は山や木をよけるので低空より遅く約180 km/h、低空は設定の300〜400 km/h に戦闘中の0.7倍で245 km/h。
   // 時速 = 速さの値 × 15 km（ゲームの1秒 = 1分の目安、docs/ground-tempo.md）。値は仮。
   wasFlight: { heightKm:.03, transitionSec:2, speed:{ cruise:12, low:16.3 },
@@ -9,10 +37,27 @@ window.WOS_GROUND_RULES = {
     evasion:.6, // ユーザー決定 2026-11-28（仮）。
     npcMinKm:6 }, // 仮。
   wasCombat: { // #525 の仮値。距離は km。
+    // 飛行中の描画専用。噴射の値は仮。riseSec・fallSec は目標との差が1割になるゲーム秒。
+    thrust:{fullAccelKmSec2:3,riseSec:.1,pitchDeg:35,verticalPitchDeg:15,rollDeg:40,
+      poses:['wasFly','wasFlyFire','wasFlyMove','wasFlyMarch','wasFlyUp','wasFlyDown'],
+      plumeRiseSec:.06,plumeFallSec:.12,
+      back:{idlePower:.4,maxPower:1.35,maxLength:2.4,accelKmSec2:6,yawDegSec:240,maneuver:.65,
+        burstSec:.22,reburstSec:1.35,minPixels:.65,detailPixels:3},
+      calf:{yawDegSec:[35,180],sideAccelKmSec2:[.7,4],brakeKmSec2:[1.5,5],
+        maxPower:.65,transitionPower:.42,transitionSec:.24,minPixels:5}},
     reactiveArmor:{penetrationRatio:2,refillCost:2},
     topAttackKm:1,
     shotSupplyFactor:1.3, // ユーザー決定 2026-11-28。射撃・対艦ロケットなど撃つときの補給消費倍率（wasFlight の移動・停止消費は変えない）。
     autoCruise:{supplyFraction:.3,quietSec:10},
+    // 航空機との交戦機動（仮）。距離・高さは km、時間はゲーム秒。
+    aircraft:{
+      threatWidthKm:.9,threatLeadSec:.55,wingDelaySec:.10,pairDelaySec:.32,lingerSec:4,
+      cruise:{minHeightKm:.02,maxHeightKm:.25,noticeHeightKm:3.5,noticeKm:8,
+        jump:{delaySec:[.04,.52],riseSec:.36,riseKm:[.07,.19],fallSec:.62,pitchDeg:9},
+        slide:{distanceKm:[.30,.60],durationSec:.44,holdSec:.24,rejoinSec:1.7,staggerSec:.14,spreadDeg:18}},
+      low:{noticeHeightKm:2.5,standOffKm:.32,swayKm:.14,heightKm:.12,periodSec:[3.1,4.3],
+        slide:{distanceKm:[.56,.70],durationSec:.34,rejoinSec:.85}}
+    },
     // 巡航で移動するとき、採用図の矢印（歩くときの間隔）を縮める倍率（ユーザー決定 2026-11-28「移動は3倍」、採用）。.36 で4小隊16機の最大間隔は約0.87 km。
     cruiseSpacing:.36,
     // 各機の描画の仮値。時間はゲーム秒、角度はラジアン。drift・scatter は模型の長さ、height は模型の高さに対する倍率。
@@ -40,14 +85,27 @@ window.WOS_GROUND_RULES = {
       damageScale:1,noEvasion:true, // ユーザー決定 2026-11-28: 飛行中の W.A.S. 同士は回避なし（損害4倍はやめた）。
       cannonEvasionFactor:2,cannonMaxEvasion:.9,
       radiusKm:[.63,.78,.91],heightKm:[.054,.05,.064],periodSec:[5.8,7,9.2],
-      periodVariationSec:.85,headingSpread:1.16,crossWidth:.53,phaseLag:.44,
+      periodVariationSec:.85,crossWidth:.53,phaseLag:.44,
+      // 中隊の合流距離と組ごとの軌道（仮）。位相は周回の割合、角度はラジアン。
+      mergeKm:4,sizeExponent:.5,separationPasses:3,paths:{phaseSpread:.34,angleSpread:1.2,radiusScale:[.76,1.14],wanderKm:.15,wanderSec:12,turnWander:.19},
       minHeightKm:.03,lowMaxHeightKm:.08,maxHeightKm:.2,heightWaveKm:.013,
       pairGapKm:.076,splitKm:.14,tailKm:.14,coverKm:.14,pursuit:.32,pitchLimit:.85,
       jump:{start:.15,riseSec:.7,riseKm:[.08,.12],diveSec:1.05,pitchDeg:16},
-      slide:{start:.72,durationSec:.82,rejoinSec:.72,distanceKm:[.12,.19],plumeLength:2.6},
+      slide:{start:.72,durationSec:.82,rejoinSec:.72,distanceKm:[.12,.19]},
       pass:{start:.28,enter:.41,exit:.54,end:.68,alongKm:.27,gapKm:[.055,.09],fireKm:.135,flashEverySec:.19},
       stray:{chance:.28,reachKm:[.065,.12],size:.075},
-      wreck:{durationSec:[2,3],driftKm:.18,smokePuffs:9,smokeSec:1.15,impactSize:.27}
+      wreck:{durationSec:[2,3],driftKm:.18,smokePuffs:9,smokeSec:1.15,impactSize:.27},
+      // 低高度 W.A.S. 同士の巴戦（仮）。高度は低高度の段からの差。
+      low:{maxSpanKm:3,heightLimitKm:.95,heightKm:[.6,.9],heightWaveKm:.05,
+        periodSec:[4.1,4.7,5.3],periodVariationSec:.35,pairPhase:.27,wingDelaySec:.16,unitDelaySec:.1,
+        pairGapKm:.10,splitKm:.24,tailKm:.20,pursuit:.32,
+        paths:{phaseSpread:.27,angleSpread:1.05,radiusScale:[.77,1.14],wanderKm:.22,wanderSec:11,turnWander:.21},
+        turnWidthKm:.32,turnClimbKm:.28,turnPitchDeg:78,turnBank:.65,
+        response:6,passResponse:14,
+        pass:{start:.12,enter:.26,exit:.46,end:.59,turn:.72,returnAt:.98,alongKm:1.12,fireKm:.65},
+        slide:{start:.55,durationSec:.42,rejoinSec:.48,distanceKm:[.3,.6]},
+        wreck:{durationSec:[5,7],driftKm:.42,smokePuffs:24,smokeSec:2.3}
+      }
     },
     // 停止巡航で交戦中のロール・ピッチと揺れの速さ（仮）。角度はラジアン、速さはラジアン/ゲーム秒。
     swarmAttitude:{
@@ -83,8 +141,8 @@ window.WOS_GROUND_RULES = {
         sniperRiseKm:.072,innerKm:.21,arcRad:.22,dipHeightKm:.032,orbitInsetKm:.06,outerScale:1.12}
     }
   },
-  // 索敵の距離・高さは戦闘単位。レーダーも同じ視界に含める。全て試作の仮値。
-  sight: { site:30, basic:30, scout:40, concealment:{scout:.5,drone:.5}, supportAircraft:100, forest:.6, eyeHeight:.35, heightGain:.3, heightForMax:1.2, rayStep:.5, fogStep:2, fogEvery:.5, fogAlpha:110 },
+  // 索敵の距離・高さは戦闘単位。高高度の大型支援機は航空機の目視で20 km（80戦闘単位）。全て仮値。
+  sight: { site:30, basic:30, scout:40, concealment:{scout:.5,drone:.5}, supportAircraft:100, highSupportTarget:80, forest:.6, eyeHeight:.35, heightGain:.3, heightForMax:1.2, rayStep:.5, fogStep:2, fogEvery:.5, fogAlpha:110 },
   // 地点攻撃の試作値。距離は戦闘単位。散布は着弾中心の最大ずれ、威力は unitTypes の dmg。
   // 2026-11-17決定の最大値で遊ぶ。initialは将来の研究用データだけで、現在は参照しない。
   // dmgScale は地点攻撃の弾だけに掛ける威力の倍率（対地の直射は unitTypes の weapons を参照）。間接の砲撃は2倍（ユーザー決定 2026-11-17）。
@@ -164,8 +222,8 @@ window.WOS_GROUND_RULES = {
     engineer:{name:'工兵',speed:2,range:7,hp:100,dmg:1,armor:{front:200,side:60,top:40},blastMorale:.7,weapons:[{power:1,pen:20,morale:1}],fireRangesKm:{direct:0.6}},
     supply:{name:'補給部隊',speed:3,range:0,hp:100,dmg:0,armor:5,blastMorale:1,fireRangesKm:{direct:0}},
     artillery:{name:'自走砲',speed:2.5,range:45,hp:100,dmg:12,armor:{front:300,side:50,top:40},blastMorale:.7,weapons:[{power:6,pen:150,morale:2}],fireRangesKm:{direct:2,indirect:{min:2,max:30}}},
-    fighter:{name:'戦闘機',speed:8,range:20,hp:40,dmg:2,fireRangesKm:{ground:0,air:2}},
-    attack:{name:'攻撃機',speed:6,range:15,hp:40,dmg:2,weapons:[{power:2,pen:60,soft:2,morale:1.5},{power:6,pen:1500,soft:.2,morale:1.5,top:true}],fireRangesKm:{ground:10,air:15}},
+    fighter:{name:'戦闘機',speed:8,range:20,hp:40,dmg:2,maxPlatoons:1,fireRangesKm:{ground:0,air:2}},
+    attack:{name:'攻撃機',speed:6,range:15,hp:40,dmg:2,maxPlatoons:1,weapons:[{power:2,pen:60,soft:2,morale:1.5},{power:6,pen:1500,soft:.2,morale:1.5,top:true}],fireRangesKm:{ground:10,air:15}},
     supportAircraft:{name:'広域戦略支援航空機',speed:5,range:20,hp:20,dmg:16,fireRangesKm:{ground:0,air:0}}, // 固定射程なし。段階7の実高度・速度から投下進入を計画（索敵はsightで独立）
     // directFirst: 直接射撃を主とする。間接射撃は地点攻撃の命令のときだけ撃ち（自動交戦・攻撃の命令・敵の自動の地点攻撃では撃たない）、
     // 攻撃の命令と NPC の助攻では直接射撃の距離まで近づく（ユーザー決定 2026-11-19）
@@ -193,6 +251,7 @@ window.WOS_GROUND_RULES = {
   },
   // ユーザー決定 2026-11-12: damageScale、neutralSeconds、roadSegmentKm、timeScale、roadFactorは全て仮。
   combat: {
+    aaMaxHeightKm:{mobileAA:4,default:1.5}, // 自動対空が届く対地高度（仮、ユーザー決定 2026-11-28）。
     // #511。時刻はゲーム秒。機体数と射程・電池はユーザー決定、ほかの性能は仮。
     drone: {
       name:'ドローン',airframes:3,rangeKm:15,researchRangeKm:50,batterySec:60,

@@ -209,6 +209,61 @@ function nodeChecks(){
       wreck?.life>=2+wreckCfg.smokeSec&&wreck.life<=3+wreckCfg.smokeSec&&!groundFxQueues.direct.length);
 
     fresh();
+    const lowBlue=unit('was',0,-3,0,4),lowRed=unit('was',1,3,0,4),lowUnits=[lowBlue,lowRed];
+    for(const f of lowUnits)f.band='low';
+    order(lowBlue,{type:'attack',target:lowRed});order(lowRed,{type:'attack',target:lowBlue});
+    const lowShots=[],lowBand=groundBandHeight('low'),lowMiddle=lowBlue.pos.clone().lerp(lowRed.pos,.5);
+    const heights=lowUnits.map(f=>f.bodies.map(()=>({min:Infinity,max:-Infinity})));
+    const crossed=lowUnits.map(()=>false),passed=lowUnits.map(()=>false);
+    let maxHeight=0,maxRadius=0,enteredAt=Infinity,staggered=false,splitHeight=false,turned=false;
+    try{
+      groundFireDirect=(f,t,share,aa,body,weapon)=>{
+        lowShots.push({f,t,aa,weapon,time:gameSec});
+        return directFire(f,t,share,aa,body,weapon);
+      };
+      for(let step=0;step<200;step++){
+        tick(.05);
+        if(!lowUnits.every(f=>f.groundWasFlight?.dogfight?.low))continue;
+        let radius=0;
+        lowUnits.forEach((f,k)=>{
+          const {bodies}=f.groundWasFlight;
+          for(const [i,b] of bodies.entries()){
+            if(!f.bodies[i].alive)continue;
+            const p=groundBodyPosition(f,i),h=(p.y-lowBand)/GROUND_SCALE,span=heights[k][i];
+            maxHeight=Math.max(maxHeight,Math.abs(h));
+            radius=Math.max(radius,Math.hypot(p.x-lowMiddle.x,p.z-lowMiddle.z)/GROUND_SCALE);
+            span.min=Math.min(span.min,h);span.max=Math.max(span.max,h);
+            passed[k]||=b.passFiring;
+            if(i===0)crossed[k]||=(k?-1:1)*(p.x-lowMiddle.x)>.45*GROUND_SCALE;
+            if(i%2===0&&f.bodies[i+1].alive){
+              const wing=bodies[i+1];
+              staggered||=b.slideBoost>.5&&wing.slideBoost===0;
+              splitHeight||=Math.abs(p.y-wing.pos.y)>.6*GROUND_SCALE;
+            }
+            turned||=b.pitch< -1;
+          }
+        });
+        if(radius<=1.5+1e-8)enteredAt=Math.min(enteredAt,gameSec);
+        if(Number.isFinite(enteredAt))maxRadius=Math.max(maxRadius,radius);
+      }
+    }finally{groundFireDirect=directFire;}
+    check('低高度の相互攻撃は10秒以内に双方がバルカンを撃ち、対空との二重発射がない',
+      lowUnits.every((f,k)=>f.order?.target===lowUnits[1-k]&&lowShots.some(s=>s.f===f&&s.t===f.order.target&&s.time<=10+1e-8))&&
+      lowShots.every(s=>!s.aa&&s.weapon.fx==='gatling'));
+    const minExcursion=Math.min(...heights.flat().map(s=>s.max-s.min));
+    check('低高度の巴戦は各機が高さの差600 m以上を使い、段の上下1 km・直径3 kmに収まる（最大高度差 '+
+      maxHeight.toFixed(2)+' km、最大半径 '+maxRadius.toFixed(2)+' km、最小上下幅 '+minExcursion.toFixed(2)+' km）',
+      maxHeight<=1+1e-8&&enteredAt<=1&&maxRadius<=1.5+1e-8&&minExcursion>=.6);
+    check('低高度の巴戦は双方が射撃通過し、組の上下分離・機ごとの横滑り・上昇反転がある',
+      crossed.every(Boolean)&&passed.every(Boolean)&&splitHeight&&staggered&&turned);
+    groundFxReset();
+    const lowFell=lowBlue.bodies.find(b=>b.alive),lowWreckCfg=groundRuleSet().wasCombat.dogfight.low.wreck;
+    groundBodyHit(lowBlue,lowFell,lowFell.hp);
+    const lowWreck=groundFxQueues.wreck[0];
+    const fallSec=lowWreck?.life-lowWreckCfg.smokeSec;
+    check('低高度の撃墜機は別枠で5〜7秒の墜落を描く',!lowFell.alive&&fallSec>=5&&fallSec<=7);
+
+    fresh();
     const leadFlight=unit('was',0,0),enemyFlight=unit('was',1,2),aa=unit('mobileAA',1,0);
     leadFlight.band=enemyFlight.band='cruise';
     const airLoss=groundDamageAmount(enemyFlight,10,leadFlight,null,null);
@@ -441,8 +496,9 @@ function nodeChecks(){
     flying.band='cruise';flying.pos.y=groundUnitHeight(flying);
     const other=unit('fighter',1,0,3);
     other.band='low';
-    check('航空機の射撃・被弾の位置は中隊の中心を維持する',
-      other.bodies.every((_,i)=>groundBodyPosition(other,i).equals(other.pos)));
+    check('戦闘機の射撃・被弾は各機の飛行位置を使う',
+      new Set(other.bodies.map((_,i)=>groundBodyPosition(other,i).toArray().join(','))).size===4&&
+      other.bodies.every((_,i)=>groundBodyPosition(other,i).equals(groundAirSquadTrack(other).bodies[i].pos)));
     groundWasFlightStep(flying,0);
     const from=flying.groundWasFlight.bodies[0].pos;
     const ground=groundBodyPosition(armored,0);
@@ -680,6 +736,126 @@ function nodeChecks(){
       check('歩行目標への直射は損傷にかかわらず各車両から最も近い生存体に当たる',
         aimed.length===5&&aimed.every(s=>!s.aa)&&aimed[0].body===left&&aimed[1].body===right);
     }finally{groundBodyPositions=bodyPositions;groundFireDirect=origFire;}
+
+    // 外接長方形を輪郭の各辺に合わせ、面積が最小になる向きで比べる。
+    const outlineRatio=points=>{
+      const edge=(a,b,c)=>(b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x);
+      const sorted=[...points].sort((a,b)=>a.x-b.x||a.z-b.z);
+      const half=list=>{
+        const out=[];
+        for(const p of list){
+          while(out.length>=2&&edge(out.at(-2),out.at(-1),p)<=0)out.pop();
+          out.push(p);
+        }
+        return out.slice(0,-1);
+      };
+      const hull=half(sorted).concat(half([...sorted].reverse()));
+      let area=0,box=Infinity;
+      hull.forEach((a,i)=>{
+        const b=hull[(i+1)%hull.length],dx=b.x-a.x,dz=b.z-a.z;
+        area+=a.x*b.z-a.z*b.x;
+        const x=hull.map(p=>p.x*dx+p.z*dz),z=hull.map(p=>p.z*dx-p.x*dz);
+        box=Math.min(box,(Math.max(...x)-Math.min(...x))*(Math.max(...z)-Math.min(...z))/(dx*dx+dz*dz));
+      });
+      return Math.abs(area)/2/box;
+    };
+    for(const band of ['cruise','low']){
+      fresh();
+      const a=unit('was',0,-2,0,4),b=unit('was',1,1,.6,4),ratios=[];
+      a.band=b.band=band;
+      order(a,{type:'attack',target:b});order(b,{type:'attack',target:a});
+      const originalFire=groundFireDirect;
+      try{
+        groundFireDirect=()=>{}; // 観測する間は配置が機数減少に左右されない。
+        for(let i=0;i<160;i++){
+          tick(.05);
+          if(i>=49&&i%10===9&&a.groundWasFlight?.dogfight&&b.groundWasFlight?.dogfight){
+            ratios.push(outlineRatio([a,b].flatMap(f=>groundBodyPositions(f).positions)));
+          }
+        }
+      }finally{groundFireDirect=originalFire;}
+      const mean=ratios.reduce((sum,r)=>sum+r,0)/ratios.length;
+      check(band+' の上面の輪郭は外接長方形の角まで埋まらず、時間とともに変わる（面積比 '+mean.toFixed(2)+'）',
+        ratios.length===12&&mean<.81&&Math.max(...ratios)-Math.min(...ratios)>.08);
+
+      fresh();
+      const joined=[unit('was',0,-2,-1,4),unit('was',0,-1.7,1.4,4),unit('was',1,1,-.5,4),unit('was',1,2.5,1.3,4)];
+      const targets=[joined[2],joined[2],joined[1],joined[0]];
+      joined.forEach((f,i)=>{f.band=band;order(f,{type:'attack',target:targets[i]});});
+      const origin=joined.reduce((p,f)=>p.add(f.pos),new THREE.Vector3()).multiplyScalar(1/joined.length);
+      const shots=[],originalShot=groundBodyDirectShot;
+      try{
+        groundBodyDirectShot=(f,i,t,hit,aa)=>{
+          const duel=f.groundWasFlight?.dogfight;
+          if(duel?.group?.multi)shots.push({f,t,i,j:hit.j,pair:duel.pairs[i>>1],aa});
+        };
+        for(let i=0;i<75;i++)tick(.05);
+      }finally{groundBodyDirectShot=originalShot;}
+      const fights=joined.map(f=>f.groundWasFlight?.dogfight),group=fights[0]?.group;
+      const rules=groundRuleSet().wasCombat,span=band==='low'?rules.dogfight.low.maxSpanKm:rules.swarmLayout.maxSpanKm;
+      check(band+' の各2個中隊は4中隊の平均位置・単独戦の√2倍の空域を共有する',
+        group?.multi&&fights.every(d=>d?.group===group&&close(d.x,origin.x)&&close(d.z,origin.z))&&
+          close(group.outer,span*GROUND_SCALE/Math.SQRT2));
+      check(band+' の16組ずつが敵の組を重複なく分担し、実際の射撃も割り当て先に届く',
+        [0,2].every(i=>{
+          const pairs=fights.slice(i,i+2).flatMap(d=>d?.pairs??[]);
+          return new Set(pairs.map(({target,pairs})=>target.id+':'+pairs[0])).size===16;
+        })&&shots.some(({f,t})=>t!==targets[joined.indexOf(f)])&&
+          shots.every(({t,j,pair,aa})=>!aa&&t===pair.target&&(j>>1)===pair.pairs[0]));
+      if(group){
+        const plans=joined.map(f=>f.groundWasFlight);
+        const p=plans[0].bodies[0].pos,q=plans[1].bodies[0].pos;
+        p.set(origin.x,groundBandHeight(band)+.2,origin.z);q.copy(p);
+        groundWasDogfightSeparate(group,rules);
+        check(band+' の別中隊の機が同じ位置に来ても押し離す',
+          p.distanceTo(q)>=rules.swarmManeuvers.pair.unitClearKm*GROUND_SCALE-1e-7);
+      }
+    }
+
+    for(const count of [2,3]){
+      fresh();
+      const blue=unit('was',0,-2,0,4);
+      const red=Array.from({length:count},(_,i)=>unit('was',1,1,(i===2?-1:i)*1.2*GROUND_SCALE,4));
+      const joined=[blue,...red];
+      const origin=joined.reduce((p,f)=>p.add(f.pos),new THREE.Vector3()).multiplyScalar(1/joined.length);
+      for(const f of joined){
+        f.band='cruise';
+        order(f,{type:'attack',target:f===blue?red[0]:blue});
+      }
+      const observed=red[1],frames=[],fired=new Set(),freeFired=new Set();
+      const originalShot=groundBodyDirectShot;
+      try{
+        groundBodyDirectShot=(f,i,t,hit,aa)=>{
+          const duel=f.groundWasFlight?.dogfight;
+          if(!red.includes(f)||t!==blue||aa||!duel?.group.multi)return;
+          if(f===observed)fired.add(i);
+          if(!duel.pairs[i>>1].target)freeFired.add(f.id+':'+(i>>1));
+        };
+        for(let i=0;i<150;i++){
+          tick(.05);
+          if(i>=59&&i%10===9){
+            const track=observed.groundWasFlight;
+            frames.push(track.bodies.map(b=>b.pos.clone()));
+          }
+        }
+      }finally{groundBodyDirectShot=originalShot;}
+      const group=blue.groundWasFlight?.dogfight?.group;
+      const outer=groundRuleSet().wasCombat.swarmLayout.maxSpanKm*GROUND_SCALE/2*Math.sqrt(joined.length/2);
+      check('巡航1:'+count+'で全中隊が平均位置の乱戦空域に合流する',
+        group?.multi&&joined.every(f=>f.groundWasFlight?.dogfight?.group===group)&&
+          close(group.x,origin.x)&&close(group.z,origin.z)&&close(group.outer,outer));
+      const initial=frames[0];
+      check('巡航1:'+count+'で2個目の中隊の全機が空域内でばらばらに動き、射撃する',
+        frames.every(frame=>frame.every(p=>Math.hypot(p.x-origin.x,p.z-origin.z)<=outer+1e-7))&&
+          initial.every((p,i)=>fired.has(i)&&frames.some(frame=>frame[i].distanceTo(p)>.1*GROUND_SCALE))&&
+          initial.slice(1).every((p,i)=>frames.some(frame=>
+            frame[i+1].clone().sub(frame[0]).distanceTo(p.clone().sub(initial[0]))>.05*GROUND_SCALE)));
+      const assignments=red.flatMap(f=>f.groundWasFlight?.dogfight?.pairs??[]);
+      const counts=blue.bodies.filter((_,i)=>i%2===0).map((_,i)=>assignments.filter(p=>p.target===blue&&p.pairs[0]===i).length);
+      const spare=(count-2)*counts.length;
+      check('巡航1:'+count+'で各組の受け持ちは2組まで、余った組も射撃する',
+        counts.every(n=>n===2)&&assignments.filter(p=>!p.target).length===spare&&freeFired.size===spare);
+    }
 
     return rows;
   })()`);

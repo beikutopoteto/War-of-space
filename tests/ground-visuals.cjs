@@ -12,12 +12,22 @@ async function checkGroundVisuals(page,check){
         return fx;
       };
     }
+    const addTarget=(kind,band='ground')=>{
+      const t=makeFleet(1,groundUnitSpec({name:'射撃の標的',kind,at:[11,27],band,platoons:1}));
+      fleets.push(t);groundInitUnit(t);
+      t.band=band;
+      if(band==='low'&&kind==='fighter'){
+        // 低高度の段から地上の対空が届く高さまで降下した機体。
+        t.pos.y=groundSurfaceHeight(t.pos.x,t.pos.z)+GROUND_SCALE;
+      }
+      t.stance='evade';t.groundVisible=[true,true];
+      return t;
+    };
     const scene=(kind,target,band='ground')=>{
       reset({op:'groundExercise2',fleets:[{name:'見た目の確認',kind,at:[9,27],platoons:1}]});
       if(talking)endTalk();if(deploying)endDeploy();setSpeed(0);
       for(const f of fleets)f.alive=f.team===0;
-      const f=fleets.find(f=>f.alive),t=makeFleet(1,groundUnitSpec({kind:target,at:[11,27],band,platoons:1}));
-      fleets.push(t);groundInitUnit(t);
+      const f=fleets.find(f=>f.alive),t=addTarget(target,band);
       f.pos.copy(groundPoint(9,27));f.heading.set(0,0,1);f.groundTrack=null;f.groundDeployed=true;
       f.dmg=.001;f.stance='engage';t.stance='evade';f.groundVisible=t.groundVisible=[true,true];
       for(const b of f.bodies)b.shotT=b.aaT=b.parallelT=100;
@@ -33,7 +43,7 @@ async function checkGroundVisuals(page,check){
     const gatlingBurst=(f,t,aa=false)=>{
       groundDraw();
       const start=gameSec,before=Object.fromEntries(names.map(name=>[name,calls[name].length]));
-      const target=groundBodyTarget(f,0,t,aa?groundAARange(f):groundTargetRange(f,t));
+      const target=groundBodyTarget(f,0,t,aa?groundAARange(f,t):groundTargetRange(f,t),aa);
       const entries=[],add=groundFxAdd;
       let initial,guns,shoulder,hitPoint;
       groundFxAdd=(type,start,life,create,options)=>{
@@ -110,7 +120,7 @@ async function checkGroundVisuals(page,check){
       for(const [type,queue] of Object.entries(groundFxQueues)){
         const make=()=>({group:new THREE.Group(),update:()=>true});
         groundFxAdd(type,gameSec,10,make);groundFxDraw(gameSec);
-        const oldest=queue.at(-1).fx.group,limit=GROUND_FX_LIMIT[type];
+        const oldest=queue.at(-1).fx.group,limit=groundFxLimit(type);
         for(let i=0;i<limit+3;i++)groundFxAdd(type,gameSec,10,make);
         record(type+' の上限で古い効果を取り外す',queue.length===limit&&!oldest.parent);
       }
@@ -124,7 +134,7 @@ async function checkGroundVisuals(page,check){
       record('W.A.S. の地上射撃姿勢',pose(f,'wasFire'));
       advance(1.1);
       const climbs=groundWasToggle(f);groundDraw();
-      record('W.A.S. の上昇姿勢と背中の噴射',climbs&&pose(f,'wasFlyUp')&&groundFxPlumesUsed===2*f.bodies0&&calls.plume.length>0);
+      record('W.A.S. の上昇姿勢と背中の噴射',climbs&&pose(f,'wasFlyUp')&&groundFxPlumesUsed>=2*f.bodies0&&calls.plume.length>0);
       groundStepBand(f,groundRuleSet().wasFlight.transitionSec);f.pos.y=groundUnitHeight(f);advance(.5);
       record('W.A.S. の空中待機姿勢',pose(f,'wasFly'));
       f.order={type:'move'};f.pos.x+=.05;advance(.05);
@@ -133,10 +143,13 @@ async function checkGroundVisuals(page,check){
       record('W.A.S. の進撃飛行は盾を構える',pose(f,'wasFlyMove'));
       f.order={type:'attack',target:t};f.pos.x+=.05;advance(.05);
       record('W.A.S. の追撃飛行は盾を構える',pose(f,'wasFlyMove'));
-      t.band='low';t.pos.y=groundUnitHeight(t);single(f,t,true);
+      t.alive=false;t=addTarget('fighter','low');f.order=null;
+      const incoming=groundBodyTarget(f,0,t,groundAARange(f,t),true),hitsBefore=calls.hit.length;
+      single(f,t,true);
       record('W.A.S. の空中射撃姿勢',pose(f,'wasFlyFire'));
       advance(.3);
-      record('W.A.S. の対空射撃は空中で炸裂する',calls.hit.at(-1)?.fx.group.position.y>10);
+      const impact=calls.hit.at(-1)?.fx.group.position;
+      record('W.A.S. の対空射撃は空中で炸裂する',incoming&&calls.hit.length>hitsBefore&&impact.distanceTo(incoming.pos)<.3&&impact.y>groundSurfaceHeight(impact.x,impact.z));
       const lands=groundWasToggle(f);groundDraw();
       record('W.A.S. の下降姿勢',lands&&pose(f,'wasFlyDown'));
 
@@ -167,7 +180,7 @@ async function checkGroundVisuals(page,check){
       rifle.updateWorldMatrix(true,false);
       const rifleMuzzle=groundVisuals.worldToLocal(rifle.localToWorld(new THREE.Vector3().fromArray(rifle.geometry.userData.muzzle)));
       record('重強化歩兵は対歩兵射撃で小銃を使う',currentPose(f)===f.groundModel.userData.pose.rest&&calls.shot.at(-1)?.args[2]==='tracer'&&rifleMuzzle.distanceTo(calls.muzzle.at(-1)?.fx.group.position)<1e-6);
-      t.band='low';t.pos.y=groundUnitHeight(t);single(f,t,true);
+      t.alive=false;t=addTarget('fighter','low');single(f,t,true);
       record('重強化歩兵は対空射撃でも発射機を起こす',pose(f,'hinfMsl')&&calls.shot.at(-1)?.args[2]==='rocket');
       // ユーザーの指示 2026-11-22: 撃った直後だけ向いて一瞬で戻らない
       ({f,t}=scene('artillery','vehicle'));
@@ -187,4 +200,280 @@ async function checkGroundVisuals(page,check){
   });
   for(const {name,ok} of rows)check(ok,'地上の見た目: '+name);
 }
-module.exports={checkGroundVisuals};
+function nodeChecks(){
+  const {createGroundContext}=require('./ground-landing.cjs');
+  const {ctx,run}=createGroundContext();
+  const createElement=ctx.document.createElement;
+  const gradient=()=>({addColorStop(){}});
+  ctx.document.createElement=tag=>tag==='canvas'?{getContext:()=>({
+    translate(){},scale(){},fillRect(){},save(){},restore(){},createRadialGradient:gradient,createLinearGradient:gradient
+  })}:createElement(tag);
+  return run(`(() => {
+    const rows=[],record=(name,ok)=>rows.push({name,ok:!!ok});
+    groundVisuals=new THREE.Group();
+    const f=makeFleet(0,{groundKind:'was',name:'W.A.S.',type:'cv',n:1,scale:.3,pos:[0,0],groundPlatoons:1});
+    groundInitUnit(f);
+    f.band='low';f.pos.y=groundUnitHeight(f);f.heading.set(0,0,-1);
+    const track=f.groundWasFlight=groundWasFlightTrack(f);
+    const model=f.groundModel,body=model.userData.formation.bodies[0],yaw=Math.PI/2;
+    const config=groundRuleSet().wasCombat.thrust,point=track.bodies[0].pos.clone(),key='wasFlyMarch';
+    model.position.copy(f.pos);model.position.y+=GROUND_BODY_LIFT;
+    model.rotation.y=Math.PI;
+    body.geometry=model.userData.special.get(key);
+    const draws=[],near=(a,b)=>Math.abs(a-b)<1e-7;
+    GFX.plume=()=>{
+      const group=new THREE.Group();
+      return {group,update:(now,power,length)=>draws.push({power,length,at:group.position.clone()})};
+    };
+    const frame=(time,sideKm,angle=yaw)=>{
+      gameSec=time;track.bodies[0].pos.copy(point).addScaledVector(new THREE.Vector3(0,0,-1),sideKm*GROUND_SCALE);
+      track.bodies[0].yaw=angle;
+      groundFormationDraw(f,time);
+      groundFxPlumesUsed=draws.length=0;
+      groundWasPlume(body,time,config);
+      groundWasPlume(body,time,config,true);
+      return draws.slice();
+    };
+    frame(0,0);frame(.05,.05);
+    const cruise=frame(.12,.12);
+    const nozzles=body.geometry.userData.nozzles,nozzle=nozzles.find(n=>!n.calfSide),flame=groundFxPlumes[0].group;
+    const calfAt=(draws,side)=>draws.find(d=>d.at.distanceTo(new THREE.Vector3().fromArray(nozzles.find(n=>n.calfSide===side).p))<1e-7)?.power??0;
+    const direction=()=>new THREE.Vector3(0,0,1).applyQuaternion(flame.getWorldQuaternion(new THREE.Quaternion()));
+    const straight=direction();
+    const boost=frame(.22,.30);
+    const bank=body.rotation.z,tilted=direction();
+    const localUp=new THREE.Vector3(0,1,0).applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion()));
+    const nozzleDirection=new THREE.Vector3().fromArray(nozzle.d)
+      .applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion()));
+    record('等速巡航では背中2口だけが小さく点く',
+      cruise.length===2&&cruise.every(d=>d.power>0&&near(d.power,config.back.idlePower)&&near(d.length,1)));
+    record('急加速で背中の噴射が強く長くなり、左への横加速では右脚が強い',
+      boost[0].power>cruise[0].power&&boost[0].length>cruise[0].length&&calfAt(boost,-1)>calfAt(boost,1));
+    record('横加速に向けてロールし、ヨーを保ったまま背中の噴射口も傾く',
+      bank<0&&localUp.z<0&&Math.abs(body.rotation.y+Math.PI-yaw)<1e-7&&
+      flame.parent===body&&flame.position.distanceTo(new THREE.Vector3().fromArray(nozzle.p))<1e-7&&
+      tilted.distanceTo(nozzleDirection)<1e-7&&tilted.distanceTo(straight)>1e-7);
+    let sustained;
+    for(let i=1;i<=20;i++){
+      const dt=i/10;
+      sustained=frame(.22+dt,.30+1.8*dt+5*dt*(dt+.1));
+    }
+    record('強い加速が続いても背中は短い噴射で通常出力へ戻る',near(sustained[0].power,config.back.idlePower));
+    delete body.userData.wasThrust;
+    frame(3,0,-Math.PI+.05);
+    const right=frame(3.1,0,Math.PI-.15);
+    const left=frame(3.2,0,-Math.PI+.05);
+    record('ヨーで反対側の脚が強く噴く。±πをまたぐ旋回でも背中は通常出力',
+      calfAt(right,1)>calfAt(right,-1)&&calfAt(left,-1)>calfAt(left,1)&&
+      near(right[0].power,config.back.idlePower)&&near(left[0].power,config.back.idlePower));
+    delete body.userData.wasThrust;
+    frame(4,0,Math.PI);frame(4.1,.1,Math.PI);
+    const braking=frame(4.2,.16,Math.PI);
+    record('減速すると左右両方のふくらはぎが噴く',
+      calfAt(braking,1)>0&&near(calfAt(braking,1),calfAt(braking,-1)));
+    delete body.userData.wasThrust;
+    frame(5,0);track.bodies[0].boost=1;
+    const leap=frame(5.1,0);
+    record('跳躍やブースト横滑りの合図で背中が強く噴く',leap[0].power>config.back.idlePower);
+    const company=Array.from({length:16},()=>new THREE.Mesh(body.geometry));
+    groundFxPlumesUsed=draws.length=0;
+    for(const b of company)groundWasPlume(b,6,config);
+    for(const b of company)groundWasPlume(b,6,config,true,config.calf.transitionPower);
+    groundWasPlume(body,6,config);
+    record('16機分の背中と離着陸の両脚が最大64口に収まる',
+      draws.length===64&&groundFxPlumesUsed===64&&draws.slice(32).every(d=>calfAt([d],1)>0||calfAt([d],-1)>0));
+
+    groundHeight=groundSightHeight=()=>0;
+    const spawn=(kind,band='ground')=>{
+      const unit=makeFleet(0,groundUnitSpec({kind,name:kind,at:[14,26],band,platoons:1}));
+      groundInitUnit(unit);
+      return unit;
+    };
+    const lose=(unit,showLoss=false)=>groundBodyHit(unit,unit.bodies[0],unit.bodies[0].hp,showLoss);
+    const resetWrecks=()=>{groundFxReset();gameSec=0;};
+    const drawWrecks=age=>{gameSec=age;groundFxDraw(age);};
+    const queue=groundFxQueues.wreck,rules=groundRuleSet().wreckVisuals;
+    const kinds=['was','vehicle','artillery','mobileAA','apc','guidedRocket','scout','engineer','supply','fighter','attack','supportAircraft'];
+    record('通常の個体撃破で兵科別の残骸が出る。着弾演出のある撃破でも出る',kinds.every(kind=>{
+      resetWrecks();
+      const unit=spawn(kind,kind==='fighter'||kind==='supportAircraft'?'high':kind==='attack'?'low':'ground');
+      const otherHp=unit.bodies.slice(1).map(b=>b.hp);
+      lose(unit);drawWrecks(0);
+      return queue.length===1&&queue[0].fx.group.parent===groundVisuals&&!unit.bodies[0].alive&&
+        unit.bodies.slice(1).every((b,i)=>b.alive&&b.hp===otherHp[i])&&!groundFxQueues.direct.length;
+    }));
+    record('歩兵系は従来の光だけを出し、着弾済みの場合は光を重ねない',
+      ['infantry','heavyInfantry','commando','mechanicalAssault'].every(kind=>{
+        resetWrecks();lose(spawn(kind));if(groundFxQueues.direct.length||queue.length)return false;
+        lose(spawn(kind),true);return groundFxQueues.direct.length===1&&!queue.length;
+      }));
+    resetWrecks();
+    const walking=spawn('was'),source=walking.groundModel.userData.formation.bodies[0];
+    lose(walking);drawWrecks(0);
+    const walkingWreck=queue[0],fallen=walkingWreck.fx.group.children[0];
+    const startsStanding=fallen.geometry===source.geometry&&fallen.material!==source.material;
+    drawWrecks(rules.walkingWas.collapseSec);
+    const collapsed=fallen.geometry===groundWreckKneel&&Math.hypot(fallen.rotation.x,fallen.rotation.z)>1;
+    drawWrecks(rules.walkingWas.lifeSec-rules.walkingWas.fadeSec/2);
+    const faded=near(fallen.material.opacity,.5);
+    drawWrecks(rules.walkingWas.lifeSec);
+    record('歩行中の W.A.S. は膝をついて倒れ、残骸が薄れて消える',
+      startsStanding&&collapsed&&faded&&!walkingWreck.fx.group.parent);
+    record('W.A.S. は離陸中も着地前も飛行中と同じ残骸枠で落ちる',
+      [['ground','cruise'],['cruise','ground'],['low','ground']].every(([band,to])=>{
+        resetWrecks();const unit=spawn('was',band);
+        unit.bandTo=to;unit.bandLeft=groundBandSeconds(unit,to)/2;unit.pos.y=groundUnitHeight(unit);
+        lose(unit);drawWrecks(0);
+        const [,trail]=queue[0]?.fx.group.children??[];
+        return trail?.children[0].visible;
+      }));
+    resetWrecks();
+    const random=GFX.visualRandom;
+    GFX.visualRandom=()=>.2;
+    lose(spawn('vehicle'));drawWrecks(0);
+    const tank=queue[0],hull=tank.fx.group.children[0],turret=hull.children[0];
+    const resting=turret.position.y;
+    drawWrecks(rules.vehicle.turretFlightSec/2);
+    const launched=turret.position.y>resting+.5;
+    drawWrecks(rules.vehicle.turretFlightSec);
+    const landed=new THREE.Box3().setFromObject(hull).min.y;
+    const turretFloor=new THREE.Box3().setFromObject(turret).min.y;
+    drawWrecks(rules.vehicle.lifeSec-rules.vehicle.fadeSec/2);
+    GFX.visualRandom=random;
+    record('戦車の砲塔が吹き上がって地面に落ち、黒い車体と一緒に薄れる',
+      launched&&near(turretFloor,.03)&&landed<=turretFloor+1e-7&&near(hull.material.opacity,.5)&&hull.material.color.getHex()===0x393534);
+    record('戦闘機・攻撃機は撃破時の向きと速度で墜落を始め、地上で爆発する',
+      ['fighter','attack'].every(kind=>{
+        resetWrecks();
+        const unit=spawn(kind,kind==='fighter'?'high':'low'),flight=groundAirSquadTrack(unit).bodies[0];
+        const dt=.001;flight.yaw=.8;flight.pitch=-.12;flight.bank=.24;flight.velocity.set(12,-1,10);
+        const hit=flight.pos.clone();
+        lose(unit,true);drawWrecks(0);
+        const entry=queue[0],[wreck,trail,impact,...fragments]=entry.fx.group.children;
+        const initial=wreck.position.equals(hit)&&near(wreck.rotation.y,.8)&&near(wreck.rotation.z,.24)&&!impact.visible;
+        drawWrecks(dt);
+        const inertia=wreck.position.clone().sub(hit).divideScalar(dt).distanceTo(flight.velocity)<.06;
+        drawWrecks(entry.life-rules.aircraft.smokeSec+.05);
+        return initial&&inertia&&impact.visible&&!wreck.visible&&!trail.children[0].visible&&
+          near(impact.position.y,.035)&&fragments.length>=2&&fragments.length<=3;
+      }));
+    resetWrecks();
+    const support=spawn('supportAircraft','high'),supportFlight=groundAirSquadTrack(support).bodies[0];
+    supportFlight.velocity.set(4,0,0);supportFlight.yaw=Math.PI/2;
+    lose(support);drawWrecks(0);
+    const heavy=queue[0],[airframe,trail,impact,...parts]=heavy.fx.group.children;
+    const wingFire=trail.children[0].position.distanceTo(airframe.position)>airframe.scale.x*.5;
+    const duration=heavy.life-rules.support.smokeSec;
+    drawWrecks(duration*.4);
+    record('広域戦略支援航空機は片翼が燃え、ゆっくり傾いて空中で破片が離れる',
+      duration>=4.9&&wingFire&&Math.abs(airframe.rotation.z)<.6&&
+      parts.length>=1&&parts.length<=2&&parts.some(p=>p.visible)&&!impact.visible);
+    resetWrecks();
+    globalThis.H=900;globalThis.camera=new THREE.PerspectiveCamera(45);
+    camera.position.set(1000,1000,1000);
+    lose(spawn('supportAircraft','high'));drawWrecks(0);
+    record('遠景の墜落は煙を減らし、破片を作らない',
+      queue[0].fx.group.children.length===3&&queue[0].fx.group.children[1].children.length===rules.farSmokePuffs+2);
+    const oldest=queue[0],next=spawn('vehicle');
+    lose(next);drawWrecks(0);const second=queue[1];
+    for(let i=0;i<rules.limit-1;i++)lose(spawn('was'));
+    record('残骸の上限を超えると兵科に関係なく古いものから取り外す',
+      queue.length===rules.limit&&queue[0]===second&&!oldest.fx.group.parent&&second.fx.group.parent===groundVisuals);
+    groundFxReset();
+
+    // 歩兵系の各人が撃った相手の体の方へ滑らかに向き直り、空中の相手なら銃を上へ向け、保持切れで戻る
+    {
+      op={id:'groundExercise2',ground:'exercise2',groundHQ:null,groundStaticEnemies:false,npc:null};
+      groundHeight=groundSightHeight=()=>0;groundHeightCacheReset();
+      groundForests=[];groundBuildings=[];groundSites=[];groundTerritory=null;groundSupplyNet=null;
+      gameSec=0;revealMode=true;over=false;groundVisuals=new THREE.Group();
+      const mkUnit=(team,kind,x,z,platoons=1,band='ground')=>{
+        const u=makeFleet(team,{groundKind:kind,name:kind+team,type:'cv',n:1,scale:.3,pos:[x,z],groundPlatoons:platoons,stance:'engage',band});
+        u.el.classList.toggle=()=>{};
+        u.heading.set(0,0,-1);u.march.copy(u.heading);
+        fleets.push(u);groundInitUnit(u);
+        if(band==='cruise'){u.band='cruise';u.pos.y=groundUnitHeight(u);}
+        return u;
+      };
+      const origHud=groundHud,origPlanDraw=groundPlanDraw,origAreaDraw=groundAreaDraw;
+      groundHud=groundPlanDraw=groundAreaDraw=()=>{};
+      try{
+      fleets=[];
+      const inf=mkUnit(0,'infantry',0,0,1,'ground');
+      const was=mkUnit(1,'was',0,0,4,'cruise');
+      was.hpPool=was.groundMaxHp=1e6;for(const b of was.bodies)b.hp=b.max=1e5;
+      was.stance='evade';
+      const wf=was.groundWasFlight=groundWasFlightTrack(was);
+      wf.bodies.forEach((b,i)=>{
+        const a=i/wf.bodies.length*Math.PI*2;
+        b.pos.set(Math.sin(a)*1.4,.75,Math.cos(a)*1.4);
+      });
+      was.groundBodyGeometry=null;
+      groundUpdateSight();
+      const origFire=groundFireDirect;
+      groundFireDirect=()=>{};
+      try{
+        for(let step=0;step<40;step++){
+          gameSec+=.05;
+          groundBodyTrack(inf,true);
+          groundBodyFire(inf,was,.05);
+          groundDraw();
+        }
+      }finally{groundFireDirect=origFire;}
+      const yaws=groundBodyPositions(inf).yaws;
+      const spread=new Set(yaws.map(a=>Math.round(a*10))).size;
+      const allLooked=inf.bodies.every(b=>b.look&&b.look.until>gameSec);
+      const aligned=inf.bodies.every((b,i)=>Math.abs(groundWrap(yaws[i]-b.look.yaw))<.35);
+      const raised=inf.groundModel.userData.pose.stand.every(mesh=>
+        mesh.geometry!==inf.groundModel.userData.pose.rest&&
+        mesh.geometry.userData.muzzle[1]>inf.groundModel.userData.pose.rest.userData.muzzle[1]);
+      record('歩兵が巡航 W.A.S. を撃つと各人が別々の相手の方を向き銃を上へ向ける',
+        allLooked&&spread>=4&&aligned&&raised);
+
+      // 4兵科すべてで滑らかな旋回（1ステップで飛ばない）・上向き姿勢・保持終了後の復帰を確認
+      let allKindsOk=true;
+      for(const kind of ['infantry','commando','mechanicalAssault','heavyInfantry']){
+        fleets=[];gameSec=0;
+        const unit=mkUnit(0,kind,0,0,1,'ground');
+        const target=mkUnit(1,'was',1.5,0,1,'cruise');
+        target.groundWasFlight=groundWasFlightTrack(target);
+        target.groundWasFlight.bodies[0].pos.set(1.5,1.2,0);
+        target.groundBodyGeometry=null;
+        groundBodyTrack(unit,true);
+        const startYaw=groundBodyPositions(unit).yaws[0];
+        const from=groundBodyPosition(unit,0),to=target.groundWasFlight.bodies[0].pos.clone();
+        groundVisualDirect(unit,0,target,0,from,to,false,{});
+        const look=unit.bodies[0].look;
+        // 1ステップ(.05s)で急に飛ばず、数ステップで向き合う
+        gameSec+=.05;groundBodyTrack(unit,true);
+        const afterOne=groundBodyPositions(unit).yaws[0];
+        const stepTurn=Math.abs(groundWrap(afterOne-startYaw));
+        const totalNeed=Math.abs(groundWrap(look.yaw-startYaw));
+        for(let k=0;k<12;k++){gameSec+=.05;groundBodyTrack(unit,true);}
+        groundDraw();
+        const aimedYaw=groundBodyPositions(unit).yaws[0];
+        const poseMesh=unit.groundModel.userData.pose.stand[0];
+        const upPose=poseMesh.geometry!==unit.groundModel.userData.pose.rest&&
+          poseMesh.geometry.userData.muzzle[1]>unit.groundModel.userData.pose.rest.userData.muzzle[1];
+        // 1.05秒保持が切れたあと、元の向き・姿勢へ戻る
+        for(let k=0;k<30;k++){gameSec+=.05;groundBodyTrack(unit,true);}
+        groundDraw();
+        const backYaw=groundBodyPositions(unit).yaws[0];
+        const backPose=poseMesh.geometry===unit.groundModel.userData.pose.rest;
+        if(!(look&&stepTurn>.1&&stepTurn<totalNeed-.05&&Math.abs(groundWrap(aimedYaw-look.yaw))<.05&&upPose&&Math.abs(groundWrap(backYaw-startYaw))<.05&&backPose))
+          allKindsOk=false;
+      }
+      record('歩兵系4種は急に向きが飛ばず上向き姿勢を取り、保持切れで元の向き・姿勢へ戻る',allKindsOk);
+      }finally{groundHud=origHud;groundPlanDraw=origPlanDraw;groundAreaDraw=origAreaDraw;}
+      groundFxReset();
+    }
+    return rows;
+  })()`);
+}
+
+module.exports={checkGroundVisuals,nodeChecks};
+if(require.main===module){
+  const rows=nodeChecks();
+  for(const row of rows)console.log((row.ok?'✓ ':'✗ ')+row.name);
+  process.exitCode=Number(rows.some(row=>!row.ok));
+}

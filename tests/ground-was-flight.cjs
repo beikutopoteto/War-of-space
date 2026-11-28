@@ -215,17 +215,19 @@ async function checkWasFlight(page,check){
     for(const body of was.bodies)body.hp=body.max=1000;
     groundBodySync(was);
     const originalDamage=damage;
+    const mobileAA=makeFleet(1,groundUnitSpec({name:'対空確認',kind:'mobileAA',at:[12.25,26.4],platoons:1}));
+    groundInitUnit(mobileAA);mobileAA.stance='evade';
     const hits=[];
     damage=(t,n,f,...args)=>{
       const hp=t.hpPool;
       const spent=args[1]?.groundWasArmorSpent;
       originalDamage(t,n,f,...args);
-      if(t===was&&f===vehicle&&hp>t.hpPool)hits.push({aa:f.groundAAResolving===t,scale:(hp-t.hpPool)/(n*args[2].armorFactor),reactive:!spent&&!!args[1]?.groundWasArmorSpent});
+      if(t===was&&(f===vehicle||f===mobileAA)&&hp>t.hpPool)hits.push({aa:f.groundAAResolving===t,scale:(hp-t.hpPool)/(n*args[2].armorFactor),reactive:!spent&&!!args[1]?.groundWasArmorSpent});
     };
     try{
       vehicle.stance='engage';
-      const fire=()=>{
-        for(const b of vehicle.bodies)b.shotT=b.aaT=0;
+      const fire=(source=vehicle)=>{
+        for(const b of source.bodies)b.shotT=b.aaT=0;
         groundStep(.05);
         return hits.splice(0);
       };
@@ -236,12 +238,18 @@ async function checkWasFlight(page,check){
       const cruisingFar=fire();
       vehicle.pos.copy(at).add(new THREE.Vector3(1,0,0));
       band('low').click();settle();
-      const low=fire();
+      const lowVehicle=fire();
+      fleets=[was,mobileAA];
+      const lowAA=fire(mobileAA);
+      fleets=[was,vehicle];mobileAA.el.remove();
       const scale=groundRuleSet().combat.damageScale;
       const counts=hits=>({direct:hits.filter(h=>!h.aa).length,aa:hits.filter(h=>h.aa).length});
-      record('敵の車両は巡航を二重発射せず、直射の主砲だけで撃ち、低空は自動対空で撃つ',walking.length>0&&walking.every(h=>!h.aa)&&cruising.length>0&&cruising.every(h=>!h.aa)&&cruisingFar.length>0&&cruisingFar.every(h=>!h.aa)&&low.length>0&&low.every(h=>h.aa),JSON.stringify([walking,cruising,cruisingFar,low].map(counts)));
+      const direct=[walking,cruising,cruisingFar];
+      record('巡航には戦車の直射だけ、低高度には高度が届く自走対空砲だけが当たる',direct.every(hits=>hits.length>0&&hits.every(h=>!h.aa))&&lowVehicle.length===0&&lowAA.length>0&&lowAA.every(h=>h.aa),JSON.stringify([...direct,lowVehicle,lowAA].map(counts)));
       const expected=(hits,factor)=>hits.every(h=>close(h.scale,factor*scale*(h.reactive?.5:1)));
-      record('装甲を除いた実被弾量は地上0.7倍・飛行中0.4倍、反応装甲を使った弾はさらに半分',expected(walking,.7)&&cruising.length>0&&cruisingFar.length>0&&low.length>0&&expected([...cruising,...cruisingFar,...low],.4));
+      record('装甲を除く実被弾は地上0.7倍・飛行0.4倍・自走対空砲0.91倍、反応装甲はさらに半分',
+        direct.every(hits=>hits.length>0)&&lowAA.length>0&&direct.flat().some(h=>h.reactive)&&
+        expected(walking,.7)&&expected([...cruising,...cruisingFar],.4)&&expected(lowAA,.91));
     }finally{damage=originalDamage;}
 
     vehicle.stance='evade';vehicle.groundHoldFire=true;
