@@ -130,12 +130,15 @@ function controlsCases(){
     check('敵の W.A.S. は自分から地点攻撃を撃たず、敵の自走砲は撃つ',strikes.includes('artillery')&&!strikes.includes('was'));
   }finally{groundPath=realPath;groundUpdateSight=realSight;groundSeenBy=realSeen;groundAnyBodyCanFire=realCan;groundStrikeInRange=realIn;groundLineOfSight=realLos;groundStrikeAI=realAI;}
   // 手動の対空指定を拒否しても、移動・予約経路・undo履歴と自動迎撃は独立。
-  const guard=unit('vehicle',8,27),air=unit('fighter',8.2,27,1);fleets=[guard,air];groundSites=[];groundForests=[];groundBuildings=[];
+  const guard=unit('mobileAA',8,27),air=unit('fighter',8.2,27,1);fleets=[guard,air];groundSites=[];groundForests=[];groundBuildings=[];
+  groundInitUnit(guard);groundInitUnit(air);
+  air.band='low';air.pos.y=groundUnitHeight(air);air.locked=true;
   guard.stance=air.stance='evade';select(guard);groupOrder({type:'move',dest:groundPoint(9,27)});groupOrder({type:'move',dest:groundPoint(9,29),queue:true});
   const move=guard.order,queued=guard.queue,history=undoStack.length,at=guard.pos.clone();
   groupOrder({type:'attack',target:air});order(guard,{type:'attack',target:air});
   check('敵航空への手動攻撃は予約移動とundo履歴を変えない',guard.order===move&&guard.order.path.pts.length===2&&guard.queue===queued&&undoStack.length===history);
-  guard.groundAATimer=0;const airHP=air.hpPool;groundStep(.05);
+  for(const b of guard.bodies)b.aaT=0;
+  const airHP=air.hpPool;groundStep(.05);
   check('交戦回避でも移動と予約を保って別対象として自動迎撃',air.hpPool<airHP&&guard.groundAATarget===air&&!guard.fireTarget&&guard.order===move&&guard.order.path.pts.length===2&&guard.queue===queued&&guard.pos.distanceTo(at)>0);
   // 複数の隊の移動は、全隊が指示した一点へ（ユーザーの指示 2026-11-20「位置関係は維持しないようにして」）。予約の移動も同じ一点
   const many=[unit('infantry',7,27),unit('vehicle',9,27),unit('infantry',11,26)];fleets=many;setSel(many);

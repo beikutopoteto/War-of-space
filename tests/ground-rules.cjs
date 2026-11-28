@@ -8,7 +8,10 @@ function nodeChecks(){
   check('出撃を含む地上規則は地形に重複させず基本表を使う',()=>{
     for(const id of ['exercise2','baikonur2','field150','field300']){
       run(`op={ground:'${id}'};rebuildGroundRuleSet();`);
-      assert.equal(run(`Object.keys(WOS_GROUND_RULES).length===17&&Object.keys(WOS_GROUND_RULES).every(k=>!Object.hasOwn(WOS_TERRAIN[op.ground],k))`),true);
+      assert.equal(run(`Object.keys(WOS_GROUND_RULES).every(k=>!Object.hasOwn(WOS_TERRAIN[op.ground],k)&&Object.hasOwn(groundRuleSet(),k))`),true);
+      assert.equal(run('groundRuleSet().sortieLimits.scales.division.cap'),64);
+      assert.equal(run('groundRuleSet().airCombat.cruiseKmSec.fighter'),10.5);
+      assert.equal(run('groundRuleSet().wreckVisuals.vehicle.lifeSec'),14);
       assert.equal(run('groundRuleSet().engineering.seconds'),20);
       assert.equal(run('groundRuleSet().unitTypes.vehicle.hp'),250);
     }

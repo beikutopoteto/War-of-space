@@ -12,12 +12,22 @@ async function checkGroundVisuals(page,check){
         return fx;
       };
     }
+    const addTarget=(kind,band='ground')=>{
+      const t=makeFleet(1,groundUnitSpec({name:'射撃の標的',kind,at:[11,27],band,platoons:1}));
+      fleets.push(t);groundInitUnit(t);
+      t.band=band;
+      if(band==='low'&&kind==='fighter'){
+        // 低高度の段から地上の対空が届く高さまで降下した機体。
+        t.pos.y=groundSurfaceHeight(t.pos.x,t.pos.z)+GROUND_SCALE;
+      }
+      t.stance='evade';t.groundVisible=[true,true];
+      return t;
+    };
     const scene=(kind,target,band='ground')=>{
       reset({op:'groundExercise2',fleets:[{name:'見た目の確認',kind,at:[9,27],platoons:1}]});
       if(talking)endTalk();if(deploying)endDeploy();setSpeed(0);
       for(const f of fleets)f.alive=f.team===0;
-      const f=fleets.find(f=>f.alive),t=makeFleet(1,groundUnitSpec({kind:target,at:[11,27],band,platoons:1}));
-      fleets.push(t);groundInitUnit(t);
+      const f=fleets.find(f=>f.alive),t=addTarget(target,band);
       f.pos.copy(groundPoint(9,27));f.heading.set(0,0,1);f.groundTrack=null;f.groundDeployed=true;
       f.dmg=.001;f.stance='engage';t.stance='evade';f.groundVisible=t.groundVisible=[true,true];
       for(const b of f.bodies)b.shotT=b.aaT=b.parallelT=100;
@@ -33,7 +43,7 @@ async function checkGroundVisuals(page,check){
     const gatlingBurst=(f,t,aa=false)=>{
       groundDraw();
       const start=gameSec,before=Object.fromEntries(names.map(name=>[name,calls[name].length]));
-      const target=groundBodyTarget(f,0,t,aa?groundAARange(f):groundTargetRange(f,t));
+      const target=groundBodyTarget(f,0,t,aa?groundAARange(f,t):groundTargetRange(f,t),aa);
       const entries=[],add=groundFxAdd;
       let initial,guns,shoulder,hitPoint;
       groundFxAdd=(type,start,life,create,options)=>{
@@ -133,10 +143,13 @@ async function checkGroundVisuals(page,check){
       record('W.A.S. の進撃飛行は盾を構える',pose(f,'wasFlyMove'));
       f.order={type:'attack',target:t};f.pos.x+=.05;advance(.05);
       record('W.A.S. の追撃飛行は盾を構える',pose(f,'wasFlyMove'));
-      t.band='low';t.pos.y=groundUnitHeight(t);single(f,t,true);
+      t.alive=false;t=addTarget('fighter','low');f.order=null;
+      const incoming=groundBodyTarget(f,0,t,groundAARange(f,t),true),hitsBefore=calls.hit.length;
+      single(f,t,true);
       record('W.A.S. の空中射撃姿勢',pose(f,'wasFlyFire'));
       advance(.3);
-      record('W.A.S. の対空射撃は空中で炸裂する',calls.hit.at(-1)?.fx.group.position.y>10);
+      const impact=calls.hit.at(-1)?.fx.group.position;
+      record('W.A.S. の対空射撃は空中で炸裂する',incoming&&calls.hit.length>hitsBefore&&impact.distanceTo(incoming.pos)<.3&&impact.y>groundSurfaceHeight(impact.x,impact.z));
       const lands=groundWasToggle(f);groundDraw();
       record('W.A.S. の下降姿勢',lands&&pose(f,'wasFlyDown'));
 
@@ -167,7 +180,7 @@ async function checkGroundVisuals(page,check){
       rifle.updateWorldMatrix(true,false);
       const rifleMuzzle=groundVisuals.worldToLocal(rifle.localToWorld(new THREE.Vector3().fromArray(rifle.geometry.userData.muzzle)));
       record('重強化歩兵は対歩兵射撃で小銃を使う',currentPose(f)===f.groundModel.userData.pose.rest&&calls.shot.at(-1)?.args[2]==='tracer'&&rifleMuzzle.distanceTo(calls.muzzle.at(-1)?.fx.group.position)<1e-6);
-      t.band='low';t.pos.y=groundUnitHeight(t);single(f,t,true);
+      t.alive=false;t=addTarget('fighter','low');single(f,t,true);
       record('重強化歩兵は対空射撃でも発射機を起こす',pose(f,'hinfMsl')&&calls.shot.at(-1)?.args[2]==='rocket');
       // ユーザーの指示 2026-11-22: 撃った直後だけ向いて一瞬で戻らない
       ({f,t}=scene('artillery','vehicle'));

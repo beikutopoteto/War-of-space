@@ -68,11 +68,11 @@ function runMenuChecks(){
   assert.equal(node('fixedNote').textContent,'');count++;
   node('goBattle').onclick();
   assert.match(node('sgList').innerHTML,/6個中隊/);count++;
-  assert.match(node('sgLoad').innerHTML,/24 \/ 64小隊[\s\S]*60 \/ 100/);count++;
+  assert.match(node('sgLoad').innerHTML,/18 \/ 64小隊[\s\S]*42 \/ 100/);count++;
   run("var originalSortie=TUT2_BASE.groundSortie;TUT2_BASE.groundSortie={...originalSortie,bannedKinds:['was']};show('forces')");
   assert.match(node('sgList').innerHTML,/5個中隊/);count++;
   assert.match(node('forcesDetail').innerHTML,/陸戦型 W.A.S. は出撃できません。/);count++;
-  assert.match(node('sgLoad').innerHTML,/20 \/ 64小隊[\s\S]*48 \/ 100/);count++;
+  assert.match(node('sgLoad').innerHTML,/14 \/ 64小隊[\s\S]*30 \/ 100/);count++;
   run("TUT2_BASE.groundSortie=originalSortie;show('sortie');renderSortie()");
   assert.equal(node('fixedNote').textContent,'');count++;
   assert.equal(node('goQuick').hidden,false);count++;

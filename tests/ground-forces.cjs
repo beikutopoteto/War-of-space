@@ -34,7 +34,7 @@ function nodeChecks(){
     yes(`(()=>{const org=window.WOS_GROUND_ORG.defaults(),before=JSON.stringify(org),o={...op,groundSortie:{...op.groundSortie,bannedKinds:['vehicle']}};
       const s=groundSortieForces(o,org),ids='gc2,gc3,gc4,gc5,gc6';
       return JSON.stringify(org)===before&&s.fleets.map(f=>f.companyId).join()===ids&&s.org.battalions.flatMap(b=>b.companies).join()===ids&&
-        s.load.platoons===20&&s.load.supplyUsed===48;})()`);
+        s.fleets.map(f=>f.groundPlatoons).join()==='4,4,1,1,4'&&s.load.platoons===14&&s.load.supplyUsed===30;})()`);
   });
   check('補給の超過0・10・40に対して、上限低下0・20・50%',()=>{
     yes(`(()=>{
@@ -62,7 +62,7 @@ function nodeChecks(){
       const empty=groundSortieForces(op,{companies:[]});
       const companies=Array.from({length:65},(_,i)=>({id:'many'+i,kind:'infantry',platoons:1}));
       const edge=groundSortieForces(op,{companies:companies.slice(0,64)}),over=groundSortieForces(op,{companies});
-      return empty.fleets.length===6&&empty.load.platoons===24&&empty.load.supplyUsed===60&&
+      return empty.fleets.length===6&&empty.load.platoons===18&&empty.load.supplyUsed===42&&
         !edge.load.scaleOver&&over.load.scaleOver&&over.fleets.length===65;
     })()`);
   });
@@ -70,7 +70,7 @@ function nodeChecks(){
     yes(`(()=>{
       const org=window.WOS_GROUND_ORG.defaults(),before=JSON.stringify(org);
       const chosen=groundSortieForces(op,org,['gb2']),empty=groundSortieForces(op,org,[]);
-      return chosen.fleets.map(f=>f.companyId).join()==='gc4,gc5,gc6'&&chosen.load.platoons===12&&
+      return chosen.fleets.map(f=>f.companyId).join()==='gc4,gc5,gc6'&&chosen.load.platoons===6&&chosen.load.supplyUsed===18&&
         chosen.org.brigades[0].battalions.join()==='gb2'&&chosen.org.battalions.length===1&&
         !empty.fleets.length&&!empty.org.brigades.length&&!empty.load.platoons&&JSON.stringify(org)===before;
     })()`);
@@ -100,7 +100,12 @@ function nodeChecks(){
 async function checkGroundForces(page,check){
   const before=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/ground-start-before.json'),'utf8'));
   const after=await collectStarts(page);
-  for(const [id,message] of Object.entries(compareStarts(before,after)))check(true,'出撃の写し: '+id+' '+message);
+  try{
+    for(const [id,message] of Object.entries(compareStarts(before,after)))check(true,'出撃の写し: '+id+' '+message);
+  }catch(error){
+    if(!(error instanceof assert.AssertionError))throw error;
+    check(false,'出撃の写し',error.message);
+  }
   const placement=await page.evaluate(()=>{
     WOS.start({op:'baikonur',groundOrg:WOS_GROUND_ORG.defaults()});setSpeed(0);
     const site=groundData().sites.find(s=>s.id==='A');
@@ -149,7 +154,7 @@ async function checkGroundSupplyLimit(page,check){
   const values=()=>load.locator('td:nth-child(2)').allTextContents();
   try{
     await open({});
-    check(await go.isEnabled()&&(await values()).join()===['24 / 64小隊','60 / 100'].join()&&await load.locator('tr.over').count()===0,
+    check(await go.isEnabled()&&(await values()).join()===['18 / 64小隊','42 / 100'].join()&&await load.locator('tr.over').count()===0,
       '地上出撃上限: 作戦規模と補給限界の内なら通常出撃できる');
     await open({oversize:true});
     check(await page.locator('[data-ground-sortie][aria-pressed="true"]').count()===3&&await cards.count()===3&&
