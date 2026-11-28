@@ -34,18 +34,18 @@ function nodeChecks(){
     yes(`(()=>{const org=window.WOS_GROUND_ORG.defaults(),before=JSON.stringify(org),o={...op,groundSortie:{...op.groundSortie,bannedKinds:['vehicle']}};
       const s=groundSortieForces(o,org),ids='gc2,gc3,gc4,gc5,gc6';
       return JSON.stringify(org)===before&&s.fleets.map(f=>f.companyId).join()===ids&&s.org.battalions.flatMap(b=>b.companies).join()===ids&&
-        s.fleets.map(f=>f.groundPlatoons).join()==='4,4,1,1,4'&&s.load.platoons===14&&s.load.supplyUsed===30;})()`);
+        s.fleets.map(f=>f.groundPlatoons).join()==='4,4,1,1,4'&&s.load.platoons===14&&s.load.supplyUsed===64;})()`);
   });
   check('補給の超過0・10・40に対して、上限低下0・20・50%',()=>{
     yes(`(()=>{
       const load=(tanks,infantry)=>window.WOS_GROUND_ORG.sortieLoad([
-        ...Array.from({length:tanks},()=>({kind:'vehicle',platoons:4})),
+        ...tanks.map(platoons=>({kind:'vehicle',platoons})),
         ...infantry.map(platoons=>({kind:'infantry',platoons}))
       ],op);
-      const exact=load(8,[4]),over=load(9,[2]),capped=load(11,[4,4]);
-      return exact.supplyUsed===100&&exact.excess===0&&exact.penaltyPercent===0&&
-        over.supplyUsed===110&&over.excess===10&&over.penaltyPercent===20&&
-        capped.supplyUsed===140&&capped.excess===40&&capped.penaltyPercent===50;
+      const exact=load([4,4,4,3],[4,1]),over=load([4,4,4,4,1],[3]),capped=load([4,4,4,4,4,2],[3]);
+      return exact.supplyUsed===95&&exact.excess===0&&exact.penaltyPercent===0&&
+        over.supplyUsed===105&&over.excess===10&&over.penaltyPercent===20&&
+        capped.supplyUsed===135&&capped.excess===40&&capped.penaltyPercent===50;
     })()`);
   });
   check('補給中隊の小隊は規模と補給値に数え、1小隊につき補給限界を4増やす。海艦は除外',()=>{
@@ -53,8 +53,8 @@ function nodeChecks(){
       const companies=[{kind:'infantry',platoons:2},{kind:'supply',platoons:3},{kind:'vehicle',platoons:4},{kind:'sea',platoons:4}];
       const load=window.WOS_GROUND_ORG.sortieLoad(companies,op);
       const banned=window.WOS_GROUND_ORG.sortieLoad(companies,{...op,groundSortie:{...op.groundSortie,bannedKinds:['supply','vehicle']}});
-      return load.platoons===9&&load.supplyUsed===17&&load.supplyPlatoons===3&&load.supplyBonus===12&&load.supplyLimit===112&&
-        banned.platoons===2&&banned.supplyUsed===2&&banned.supplyLimit===100;
+      return load.platoons===9&&load.supplyUsed===29&&load.supplyPlatoons===3&&load.supplyBonus===12&&load.supplyLimit===107&&
+        banned.platoons===2&&banned.supplyUsed===2&&banned.supplyLimit===95;
     })()`);
   });
   check('空の編成は初期部隊に戻り、規模超過で出撃しても小隊を切り捨てない',()=>{
@@ -62,7 +62,7 @@ function nodeChecks(){
       const empty=groundSortieForces(op,{companies:[]});
       const companies=Array.from({length:65},(_,i)=>({id:'many'+i,kind:'infantry',platoons:1}));
       const edge=groundSortieForces(op,{companies:companies.slice(0,64)}),over=groundSortieForces(op,{companies});
-      return empty.fleets.length===6&&empty.load.platoons===18&&empty.load.supplyUsed===42&&
+      return empty.fleets.length===6&&empty.load.platoons===18&&empty.load.supplyUsed===88&&
         !edge.load.scaleOver&&over.load.scaleOver&&over.fleets.length===65;
     })()`);
   });
@@ -70,7 +70,7 @@ function nodeChecks(){
     yes(`(()=>{
       const org=window.WOS_GROUND_ORG.defaults(),before=JSON.stringify(org);
       const chosen=groundSortieForces(op,org,['gb2']),empty=groundSortieForces(op,org,[]);
-      return chosen.fleets.map(f=>f.companyId).join()==='gc4,gc5,gc6'&&chosen.load.platoons===6&&chosen.load.supplyUsed===18&&
+      return chosen.fleets.map(f=>f.companyId).join()==='gc4,gc5,gc6'&&chosen.load.platoons===6&&chosen.load.supplyUsed===54&&
         chosen.org.brigades[0].battalions.join()==='gb2'&&chosen.org.battalions.length===1&&
         !empty.fleets.length&&!empty.org.brigades.length&&!empty.load.platoons&&JSON.stringify(org)===before;
     })()`);
@@ -129,8 +129,12 @@ function seedSupplySortie({penalty=false,oversize=false,free=false}={}){
   s.sortieMenu={closed:{'第一章':true,'第二章':true},seen:[]};
   s.groundOrg=ground.defaults();
   if(penalty||oversize){
-    // 40小隊、補給値114、限界104。追加の歩兵25小隊で師団上限も超える。
-    const lineup=[['infantry',2],['supply',1],['attack',1],...Array.from({length:9},()=>['vehicle',4])];
+    // 12中隊・40小隊で補給値109、限界99。追加の歩兵25小隊で師団上限も超える。
+    const lineup=[
+      ['infantry',4],['supply',1],['infantry',4],['was',4],
+      ['attack',1],['vehicle',4],['heavyInfantry',4],['heavyInfantry',2],
+      ['infantry',4],['infantry',4],['infantry',4],['infantry',4]
+    ];
     if(oversize)lineup.push(...Array.from({length:6},()=>['infantry',4]),['infantry',1]);
     const companies=lineup.map(([kind,platoons],i)=>({id:'test'+i,name:`第${i+1} ${ground.types()[kind].name}中隊`,kind,platoons}));
     const battalions=Array.from({length:Math.ceil(companies.length/4)},(_,i)=>({id:'testb'+i,name:`第${i+1} 大隊`,companies:companies.slice(i*4,i*4+4).map(c=>c.id)}));
@@ -154,7 +158,7 @@ async function checkGroundSupplyLimit(page,check){
   const values=()=>load.locator('td:nth-child(2)').allTextContents();
   try{
     await open({});
-    check(await go.isEnabled()&&(await values()).join()===['18 / 64小隊','42 / 100'].join()&&await load.locator('tr.over').count()===0,
+    check(await go.isEnabled()&&(await values()).join()===['18 / 64小隊','88 / 95'].join()&&await load.locator('tr.over').count()===0,
       '地上出撃上限: 作戦規模と補給限界の内なら通常出撃できる');
     await open({oversize:true});
     check(await page.locator('[data-ground-sortie][aria-pressed="true"]').count()===3&&await cards.count()===3&&
@@ -163,7 +167,7 @@ async function checkGroundSupplyLimit(page,check){
     check(await go.isDisabled()&&await load.locator('tr.over').count()===2&&(await values())[0]==='65 / 64小隊'&&await load.locator('.warn').first().isVisible(),
       '地上出撃上限: 65/64小隊で警告し通常出撃を止める');
     await brigade.click();
-    check(await go.isEnabled()&&(await values()).join()===['25 / 64小隊','25 / 100'].join()&&await load.locator('tr.over').count()===0,
+    check(await go.isEnabled()&&(await values()).join()===['25 / 64小隊','25 / 95'].join()&&await load.locator('tr.over').count()===0,
       '地上出撃: 旅団を外すと小隊・補給値と補給中隊の上積みが減る');
     await page.click('#forcesCreate');
     check(await page.locator('[data-org-force="ground"]').getAttribute('aria-selected')==='true'&&await page.locator('[data-ground-tab="brigades"]').getAttribute('aria-selected')==='true',
@@ -172,18 +176,18 @@ async function checkGroundSupplyLimit(page,check){
     check((await values())[0]==='25 / 64小隊'&&await brigade.getAttribute('aria-pressed')==='false',
       '地上出撃: 部隊編成から戻ると選択が残る');
     for(const card of await cards.all()) if(await card.getAttribute('aria-pressed')==='true') await card.click();
-    check(await go.isDisabled()&&(await values()).join()===['0 / 64小隊','0 / 100'].join(),
+    check(await go.isDisabled()&&(await values()).join()===['0 / 64小隊','0 / 95'].join(),
       '地上出撃: 札をすべて外すと出撃できない');
     await brigade.press('Enter');
     check(await go.isEnabled()&&await load.locator('tr.over').count()===1&&
       await load.locator('tr.over th').textContent()==='補給限界'&&
       await load.locator('tr.over th').evaluate(e=>getComputedStyle(e).color===getComputedStyle(document.querySelector('#sgLoad .warn')).color)&&
-      (await values())[1]==='114 / 104'&&/補給限界を10超えています。出撃はできますが、戦闘の補給・士気の上限が −20% になります。/.test(await load.textContent()),
+      (await values())[1]==='109 / 99'&&/補給限界を10超えています。出撃はできますが、戦闘の補給・士気の上限が −20% になります。/.test(await load.textContent()),
       '地上出撃上限: 補給限界だけを超えた編成は下げ幅を表示して出撃できる');
     await go.click();
     const result=await page.evaluate(()=>{
       setSpeed(0);
-      const infantry=fleets.find(f=>f.companyId==='test0'),truck=fleets.find(f=>f.companyId==='test1'),air=fleets.find(f=>f.companyId==='test2');
+      const infantry=fleets.find(f=>f.companyId==='test0'),truck=fleets.find(f=>f.companyId==='test1'),air=fleets.find(f=>f.team===0&&f.groundKind==='attack');
       const selected=fleets.filter(f=>f.team===0&&!f.embarked&&f.groundKind!=='sea').map(f=>f.companyId);
       const chosen=selected.join()===Array.from({length:12},(_,i)=>'test'+i).join()&&groundOrg.battalions.length===3;
       const near=(a,b)=>Math.abs(a-b)<1e-6;
