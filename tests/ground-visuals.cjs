@@ -367,6 +367,93 @@ function nodeChecks(){
     record('残骸の上限を超えると兵科に関係なく古いものから取り外す',
       queue.length===rules.limit&&queue[0]===second&&!oldest.fx.group.parent&&second.fx.group.parent===groundVisuals);
     groundFxReset();
+
+    // 歩兵系の各人が撃った相手の体の方へ滑らかに向き直り、空中の相手なら銃を上へ向け、保持切れで戻る
+    {
+      op={id:'groundExercise2',ground:'exercise2',groundHQ:null,groundStaticEnemies:false,npc:null};
+      groundHeight=groundSightHeight=()=>0;groundHeightCacheReset();
+      groundForests=[];groundBuildings=[];groundSites=[];groundTerritory=null;groundSupplyNet=null;
+      gameSec=0;revealMode=true;over=false;groundVisuals=new THREE.Group();
+      const mkUnit=(team,kind,x,z,platoons=1,band='ground')=>{
+        const u=makeFleet(team,{groundKind:kind,name:kind+team,type:'cv',n:1,scale:.3,pos:[x,z],groundPlatoons:platoons,stance:'engage',band});
+        u.el.classList.toggle=()=>{};
+        u.heading.set(0,0,-1);u.march.copy(u.heading);
+        fleets.push(u);groundInitUnit(u);
+        if(band==='cruise'){u.band='cruise';u.pos.y=groundUnitHeight(u);}
+        return u;
+      };
+      const origHud=groundHud,origPlanDraw=groundPlanDraw,origAreaDraw=groundAreaDraw;
+      groundHud=groundPlanDraw=groundAreaDraw=()=>{};
+      try{
+      fleets=[];
+      const inf=mkUnit(0,'infantry',0,0,1,'ground');
+      const was=mkUnit(1,'was',0,0,4,'cruise');
+      was.hpPool=was.groundMaxHp=1e6;for(const b of was.bodies)b.hp=b.max=1e5;
+      was.stance='evade';
+      const wf=was.groundWasFlight=groundWasFlightTrack(was);
+      wf.bodies.forEach((b,i)=>{
+        const a=i/wf.bodies.length*Math.PI*2;
+        b.pos.set(Math.sin(a)*1.4,.75,Math.cos(a)*1.4);
+      });
+      was.groundBodyGeometry=null;
+      groundUpdateSight();
+      const origFire=groundFireDirect;
+      groundFireDirect=()=>{};
+      try{
+        for(let step=0;step<40;step++){
+          gameSec+=.05;
+          groundBodyTrack(inf,true);
+          groundBodyFire(inf,was,.05);
+          groundDraw();
+        }
+      }finally{groundFireDirect=origFire;}
+      const yaws=groundBodyPositions(inf).yaws;
+      const spread=new Set(yaws.map(a=>Math.round(a*10))).size;
+      const allLooked=inf.bodies.every(b=>b.look&&b.look.until>gameSec);
+      const aligned=inf.bodies.every((b,i)=>Math.abs(groundWrap(yaws[i]-b.look.yaw))<.35);
+      const raised=inf.groundModel.userData.pose.stand.every(mesh=>
+        mesh.geometry!==inf.groundModel.userData.pose.rest&&
+        mesh.geometry.userData.muzzle[1]>inf.groundModel.userData.pose.rest.userData.muzzle[1]);
+      record('歩兵が巡航 W.A.S. を撃つと各人が別々の相手の方を向き銃を上へ向ける',
+        allLooked&&spread>=4&&aligned&&raised);
+
+      // 4兵科すべてで滑らかな旋回（1ステップで飛ばない）・上向き姿勢・保持終了後の復帰を確認
+      let allKindsOk=true;
+      for(const kind of ['infantry','commando','mechanicalAssault','heavyInfantry']){
+        fleets=[];gameSec=0;
+        const unit=mkUnit(0,kind,0,0,1,'ground');
+        const target=mkUnit(1,'was',1.5,0,1,'cruise');
+        target.groundWasFlight=groundWasFlightTrack(target);
+        target.groundWasFlight.bodies[0].pos.set(1.5,1.2,0);
+        target.groundBodyGeometry=null;
+        groundBodyTrack(unit,true);
+        const startYaw=groundBodyPositions(unit).yaws[0];
+        const from=groundBodyPosition(unit,0),to=target.groundWasFlight.bodies[0].pos.clone();
+        groundVisualDirect(unit,0,target,0,from,to,false,{});
+        const look=unit.bodies[0].look;
+        // 1ステップ(.05s)で急に飛ばず、数ステップで向き合う
+        gameSec+=.05;groundBodyTrack(unit,true);
+        const afterOne=groundBodyPositions(unit).yaws[0];
+        const stepTurn=Math.abs(groundWrap(afterOne-startYaw));
+        const totalNeed=Math.abs(groundWrap(look.yaw-startYaw));
+        for(let k=0;k<12;k++){gameSec+=.05;groundBodyTrack(unit,true);}
+        groundDraw();
+        const aimedYaw=groundBodyPositions(unit).yaws[0];
+        const poseMesh=unit.groundModel.userData.pose.stand[0];
+        const upPose=poseMesh.geometry!==unit.groundModel.userData.pose.rest&&
+          poseMesh.geometry.userData.muzzle[1]>unit.groundModel.userData.pose.rest.userData.muzzle[1];
+        // 1.05秒保持が切れたあと、元の向き・姿勢へ戻る
+        for(let k=0;k<30;k++){gameSec+=.05;groundBodyTrack(unit,true);}
+        groundDraw();
+        const backYaw=groundBodyPositions(unit).yaws[0];
+        const backPose=poseMesh.geometry===unit.groundModel.userData.pose.rest;
+        if(!(look&&stepTurn>.1&&stepTurn<totalNeed-.05&&Math.abs(groundWrap(aimedYaw-look.yaw))<.05&&upPose&&Math.abs(groundWrap(backYaw-startYaw))<.05&&backPose))
+          allKindsOk=false;
+      }
+      record('歩兵系4種は急に向きが飛ばず上向き姿勢を取り、保持切れで元の向き・姿勢へ戻る',allKindsOk);
+      }finally{groundHud=origHud;groundPlanDraw=origPlanDraw;groundAreaDraw=origAreaDraw;}
+      groundFxReset();
+    }
     return rows;
   })()`);
 }

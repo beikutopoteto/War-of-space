@@ -665,10 +665,13 @@ function groundBodyMove(f,T,tgt,dt){
       if(e>1e-6){const back=(px*ex+pz*ez)/e;if(back<0){px-=back*ex/e;pz-=back*ez/e;}}dx+=px;dz+=pz;}
     let dm=Math.hypot(dx,dz);if(dm>vmax){dx*=vmax/dm;dz*=vmax/dm;dm=vmax;}
     if(still&&e<arrive){dx=dz=0;dm=0;}
-    const yaw=T.yaw[i];let moved=false,turned=0;
+    const yaw=T.yaw[i];let moved=false,turned=0,aiming=false;
     if(kind==='foot'){
-      // 遠くへ進む（中隊について行く）ときは進む向きを向く。止まった並びの近くの動き直しは、並びの向きのまま横・後ろへ歩く
-      const travel=dm>1e-6&&(!still||e>4*L),want=travel?Math.atan2(dx,dz):p.yaw;
+      // 遠くへ進む（中隊について行く）ときは進む向きを向く。止まった並びの近くの動き直しは、並びの向きのまま横・後ろへ歩く。
+      // 歩兵系は撃った相手の体の向きへ速く向き直り、保持が切れたら並びの向きへ戻る。
+      const look=GROUND_INFANTRY_KINDS.has(f.groundKind)?f.bodies?.[i]?.look:null;
+      aiming=!!(look&&look.until>gameSec);
+      const travel=dm>1e-6&&(!still||e>4*L),want=travel?Math.atan2(dx,dz):aiming?look.yaw:p.yaw;
       const om=Math.min(M.cap,M.turn*vU/L)*dt,dy=groundWrap(want-yaw),t=Math.max(-om,Math.min(om,dy));T.yaw[i]=yaw+t;turned=Math.abs(t);
       let lim=vmax;if(dm>1e-6){const c=(dx*Math.sin(T.yaw[i])+dz*Math.cos(T.yaw[i]))/dm;lim*=c>=0?M.side+(1-M.side)*c:M.side+(M.back-M.side)*(-c);}
       let wx=dx,wz=dz;if(dm>lim){wx*=lim/dm;wz*=lim/dm;}
@@ -703,7 +706,7 @@ function groundBodyMove(f,T,tgt,dt){
       T.ax[i]+=Math.sin(T.yaw[i])*T.v[i]*dt;T.az[i]+=Math.cos(T.yaw[i])*T.v[i]*dt;
       moved=Math.abs(T.v[i])>.05*vU;
     }
-    T.moving[i]=moved||turned>.5*dt;
+    T.moving[i]=moved||!aiming&&turned>.5*dt;
     T.off[i].x=T.ax[i]-f.pos.x;T.off[i].z=T.az[i]-f.pos.z;
   }
 }
@@ -2419,12 +2422,13 @@ function groundDraw(){
         const b=f.bodies?.[i],alive=!f.bodies||!!b?.alive,aim=groundVisualKeepAim(f,b,now),body=pose.stand[i];
         const passFiring=swarm&&body.userData.wasPassFiring;
         const reverseFiring=!swarm&&!!body.userData.wasReverseFire;
-        const key=was?groundWasVisualPose(f,aim||passFiring||reverseFiring,now-pose.slidAt<.4,guard):aim?.missile&&special?.has('hinfMsl')?'hinfMsl':null;
+        const key=was?groundWasVisualPose(f,aim||passFiring||reverseFiring,now-pose.slidAt<.4,guard):
+          aim?.missile&&special?.has('hinfMsl')?'hinfMsl':groundVisualInfantryPose(formation.spec.key,aim);
         const moving=!key&&moves.length>0&&(T?!!T.moving[i]:unit),clock=pose.clocks[i];
         const at=moving?base+(clock.start+Math.floor(now/clock.stepSec+clock.phase))%(cyc||moves.length):-1;
         body.visible=!moving&&alive;
         if(special?.size)body.geometry=special.get(key)||pose.rest;
-        if(alive&&key&&aim&&(key==='wasFire'||key==='wasFlyFire'&&!groundWasBodyFlight(f)||key==='hinfMsl')){
+        if(alive&&key&&aim&&(key==='wasFire'||key==='wasFlyFire'&&!groundWasBodyFlight(f))){
           body.userData.baseYaw=body.rotation.y;
           body.rotation.y=aim.yaw-heading;
         }

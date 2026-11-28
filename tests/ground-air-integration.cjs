@@ -613,6 +613,43 @@ function nodeChecks(){
   }
   return shots.has('attack')&&shots.has('fighter');
  `);
+ check('体 0・1 または長機2機（0・2）を落とした戦闘機1小隊も10ゲーム秒以内に無傷の戦闘機と互いに撃つ',`
+  for(const dead of [[0,1],[0,2]]){
+   airSetup();airExercise();revealMode=false;
+   const a=airExerciseSpawn(0,'fighter',[19,26],'high'),b=airExerciseSpawn(1,'fighter',[25,26],'high');
+   groundUpdateSight();order(a,{type:'attack',target:b});order(b,{type:'attack',target:a});
+   for(const i of dead){a.bodies[i].alive=false;a.bodies[i].hp=0;}
+   groundBodySync(a);
+   let shotsA=0,shotsB=0;
+   groundFireDirect=f=>{if(f===a)shotsA++;if(f===b)shotsB++;};
+   airTick();
+   const firstAlive=a.bodies.findIndex(x=>x.alive);
+   if(!a.groundAirSquad.bodies[firstAlive].phase||a.band!=='low'||b.band!=='low')
+    throw Error(JSON.stringify({dead,band:[a.band,b.band],ph:a.groundAirSquad.bodies.map(x=>x.phase)}));
+   for(let step=1;step<200;step++)airTick();
+   if(!(shotsA>0&&shotsB>0))
+    throw Error(JSON.stringify({dead,shotsA,shotsB,band:[a.band,b.band],ph:a.groundAirSquad.bodies.map(x=>x.phase)}));
+  }
+  return true;
+ `);
+ check('2機になった戦闘機も低空・巡航 W.A.S. への進入を途切れさせず撃つ',`
+  for(const [band,useOrder] of [['low',true],['low',false],['cruise',false]]){
+   for(const dead of [[0,1],[0,2]]){
+    airSetup();airExercise();revealMode=false;
+    const a=airExerciseSpawn(0,'fighter',[19,26],'high'),w=airExerciseSpawn(1,'was',[25,26],band);
+    if(band==='cruise'){w.band='cruise';w.pos.y=groundUnitHeight(w);}
+    groundUpdateSight();
+    if(useOrder)order(a,{type:'attack',target:w});
+    for(const i of dead){a.bodies[i].alive=false;a.bodies[i].hp=0;}
+    groundBodySync(a);
+    let shots=0;
+    groundFireDirect=f=>{if(f===a)shots++;};
+    for(let step=0;step<300&&!shots;step++)airTick();
+    if(!shots)throw Error(JSON.stringify({band,useOrder,dead,aBand:a.band,ph:a.groundAirSquad?.bodies.map(x=>x.phase)}));
+   }
+  }
+  return true;
+ `);
  return rows;
 }
 module.exports={nodeChecks};

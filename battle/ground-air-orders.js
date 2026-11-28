@@ -517,7 +517,10 @@ function groundAirSquadTarget(f,previous){
  const ready=t=>t?.alive&&t.team!==f.team&&!t.embarked&&!groundAbsent(t)&&groundManualTargetAllowed(f,t);
  if(f.order?.type==='attack')return ready(f.order.target)?f.order.target:null;
  if(f.stance==='evade'||f.groundHoldFire||f.silent)return null;
- if(ready(previous)&&groundSeenBy(f.team,previous))return previous;
+ const track=f.groundAirSquad;
+ const inGroundPass=track?.target===previous&&track.aim&&(!track.airTarget||track.wasPass)&&
+  track.bodies.some((b,i)=>f.bodies[i].alive&&['align','approach','pull','dive'].includes(b.phase));
+ if(ready(previous)&&(groundSeenBy(f.team,previous)||inGroundPass))return previous;
  return fleets.filter(t=>ready(t)&&groundSeenBy(f.team,t)).sort((a,b)=>groundDistanceTo(f,a)-groundDistanceTo(f,b))[0]||null;
 }
 function groundAirLowTarget(t,rules){
@@ -555,7 +558,7 @@ function groundAirSquadStep(f,dt){
   }
  }
  const contact=target?.groundContacts?.[f.team];
- const searchContact=fighter&&air&&!visible&&order?.type==='attack'?contact??null:null;
+ const searchContact=fighter&&air&&!wasPass&&!visible&&order?.type==='attack'?contact??null:null;
  if((track.searchContact??null)!==searchContact){
   track.searchContact=searchContact;
   for(const b of track.bodies){
@@ -577,14 +580,16 @@ function groundAirSquadStep(f,dt){
  const path=order?.type==='move'?order.path:null,point=path?.points[path.atIndex];
  const before=f.pos.clone(),live=track.bodies.filter((b,i)=>f.bodies[i].alive);
  if(!live.length)return true;
+ const firstPair=f.bodies.findIndex(b=>b.alive)>>1;
  for(let left=dt;left>1e-8;){
   const step=Math.min(left,rules.stepSec);left-=step;track.elapsed+=step;
   for(const [i,b] of track.bodies.entries()){
    if(!f.bodies[i].alive)continue;
-   const delay=(i>>1)*rules.pairDelaySec+(i%2)*rules.wingDelaySec;
+   const pairIndex=(i>>1)-firstPair,wingIndex=(i%2)&&f.bodies[i-1]?.alive?1:0;
+   const delay=pairIndex*rules.pairDelaySec+wingIndex*rules.wingDelaySec;
    if(track.aim&&track.elapsed>=delay){
     if(escape){groundAttackFighterPass(b,step,cruise,rules,heights);continue;}
-    if(air&&!visible){groundAirNavigate(f,b,track.aim,searchContact||target,i,step,cruise,rules,heights,searchContact?.yaw);continue;}
+    if(air&&!wasPass&&!visible){groundAirNavigate(f,b,track.aim,searchContact||target,i,step,cruise,rules,heights,searchContact?.yaw);continue;}
     b.nav=null;b.navKey=null;
     const pair=track.pairs[i>>1];
     if(intercept)groundAirInterceptPass(f,b,target,i,pair,step,cruise,rules);

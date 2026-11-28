@@ -68,9 +68,18 @@ function groundFxDetail(at,radius,minPixels){
   return radius*H>=2*minPixels*Math.tan(camera.fov*Math.PI/360)*camera.position.distanceTo(at);
 }
 
+const GROUND_INFANTRY_KINDS=new Set(['infantry','commando','mechanicalAssault','heavyInfantry']);
+const GROUND_INFANTRY_UP={infF:'infUp',cmdF:'cmdUp',hinf:'hinfUp',mechA:'mechUp'};
+function groundVisualInfantryPose(specKey,aim){
+  const prefix=GROUND_INFANTRY_UP[specKey];
+  if(!prefix||!aim||aim.missile||!(aim.el>.14))return null;
+  return prefix+(aim.el<.52?'1':aim.el<.95?'2':'3');
+}
 function groundVisualSpecialKeys(key){
   if(key==='was4')return ['wasFire',...groundRuleSet().wasCombat.thrust.poses];
-  return key==='hinf'?['hinfMsl']:[];
+  const up=GROUND_INFANTRY_UP[key];
+  if(!up)return [];
+  return [...(key==='hinf'?['hinfMsl']:[]),up+'1',up+'2',up+'3'];
 }
 function groundVisualRigParts(body,rig){
   const {material}=body,parts=new THREE.Group(),turret=new THREE.Group();
@@ -89,6 +98,7 @@ const GROUND_RIG_TURN={turret:3,chassis:1.5};
 // 撃った直後の向き（look）に加え、撃つ相手が生きている間はその相手を狙い続ける
 function groundVisualKeepAim(f,b,now){
   if(b?.look?.until>now)return b.look;
+  if(GROUND_INFANTRY_KINDS.has(f.groundKind))return null;
   const t=f.fireTarget;
   if(!b?.look||!t?.alive||t.embarked||groundAbsent(t))return null;
   return {yaw:Math.atan2(t.pos.x-f.pos.x,t.pos.z-f.pos.z),el:b.look.el,missile:b.look.missile};
@@ -218,8 +228,9 @@ function groundVisualBodyPoint(f,i,p){
   if(body&&f.bodies0>1&&groundBodyCentered(f))at.add(body.position.clone().applyAxisAngle(groundFxUp,Math.atan2(f.heading.x,f.heading.z)));
   return at;
 }
-function groundVisualAim(f,i,from,to,{missile=false,indirect=false,gatling=false,rocket=false}={}){
+function groundVisualAim(f,i,from,to,{missile=false,indirect=false,gatling=false,rocket=false,airborne=false}={}){
   const data=f.groundModel?.userData,spec=f.groundBodySpec,rig=data?.rig,form=data?.formation;
+  const infantry=GROUND_INFANTRY_KINDS.has(f.groundKind);
   const groundMove=!!f.groundTrack?.moving[i],base=groundVisualBodyPoint(f,i,from),size=spec?.body??spec?.size??1;
   const heading=f.heading?Math.atan2(f.heading.x,f.heading.z):0;
   const body=form?.bodies[i],relativeYaw=body?.userData.baseYaw??body?.rotation.y??0;
@@ -241,12 +252,18 @@ function groundVisualAim(f,i,from,to,{missile=false,indirect=false,gatling=false
     direction=new THREE.Vector3(Math.sin(yaw)*Math.cos(el),Math.sin(el),Math.cos(yaw)*Math.cos(el));
     muzzle=trunnion.addScaledVector(direction,rig.muzzle*size);
   }else{
-    const key=missile?'hinfMsl':f.groundKind==='was'?groundWasVisualPose(f,true,false,false):null;
+    const rest=data?.pose?.rest||body?.geometry;
+    if(infantry){
+      const originY=base.y+(rest?.userData.muzzle?rest.userData.muzzle[1]*size:size*.4);
+      const refY=airborne?from.y:originY;
+      el=THREE.MathUtils.clamp(Math.atan2(to.y-refY,Math.max(1e-6,Math.hypot(to.x-base.x,to.z-base.z))),-.25,1.25);
+    }
+    const key=missile?'hinfMsl':f.groundKind==='was'?groundWasVisualPose(f,true,false,false):infantry?groundVisualInfantryPose(spec?.key,{el,missile}):null;
     const pose=data?.special?.get(key);
     const move=data?.pose?.move[i]?.find(mesh=>mesh.visible);
-    const shape=pose||move?.geometry||data?.pose?.rest||body?.geometry;
+    const shape=pose||move?.geometry||rest;
     const local=rocket?shape?.userData.guns?.[0]:shape?.userData.muzzle;
-    const muzzleYaw=pose&&(key==='hinfMsl'||key==='wasFire'||key==='wasFlyFire')?yaw:bodyYaw;
+    const muzzleYaw=pose&&(key==='wasFire'||key==='wasFlyFire')?yaw:bodyYaw;
     const flight=geometry.flight?.bodies[i],air=geometry.air?.bodies[i],bodyFlight=air||flight;
     const thrust=body?.userData.wasThrust;
     const attitude=bodyFlight&&new THREE.Quaternion().setFromEuler(new THREE.Euler(
@@ -264,7 +281,7 @@ function groundVisualAim(f,i,from,to,{missile=false,indirect=false,gatling=false
       base.add(new THREE.Vector3(Math.sin(bodyYaw)*size*.5,f.band==='ground'?size*.4:0,Math.cos(bodyYaw)*size*.5));
     direction=to.clone().sub(muzzle).normalize();
   }
-  if((rig||data?.special?.size)&&f.bodies?.[i])f.bodies[i].look={yaw,el,missile,until:gameSec+(indirect?.7:1.05)};
+  if((rig||data?.special?.size||infantry)&&f.bodies?.[i])f.bodies[i].look={yaw,el,missile,until:gameSec+(indirect?.7:1.05)};
   return {muzzle,direction,guns};
 }
 function groundVisualMuzzle(shot,size,options={}){
@@ -377,7 +394,8 @@ function groundVisualDirect(f,i,t,j,from,to,aa=false,weapon=null){
   const missile=f.groundKind==='heavyInfantry'&&(aa||t.groundKind==='vehicle');
   const gatling=weapon?.fx==='gatling';
   const rocket=weapon?.fx==='rocket',smokeTrail=missile||rocket;
-  const shot=seen?groundVisualAim(f,i,from,at,{missile,gatling,rocket}):null;
+  const airborneTarget=groundAATargetable(t);
+  const shot=seen?groundVisualAim(f,i,from,at,{missile,gatling,rocket,airborne:airborneTarget}):null;
   if(gatling&&(!seen||shot?.guns?.length)){
     const stray=seen&&seenTarget&&f.groundKind==='was'&&groundWasCruising(t)?groundRuleSet().wasCombat.dogfight.stray:null;
     groundVisualGatling(f,i,shot?.guns,at,seenTarget,stray);
