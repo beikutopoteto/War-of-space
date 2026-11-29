@@ -74,7 +74,7 @@ async function checkGroundCapture(page, check) {
     const units=fleets.filter(f=>f.team===0), d=WOS_TERRAIN[op.ground];
     const {unitTypes,airCombat}=groundRuleSet();
     const stats=units.filter(f=>f.groundKind!=='sea').every(f=>{
-      const spec=unitTypes[f.groundKind],cruise=airCombat.cruiseKmSec[f.groundKind];
+      const spec=typeof groundUnitRules==='function'?groundUnitRules(f):unitTypes[f.groundKind],cruise=airCombat.cruiseKmSec[f.groundKind];
       return f.hp===spec.hp&&Math.abs(f.hpPool-f.hp*f.groundPlatoons)<1e-7&&f.range===spec.range&&
         f.speed===(cruise===undefined?spec.speed:cruise*GROUND_SCALE);
     });
@@ -103,7 +103,7 @@ async function checkGroundCapture(page, check) {
     const heavyHit=matchupHit(heavy,target,10,2000,150,1);
     const enemyInfantry=savedFleets.find(f=>f.team===1&&f.groundKind==='infantry');
     fleets=[tank,enemyInfantry];tank.stance=enemyInfantry.stance='evade';tank.pos.copy(enemyInfantry.pos);tank.order={type:'attack',target:enemyInfantry};
-    const tankHit=matchupHit(tank,enemyInfantry,8,100,10,1.2);
+    const tankHit=matchupHit(tank,enemyInfantry,8,100,10,1.56);
     fleets=savedFleets;heavy.order=tank.order=null;
     const matchup=heavyHit&&tankHit&&groundMoveKind(heavy)==='infantry';
     infantry.pos.copy(enemyInfantry.pos);groundCaptureStep(.05);groundDraw();
