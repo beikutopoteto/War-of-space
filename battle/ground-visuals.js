@@ -211,8 +211,9 @@ function groundWasPassFlash(body,f,t,heading,now){
     .add(body.position).applyAxisAngle(groundFxUp,heading).add(f.pos);
   muzzle.y+=GROUND_BODY_LIFT;
   const index=body.userData.wasPassTarget;
-  if(index!=null&&(!f.groundWasFlight?.dogfight||!t.alive||!t.bodies?.[index]?.alive))return;
-  const at=index==null?t.pos.clone():groundBodyPosition(t,index);
+  const track=f.groundWasFlight;
+  if(index!=null&&(!track?.dogfight&&track?.swarm!==t||!t.alive||!t.bodies?.[index]?.alive))return;
+  const at=index==null?t.pos.clone():groundVisualHitPoint(t,index,groundBodyPosition(t,index));
   if(index==null&&t.band==='ground')at.y+=GROUND_BODY_LIFT;
   if(index!=null&&!groundClearLine(muzzle,at))return;
   const direction=at.clone().sub(muzzle),g=GFX.gatling;
@@ -274,7 +275,7 @@ function groundVisualAim(f,i,from,to,{missile=false,indirect=false,gatling=false
     const flight=geometry.flight?.bodies[i],air=geometry.air?.bodies[i],bodyFlight=air||flight;
     const thrust=body?.userData.wasThrust;
     const attitude=bodyFlight&&new THREE.Quaternion().setFromEuler(new THREE.Euler(
-      air?-air.pitch:thrust?.pitch??0,bodyFlight.yaw,air?air.bank:thrust?.bank??0,'YXZ'));
+      air?-air.pitch:geometry.flight.aimedPass?flight.pitch:thrust?.pitch??0,bodyFlight.yaw,air?air.bank:thrust?.bank??0,'YXZ'));
     const worldPoint=(point,lift)=>{
       const p=new THREE.Vector3().fromArray(point).multiplyScalar(size);
       if(attitude)p.applyQuaternion(attitude);

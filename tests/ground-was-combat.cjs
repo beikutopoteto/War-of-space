@@ -268,6 +268,95 @@ function nodeChecks(){
     const fallSec=lowWreck?.life-lowWreckCfg.smokeSec;
     check('低高度の撃墜機は別枠で5〜7秒の墜落を描く',!lowFell.alive&&fallSec>=5&&fallSec<=7);
 
+    for(const band of ['cruise','low']){
+      fresh();
+      const a=unit('was',0,-2),b=unit('was',1,2);
+      a.band=b.band=band;
+      order(a,{type:'attack',target:b});order(b,{type:'attack',target:a});
+      for(let i=0;i<16;i++)tick(.05);
+      // この一撃では、まだ巴戦に合流していない中隊から撃つ。
+      const third=unit('was',0,-3),gun=unit('mobileAA',0,-3),plane=unit('attack',0,-3);
+      third.band=band;third.fireTarget=b;
+      const full=10*groundRuleSet().combat.damageScale;
+      const hit=(src,weapon)=>groundDamageAmount(b,10,src,null,weapon);
+      check(band+' の巴戦は当事者だけ回避なし。片側から狙う別中隊・対空砲・航空機には通常回避',
+        b.groundWasFlight.dogfight?.target===a&&close(hit(a),full)&&
+        [third,gun,plane].every(src=>close(hit(src),full*.4))&&close(hit(third,{wasCannon:true}),full*.1));
+    }
+
+    for(const band of ['ground','cruise'])for(const team of [0,1]){
+      fresh();
+      const upper=unit('was',team,-3),lower=unit('was',1-team,3),extra=unit('was',team,-5);
+      upper.band=extra.band='low';lower.band=band;
+      for(const f of fleets)f.el.classList.toggle=()=>{};
+      for(const f of [upper,lower]){
+        for(const b of f.bodies)b.hp=b.max=1000;
+        groundBodySync(f);
+      }
+      order(upper,{type:'attack',target:lower});
+      order(extra,{type:'attack',target:lower});
+      const shots=[],crossed=new Set(),minHeight=[],maxHeight=[];
+      let angled=false,staggered=false,slid=false,shield=false,shieldWalk=false,aimedUp=false;
+      const drawPlume=groundWasPlume,drawFx=groundFxDraw,drawPatrol=groundAirPatrolDraw;
+      try{
+        // 銃口や噴射に使う Canvas テクスチャを作らず、描画用の姿勢まで進める。
+        groundWasPlume=groundFxDraw=groundAirPatrolDraw=()=>{};
+        groundFireDirect=(f,t,share,aa,body,weapon)=>{
+          if(f===upper||f===lower)shots.push({f,t,aa,weapon,passing:upper.groundWasFlight?.bodies.some(b=>b.passFiring)});
+          return directFire(f,t,share,aa,body,weapon);
+        };
+        for(let step=0;step<140;step++){
+          tick(.05);
+          groundDraw();
+          const models=lower.groundModel.userData;
+          const air=upper.groundWasFlight.bodies;
+          air.forEach((b,i)=>{
+            if(b.pos.x>lower.pos.x)crossed.add(i);
+            if(b.passFiring&&upper.groundModel.userData.formation.bodies[i].rotation.x>.8)angled=true;
+          });
+          staggered||=air.some(b=>b.passFiring)&&air.some(b=>!b.passFiring);
+          if(band==='ground'){
+            shield||=models.pose.stand.some(b=>b.visible&&b.geometry===models.special.get('wasFire'));
+          }else{
+            lower.groundWasFlight.bodies.forEach((b,i)=>{
+              minHeight[i]=Math.min(minHeight[i]??Infinity,b.pos.y);
+              maxHeight[i]=Math.max(maxHeight[i]??-Infinity,b.pos.y);
+              slid||=b.slideBoost>.5;
+              aimedUp||=models.formation.bodies[i].rotation.x<-.8;
+            });
+          }
+        }
+        if(band==='ground'){
+          order(lower,{type:'move',dest:lower.pos.clone().add(new THREE.Vector3(0,0,4))});
+          for(let step=0;step<12;step++){
+            tick(.05);groundDraw();
+            const {pose,formation}=lower.groundModel.userData;
+            shieldWalk||=pose.move.some(moves=>moves.slice(formation.spec.cycle).some(b=>b.visible));
+          }
+        }
+      }finally{
+        groundFireDirect=directFire;
+        groundWasPlume=drawPlume;groundFxDraw=drawFx;groundAirPatrolDraw=drawPatrol;
+      }
+      const full=10*groundRuleSet().combat.damageScale;
+      const evadeUpper=team===0?.5:.6,evadeLower=band==='ground'?(team===0?.3:.25):(team===0?.6:.5);
+      const damage=(target,source,weapon)=>groundDamageAmount(target,10,source,null,weapon);
+      const label='低高度（陣営'+team+'）対 '+band;
+      check(label+' は互いの回避だけ半分、他中隊と砲の横槍は通常の回避',
+        groundWasMixedOpponent(upper)===lower&&groundWasMixedOpponent(lower)===upper&&extra.fireTarget===lower&&
+        close(damage(upper,lower),full*(1-evadeUpper/2))&&close(damage(lower,upper),full*(1-evadeLower/2))&&
+        close(damage(lower,extra),full*(1-evadeLower))&&
+        close(damage(lower,extra,{wasCannon:true}),full*(band==='ground'?1-evadeLower:team===0?.1:.2)));
+      check(label+' は機体別の射撃通過と、盾または横滑り・跳び上がりでの応射を描く',
+        crossed.size===upper.bodies.length&&angled&&staggered&&
+        shots.some(s=>s.f===upper&&s.t===lower&&!s.aa&&s.passing)&&
+        shots.some(s=>s.f===lower&&s.t===upper&&s.aa&&s.weapon.fx==='gatling')&&
+        (band==='ground'?shield&&shieldWalk:slid&&aimedUp&&maxHeight.some((h,i)=>h-minHeight[i]>.07*GROUND_SCALE)));
+      upper.bandTo='cruise';
+      check(label+' は高度を切り替え始めたら交戦回避を解除',
+        close(damage(lower,upper),full*(1-evadeLower))&&close(damage(upper,lower),full*(1-evadeUpper)));
+    }
+
     fresh();
     const leadFlight=unit('was',0,0),enemyFlight=unit('was',1,2),aa=unit('mobileAA',1,0);
     leadFlight.band=enemyFlight.band='cruise';
@@ -279,8 +368,8 @@ function nodeChecks(){
     const walkingAgainstAA=groundDamageAmount(aa,10,leadFlight,null,null);
     leadFlight.band='low';
     const unscaledLoss=10*groundRuleSet().combat.damageScale;
-    check('飛行中のW.A.S.同士は倍率1・回避なし、歩行中のW.A.S.と自走対空砲の射撃は通常どおり',
-      close(airLoss,unscaledLoss)&&close(walkingLoss,unscaledLoss*.4)&&close(aaLoss,walkingLoss)&&
+    check('交戦相手を持たない飛行中のW.A.S.も、歩行中のW.A.S.・自走対空砲からと同じ通常の回避',
+      close(airLoss,unscaledLoss*.4)&&close(walkingLoss,airLoss)&&close(aaLoss,walkingLoss)&&
       close(groundDamageAmount(enemyFlight,10,leadFlight,null,null),airLoss)&&close(againstAA,walkingAgainstAA));
 
     leadFlight.band='cruise';
@@ -591,8 +680,10 @@ function nodeChecks(){
       for(let i=0;i<145;i++)tick(.05);
     }finally{groundVisualDirect=origVis;}
     const twinRockets=twinShots.filter(s=>s.weapon.shaped),twinCannons=twinShots.filter(s=>s.weapon.pen===850),twinVulcans=twinShots.filter(s=>s.weapon.fx==='gatling');
+    // 地球の2連装ミサイルは2発目から4秒で再装填される。
     check('ミサイルと肩の砲を撃つ間も、チェーンガンは独自の間隔（1秒ごと）で同時に撃ち続ける',
-      twinRockets.length===5&&twinCannons.length===4&&twinVulcans.length===8&&
+      twinRockets.length===4&&twinRockets.every((s,k)=>close(s.time,[.05,.55,4.55,5.05][k]))&&
+      twinCannons.length===3&&twinVulcans.length===8&&
       twinVulcans.every((s,k)=>close(s.time,.25+k)));
 
     fresh();

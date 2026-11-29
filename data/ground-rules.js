@@ -87,7 +87,7 @@ window.WOS_GROUND_RULES = {
     swarmLayout:{frontRadiusKm:.2*2/.7,middleKm:.3*2/.7,rearKm:.45*2/.7,allMiddleRadiusKm:.27*2/.7,allRearRadiusKm:1,maxSpanKm:2},
     // 巡航 W.A.S. 同士の巴戦（仮）。距離は km、時間はゲーム秒、角度はラジアン。
     dogfight:{
-      damageScale:1,noEvasion:true, // ユーザー決定 2026-11-28: 飛行中の W.A.S. 同士は回避なし（損害4倍はやめた）。
+      damageScale:1,noEvasion:true,mixedEvasionFactor:.5, // ユーザー決定 2026-11-29: 交戦相手に限り同じ飛行段では回避なし、低空と巡航・地上では半分。
       cannonEvasionFactor:2,cannonMaxEvasion:.9,
       radiusKm:[.63,.78,.91],heightKm:[.054,.05,.064],periodSec:[5.8,7,9.2],
       periodVariationSec:.85,crossWidth:.53,phaseLag:.44,
@@ -242,7 +242,7 @@ window.WOS_GROUND_RULES = {
     // 35 mm 連装機関砲1つで空も地上も撃つ（カメラによる自動計算照準。ユーザー決定 2026-11-28、耐久・直射士気軽減・威力・貫通・士気・発射間隔・回避軽減は仮）。
     // infraredIntervalFactor: 赤外線ミサイルの発射間隔の倍率。自走対空砲は1.6倍の4.8ゲーム秒（ユーザー決定 2026-11-29: 2倍にしたあと、その0.8倍）
     mobileAA:{name:'自走対空砲',infraredIntervalFactor:1.6,airMoraleFactor:.1 /* 空からの攻撃で受ける士気の減りは0.1倍（ユーザー決定 2026-11-29） */,speed:2.5,range:25,hp:120,dmg:4,armor:{front:100,side:50,top:100},blastMorale:.7 /* 直射で受ける士気の減りは他の兵科と同じ1倍（ユーザー決定 2026-11-29。前は仮の0.08） */,weapons:[{power:8,groundFactor:.5,pen:220,morale:.4,fireFactor:.2,burst:1.5,air:true,evasionFactor:.15,barrels:2}] /* 35 mm 連装: 1門4×2門で威力8（ユーザー決定 2026-11-29。barrels は見た目だけで打撃に掛けない）。前は、1回の射撃を長く（power 8、間隔0.2。上面装甲150＝対空なので上を厚く。ユーザー 2026-11-28）。耐久は1両40（小隊120）（ユーザー決定 2026-11-29。前は1両60） */,fireRangesKm:{direct:2,aa:6},infraredRangeKm:6},
-    vehicle:{name:'主力戦車',speed:3,range:20,hp:250,dmg:5,armor:{front:1800,side:500,top:150,shapedFront:2200},blastMorale:.4,weapons:[{power:5,pen:100,soft:1.6,morale:1.2},{power:6,pen:1800,soft:.2,morale:1.2}],fireRangesKm:{direct:3,aa:1}},
+    vehicle:{name:'主力戦車',speed:3,range:20,hp:250,dmg:5,armor:{front:1800,side:500,top:150,shapedFront:2200},blastMorale:.4,weapons:[{power:5,pen:100,soft:1.6,morale:1.8},{power:6,pen:1800,soft:.2,morale:1.8}] /* 士気への効きは1.5倍（ユーザー決定 2026-11-30。前は1.2） */,fireRangesKm:{direct:3,aa:1}},
     scout:{name:'斥候',speed:3.5,range:7,hp:80,dmg:1,armor:{front:200,side:60,top:40},blastMorale:.7,weapons:[{power:1,pen:20,morale:1}],fireRangesKm:{direct:0.6}},
     // ユーザー決定 2026-11-29。対戦車ミサイルは1両4発、間隔2.4ゲーム秒（仮）。主砲は対空時だけ打撃0.3倍。
     apc:{name:'装甲兵員輸送車',speed:3,range:8,hp:225,dmg:1,armor:{front:200,side:60,top:40},blastMorale:.7,missilesPerBody:4,weapons:[

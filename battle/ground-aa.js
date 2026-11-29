@@ -9,6 +9,8 @@ function groundAARange(f,t){
   return f.groundKind==='sea'&&t?.groundKind==='drone'?Math.min(range,groundRuleSet().combat.drone.seaAAKm*GROUND_SCALE):range;
 }
 function groundAAHeightAllows(f,pos,target=null,from=f.pos){
+  // 撃ち下ろしてくる相手への応射は、通常の自動対空より上の低高度の段まで届く。
+  if(target?.band==='low'&&groundWasMixedOpponent(f)===target)return true;
   const limits=groundRuleSet().combat.aaMaxHeightKm;
   const airborneDuel=f.groundKind==='was'&&f.band==='low'&&['fighter','attack'].includes(target?.groundKind);
   const height=airborneDuel?Math.abs(groundAirPhysicalY(pos)-groundAirPhysicalY(from)):pos.y-groundSightHeight(pos.x,pos.z);
@@ -204,7 +206,8 @@ function groundAutoAAStep(dt){
       if(!f.groundAATarget)groundBodyIdleClock(f,'aaT');
       continue;
     }
-    candidates.sort((a,b)=>groundAAPriority(f,a.t,b.t)||a.d-b.d);
+    const counter=groundWasMixedOpponent(f);
+    candidates.sort((a,b)=>Number(b.t===counter)-Number(a.t===counter)||groundAAPriority(f,a.t,b.t)||a.d-b.d);
     const target=candidates.find(({t})=>groundAASolution(f,t))?.t;
     f.groundAATarget=target||null;
     if(!target){if(f.bodies)groundBodyIdleClock(f,'aaT');continue;}
