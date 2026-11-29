@@ -109,6 +109,10 @@ Claude はこれを読んでレビューとマージを行い、仮の数値と�
   - E. 値や見た目の小さな直しは推論 medium（または terra）、新しい動きを作るときだけ high。
   - F. 数行の値の変更は Claude が直接直す。
   - G. 見た目の直しは、使える時間に Antigravity へ回す。
+- 模型の形を新しく作るとき（ユーザー評価 2026-11-29「Neon造形も優秀」）: Antigravity の `~/.local/bin/agy -p "<頼み>" --model gemini-4-neon-high --add-dir <作業フォルダ>` に、作業フォルダを分けて2案ずつ同時に頼む（このアカウントでは `--mode auto` は使えない）。ブラウザは使わせず、`node tools/model-sheet.cjs --config <json> --out .samples/<名前>.html` が通るところまで。見本ページは Claude が作り、写真で確かめる。部品の組み替えや見本の道具は Codex。
+  - 終わった会話の続きは `agy conversations list` で ID を見て `agy -r <ID> -p "..."`。前の頼みの文脈（作業フォルダ・決まり）を引き継ぐので、追加の指示だけでよい。
+  - Neon は使える量に上限がある（2026-11-29 は夕方から3〜4時間で上限、約2時間45分後に戻る）。上限のときは Codex に回す（形の小さな直し・置き場所や向きの変更なら Codex で足りた）。Codex も上限に当たる（2026-11-29 23時台）。戻る時刻が出たら、`sleep` を前に付けた後ろの実行で自動で頼み直す。
+  - 部品で組み替える見本: 各案の関数の幾何に部品名（`wasEarthPart`）を付け、付け根の点（`P.mounts`）でつなぐ。ユーザーが組み合わせを選んだら、その組み合わせを出発点に次の2案を頼む。
 - 手順:
   1. Claude が作業票を書く（GitHub の Issue。型は上の「作業票」）。
   2. Claude が `git worktree add -b codex/<話題> ~/dev/wos-codex-<話題> origin/main` で Codex 専用の作業フォルダを作る（Claude の作業と混ざらない）。
