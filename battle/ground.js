@@ -2307,7 +2307,14 @@ function groundMissileCapacity(f){
 function groundMissileReady(body){
   return body.alive&&body.missilesLeft>0&&(body.missileReadyAt??0)<=gameSec+1e-8;
 }
+function groundBodyFireClocks(f,dt){
+  for(const b of f.bodies){
+    b.shotT=Math.max(0,b.shotT-dt);
+    if(b.parallelT!==undefined)b.parallelT=Math.max(0,b.parallelT-dt);
+  }
+}
 function groundBodyIdleClock(f,timer){
+  if(f.groundKind==='was')return;
   if(timer==='shotT'&&groundAirSquad(f))return;
   // Keep the seeded phases while there is no target, rather than making every clock wait at zero.
   for(const b of f.bodies)if(b.alive&&b[timer]<=0)b[timer]=groundRules().fireEvery;
@@ -2329,21 +2336,20 @@ function groundBodyFire(f,primary,dt,aa=false){
     groundAttackGroundPassFire(f,primary);
     return;
   }
-  const duel=!aa&&groundWasDuelDirect(f,primary);
-  const lowDuel=!aa&&groundWasLowDuel(f,primary),gatling=duel||lowDuel;
-  // バルカンと88 mm砲は、対地戦から切り替わってもそれぞれの射撃間隔を引き継ぐ。
-  const timer=aa?'aaT':gatling?'parallelT':'shotT',extraTimer=gatling?'shotT':'parallelT';
+  const was=f.groundKind==='was',wasAir=was&&(aa||groundAATargetable(primary));
+  // 腕は parallelT、肩は shotT。直射と自動対空の切り替えでも同じ時計を使う。
+  const timer=wasAir?'parallelT':aa?'aaT':'shotT',extraTimer=wasAir?'shotT':'parallelT';
   const range=aa?groundAARange(f,primary):groundTargetRange(f,primary);
   const dogfight=f.groundWasFlight?.dogfight;
-  const multi=gatling&&dogfight?.group?.multi&&dogfight.group.members.includes(primary);
-  const flight=groundWasBodyFlight(f)||groundWasBodyFlight(primary);
-  const parallel=!aa&&!flight?groundParallelWeapons(f,primary):[];
-  const hasParallel=!lowDuel&&(flight?!aa&&(f.weapons??groundUnitRules(f)?.weapons)?.some(w=>w.parallel):parallel.length>0);
+  const multi=!aa&&(groundWasDuelDirect(f,primary)||groundWasLowDuel(f,primary))&&dogfight?.group?.multi&&dogfight.group.members.includes(primary);
+  const perHit=was||groundWasBodyFlight(f)||groundWasBodyFlight(primary);
+  const parallel=!aa&&!perHit?groundParallelWeapons(f,primary):[];
+  const hasParallel=was||!aa&&(perHit?(f.weapons??groundUnitRules(f)?.weapons)?.some(w=>w.parallel):parallel.length>0);
   for(const [i,b] of f.bodies.entries()){
     b[timer]=Math.max(0,(b[timer]??0)-dt);
-    if(!aa&&b[extraTimer]!==undefined)b[extraTimer]=Math.max(0,b[extraTimer]-dt);
+    if((was||!aa)&&b[extraTimer]!==undefined)b[extraTimer]=Math.max(0,b[extraTimer]-dt);
     if(!b.alive||!primary.alive)continue;
-    const rocket=!aa&&!gatling&&b.groundRocket;
+    const rocket=!aa&&!wasAir&&b.groundRocket;
     // ロケットの発射間隔と再装填は、通常武器の射撃間隔とは別にゲーム時刻で進む。
     const mainDue=b[timer]<=0||!!(rocket&&rocket.readyAt<=gameSec+1e-8);
     const parallelDue=hasParallel&&(b[extraTimer]??0)<=0;
@@ -2355,27 +2361,34 @@ function groundBodyFire(f,primary,dt,aa=false){
     const t=assignment?.target??freeShot?.t??primary,assignedPair=assignment?.pairs[0]??null;
     if(assignment?.target&&(!t.alive||t.groundWasFlight?.dogfight?.group!==dogfight.group||!groundSeenBy(f.team,t)))continue;
     const reach=t===primary?range:groundTargetRange(f,t);
-    const hit=freeShot?.hit??groundBodyTarget(f,i,t,reach,aa,assignedPair);if(!hit)continue;
+    let hit=freeShot?.hit??groundBodyTarget(f,i,t,reach,aa,assignedPair);if(!hit)continue;
     if(mainDue){
-      const weapon=groundDirectWeapon(f,t,aa,b,hit);
-      if(b[timer]<=0||weapon.rounds){
+      let weapon=groundDirectWeapon(f,t,aa,b,hit);
+      if(weapon.rounds){
+        const roundsLeft=(rocket?.roundsLeft||weapon.rounds)-1;
+        b.groundRocket={roundsLeft,readyAt:gameSec+(roundsLeft?weapon.roundInterval:weapon.reloadSec)};
+        groundBodyDirectShot(f,i,t,hit,aa,weapon);
+        if(!t.alive)continue;
+        if(hit.b&&!hit.b.alive)hit=groundBodyTarget(f,i,t,reach,aa,assignedPair);
+        if(!hit)continue;
+        // ロケットの発射と再装填は、肩の砲の時計を進めない。
+        const cannon=(f.weapons??groundUnitRules(f)?.weapons)?.find(w=>w.wasCannon);
+        weapon=cannon&&groundWeaponEvaluate(cannon,groundWeaponContext(f,t,aa,hit));
+      }
+      if(weapon&&b[timer]<=0){
         b[timer]=groundWeaponInterval(weapon);
-        if(weapon.rounds){
-          const roundsLeft=(rocket?.roundsLeft||weapon.rounds)-1;
-          b.groundRocket={roundsLeft,readyAt:gameSec+(roundsLeft?weapon.roundInterval:weapon.reloadSec)};
-        }
         groundBodyDirectShot(f,i,t,hit,aa,weapon);
       }
     }
     if(parallelDue&&t.alive){
       const shot=hit.b&&!hit.b.alive?groundBodyTarget(f,i,t,reach,aa,assignedPair):hit;
       if(!shot)continue;
-      const weapons=flight?groundParallelWeapons(f,t,false,shot):parallel;
+      const weapons=perHit?groundParallelWeapons(f,t,aa,shot):parallel;
       if(!weapons.length)b[extraTimer]=groundRules().fireEvery;
       for(const weapon of weapons){
         if(!t.alive||shot.b&&!shot.b.alive)break;
         b[extraTimer]=groundWeaponInterval(weapon);
-        groundBodyDirectShot(f,i,t,shot,false,weapon);
+        groundBodyDirectShot(f,i,t,shot,aa,weapon);
       }
     }
   }
@@ -2703,7 +2716,7 @@ function groundStep(dt){
   groundWasMixedContacts();
   for(const f of fleets){
     if(!f.alive||f.groundDrone||f.embarked||groundAbsent(f)||groundScriptDescending(f)) continue;
-    if(f.bodies)for(const b of f.bodies){b.shotT=Math.max(0,b.shotT-dt);if(b.parallelT!==undefined)b.parallelT=Math.max(0,b.parallelT-dt);}
+    if(f.bodies)groundBodyFireClocks(f,dt);
     const dronePriority=f.groundKind==='mobileAA'&&fleets.some(t=>t.groundDrone&&groundAASolution(f,t));
     if(dronePriority||f.groundAreaSalvo||f.groundVolley||f.groundBombRun){
       f.fireTarget=null;
@@ -2729,7 +2742,7 @@ function groundStep(dt){
       f.groundShotT=groundWeaponInterval(weapon);
     }
   }
-  groundAutoAAStep(dt);
+  groundAutoAAStep(dt,true);
   if(typeof groundDroneCleanup==='function')groundDroneCleanup();
   groundCaptureStep(dt);
   groundSupplyAfter(dt);
@@ -2782,7 +2795,7 @@ function groundArmorFactor(armor,pen,rules){
 }
 function groundWeaponContext(f,t,aa=false,hit=null){
   const rules=groundRuleSet(),flyingWas=t.groundKind==='was'&&groundWasFlying(t);
-  const wasVsFlying=f.groundKind==='was'&&flyingWas,air=aa||groundUsesAirRange(f,t)||wasVsFlying;
+  const wasVsFlying=f.groundKind==='was'&&flyingWas,air=aa||groundUsesAirRange(f,t)||f.groundKind==='was'&&groundAATargetable(t);
   const armor=groundUnitRules(t,rules)?.armor,penetration=rules.combat.penetration;
   const shot=hit?.flight?hit:null,from=shot?.from??f.pos,to=shot?.pos??t.pos;
   const dx=from.x-to.x,dz=from.z-to.z,distance=Math.hypot(dx,dz);
@@ -2827,7 +2840,7 @@ function groundParallelWeapons(f,t,aa=false,hit=null){
   const weapons=f.weapons??groundUnitRules(f,ctx.rules)?.weapons;
   if(!weapons)return [];
   if(ctx.air){
-    const cannon=!aa&&groundWasDuelDirect(f,t)&&weapons.find(w=>w.wasCannon);
+    const cannon=f.groundKind==='was'&&weapons.find(w=>w.wasCannon);
     return cannon?[groundWeaponEvaluate(cannon,ctx)]:[];
   }
   const list=[];

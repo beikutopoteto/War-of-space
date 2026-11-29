@@ -174,7 +174,7 @@ function groundAACompanyFire(f,candidates){
     try{groundBodyDirectShot(f,i,aim.t,hit,true,weapon);}finally{f.groundAAResolving=null;}
   }
 }
-function groundAutoAAStep(dt){
+function groundAutoAAStep(dt,wasClocksAdvanced=false){
   if(typeof op==='undefined'||!op.ground||typeof fleets==='undefined'||!Array.isArray(fleets)||!Number.isFinite(dt)||dt<0)return;
   const air=fleets.filter(t=>t?.alive&&groundAATargetable(t));
   for(const f of fleets){
@@ -182,10 +182,14 @@ function groundAutoAAStep(dt){
     f.groundAATimer=Math.max(0,(Number.isFinite(f.groundAATimer)?f.groundAATimer:0)-dt);
     const previous=f.groundAATarget;f.groundAATarget=null;
     const melee=f.groundWasFlight?.dogfight?.group;
-    if(f.bodies)for(const b of f.bodies)b.aaT=Math.max(0,b.aaT-dt);
+    const was=f.groundKind==='was';
+    if(f.bodies){
+      if(was){if(!wasClocksAdvanced)groundBodyFireClocks(f,dt);}
+      else for(const b of f.bodies)b.aaT=Math.max(0,b.aaT-dt);
+    }
     if(!groundAutoAAReady(f)||groundAARange(f)<=0){if(f.bodies)groundBodyIdleClock(f,'aaT');continue;}
     if(f.groundKind==='mobileAA'&&f.bodies)groundInfraredFire(f,air,true);
-    const reloading=f.bodies?f.bodies.every(b=>!b.alive||b.aaT>1e-8):f.groundAATimer>1e-8;
+    const reloading=f.bodies?f.bodies.every(b=>!b.alive||(was?b.shotT>0&&b.parallelT>0:b.aaT>1e-8)):f.groundAATimer>1e-8;
     // 装填中は表示の目標を保持し、発射時に射線を確認する。
     if(reloading){
       if(previous?.alive&&previous.team!==f.team&&!previous.embarked&&!groundAbsent(previous)&&groundAATargetable(previous)&&groundSeenBy(f.team,previous)&&

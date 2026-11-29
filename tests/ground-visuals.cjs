@@ -34,7 +34,7 @@ async function checkGroundVisuals(page,check){
       return {f,t};
     };
     const single=(f,t,aa=false,parallel=false)=>{
-      f.bodies[0][aa?'aaT':parallel?'parallelT':'shotT']=0;
+      f.bodies[0][aa&&f.groundKind!=='was'?'aaT':aa||parallel?'parallelT':'shotT']=0;
       groundBodyFire(f,t,0,aa);groundDraw();
     };
     const currentPose=f=>f.groundModel.userData.pose.stand[0].geometry;

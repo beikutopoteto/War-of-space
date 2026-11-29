@@ -161,6 +161,34 @@ function nodeChecks(){
     });
     const growsWithSpacing=cases[3].movingDrift.meanRangeX>cases[0].movingDrift.meanRangeX&&cases[3].movingDrift.meanRangeZ>cases[0].movingDrift.meanRangeZ;
     const idleSmaller=cases.every(c=>c.idleDrift.ok&&c.idleDrift.meanRangeX<c.movingDrift.meanRangeX*.8&&c.idleDrift.meanRangeY<c.movingDrift.meanRangeY*.8);
+    groundHeight=groundSightHeight=()=>0;groundSeenBy=()=>true;groundSightReset();
+    const volleyChecks=[0,1].flatMap(team=>['ground','cruise','low'].map(band=>{
+      const spawn=(groundKind,side,x)=>{
+        const f=makeFleet(side,{groundKind,type:'cv',n:1,scale:.3,pos:[start.x+x,start.z],stance:'evade'});
+        groundInitUnit(f);f.groundDeployed=true;return f;
+      };
+      const f=spawn('was',team,0),ground=spawn('infantry',1-team,2),air=spawn('fighter',1-team,2);
+      fleets=[f,ground,air];f.band=band;f.pos.y=groundUnitHeight(f);
+      air.band='low';air.pos.y=f.pos.y+GROUND_SCALE;
+      for(const [i,b] of f.bodies.entries())b.shotT=b.parallelT=i?Infinity:0;
+      const fires=[],original=groundBodyDirectShot;
+      try{
+        groundBodyDirectShot=(source,i,target,hit,aa,weapon)=>{
+          if(source===f)fires.push({target,aa,weapon});
+        };
+        groundBodyFire(f,ground,0);
+        groundAutoAAStep(.5);
+        const stillReloading=fires.length===2;
+        groundAutoAAStep(.5);
+        groundAutoAAStep(.5);
+        const rules=groundUnitRules(f).weapons;
+        return check('陣営'+team+'・'+band+' は対地から対空に切り替えても腕1秒・肩1.5秒の間隔を引き継ぐ',
+          stillReloading&&fires.length===4&&fires.slice(0,2).every(s=>s.target===ground&&!s.aa)&&
+          fires.slice(2).every(s=>s.target===air&&s.aa)&&fires[2].weapon.fx==='gatling'&&
+          fires[2].weapon.power===rules.find(w=>w.parallel).power&&fires[3].weapon.wasCannon&&
+          fires[3].weapon.power===rules.find(w=>w.wasCannon).power);
+      }finally{groundBodyDirectShot=original;}
+    }));
     return [
       check('巡航移動の間隔は採用値 0.36（歩行の36%・旧値の3倍）',close(baseSpacing,.36)),
       check('離陸して巡航へ入り、着陸後は採用図の歩行間隔に戻る',cases.every(c=>c.walked)),
@@ -172,7 +200,8 @@ function nodeChecks(){
       check('浅い曲がり角（120°未満）では、時間差で弧を描いて崩れ、数秒後に矢印へ戻る',cases.every(c=>c.bend.motion&&c.bend.breakup)),
       check('巡航移動中の射撃・被弾の位置は描画と同じ機体別の位置',cases.every(c=>c.matchesFlight)),
       check('歩行・巡航・低空の移動速度は地球連合4.2・10.7・14.6、共和国4.7・12・16.3',
-        speeds[0]==='4.2,10.7,14.6'&&speeds[1]==='4.7,12,16.3')
+        speeds[0]==='4.2,10.7,14.6'&&speeds[1]==='4.7,12,16.3'),
+      ...volleyChecks
     ];
   })()`);
 }
