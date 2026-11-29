@@ -386,7 +386,9 @@ function nodeChecks(){
    for(const s of groundStrikes){
     if(allBombs.has(s))continue;
     const v=s.flight.velocityMeters;
-    if(Math.abs(v.y)>1e-8||Math.abs(groundAirAngleDelta(course,Math.atan2(v.x,v.z)))>1e-7)
+    const speedMps=rules.cruiseKmSec.supportAircraft*1000/(groundRuleSet().clock.minutesPerSecond*60);
+    if(Math.abs(v.y)>1e-8||Math.abs(Math.hypot(v.x,v.z)-speedMps)>1e-7||
+       Math.abs(groundAirAngleDelta(course,Math.atan2(v.x,v.z)))>1e-7)
      throw Error(JSON.stringify({step,course,v}));
     allBombs.add(s);
    }
@@ -502,15 +504,19 @@ function nodeChecks(){
  `);
  check('見失った支援機は最後の観測進路へ探しに行き、未発見の間は撃たない',`
   airExercise();
-  const f=airExerciseSpawn(0,'fighter',[24,14]),s=airExerciseSpawn(1,'supportAircraft',[24,20]);
+  const f=airExerciseSpawn(0,'fighter',[32,14]),s=airExerciseSpawn(1,'supportAircraft',[32,20]);
   s.heading.set(1,0,0);
   groundUpdateSight();order(f,{type:'attack',target:s});
   const last=s.groundContacts[0];
   if(last?.yaw!==Math.PI/2)return false;
-  s.pos.copy(groundPoint(1,20));s.pos.y=groundUnitHeight(s);s.heading.set(-1,0,0);
+  // 巡航中の支援機が盤内を飛びながら、捜索のあいだ目視範囲外に留まる配置。
+  s.pos.copy(groundPoint(4,20));s.pos.y=groundUnitHeight(s);
   let shot=false;
   groundVisualDirect=src=>{if(src===f)shot=true;};
-  for(let step=0;step<28;step++)airTick();
+  for(let step=0;step<28;step++){
+   airTick();
+   if(!groundAirInside(s.pos))return false;
+  }
   return !s.seen&&s.groundContacts[0]===last&&f.order?.target===s&&f.pos.x>last.pos.x+GROUND_SCALE&&f.heading.x>.8&&!shot;
  `);
  check('高高度の支援機は水平20 kmの内側で目視でき、外側では未発見',`

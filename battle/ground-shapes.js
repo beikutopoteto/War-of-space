@@ -1286,8 +1286,9 @@ const GROUND_MODELS={
      後の4こまは追撃・進撃の盾を構えた歩き（cycle: 1巡のこまの数）。step: 1歩の間隔は歩兵の 0.6 倍（仮）。
      ユーザー決定 2026-11-28: 戦車に比べて大きすぎたため size を 0.75 → 0.5 に縮小 */
   was:{key:'was4',size:.5,form:'wasArrow',move:['wasMarch1','wasMarch2','wasMarch3','wasMarch4','wasWalk1','wasWalk2','wasWalk3','wasWalk4'],cycle:4,step:.6},
-  fighter:{earth:{key:'ftrE',size:.6,form:'flight4'},mars:{key:'ftrM',size:.6,form:'flight4'}},
-  attack:{earth:{key:'atkE',size:.6,form:'flight4'},mars:{key:'atkM',size:.6,form:'flight4'}},
+  /* ユーザー決定 2026-11-29: 戦闘機・攻撃機の模型は1.0倍に描く（draw）。並びの間隔（size）は0.6のまま */
+  fighter:{earth:{key:'ftrE',size:.6,draw:1,form:'flight4'},mars:{key:'ftrM',size:.6,draw:1,form:'flight4'}},
+  attack:{earth:{key:'atkE',size:.6,draw:1,form:'flight4'},mars:{key:'atkM',size:.6,draw:1,form:'flight4'}},
   supportAircraft:{earth:{key:'awE',size:1,form:'one'},mars:{key:'awM',size:1,form:'one'}},
   /* sea ships and the assault carrier (docs/models.md 13・14, approved 2026-11-13): one shape for both sides, at today's size
      (SHIP_SIZE), one ship per unit. The carrier and the assault ship on the sea (sea:cvb, sea:mas) keep the old drawing */
@@ -1316,7 +1317,8 @@ function groundModelFor(kind,side='earth'){
   }
   const m=GROUND_MODELS[kind],spec=done(m&&(m.earth||m.mars)?m[side]:m);
   // body: 描く体の大きさ。表の size（並びの間隔）とは別に GROUND_BODY_SCALE を掛ける（海の艦は今のまま）。見本の差し替え（?groundModels=）は size のまま描く
-  if(spec&&!kind.startsWith('sea'))spec.body=spec.size*GROUND_BODY_SCALE;
+  // draw: 並びの間隔とは別に、描く大きさだけを変える（戦闘機・攻撃機、2026-11-29）
+  if(spec&&!kind.startsWith('sea'))spec.body=(spec.draw??spec.size)*GROUND_BODY_SCALE;
   return spec;
 }
 /* ---- 炎と煙（効果。2026-11-16、docs/models.md 16.6）----
