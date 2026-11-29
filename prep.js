@@ -865,7 +865,11 @@ const groundMark=kind=>WOS_MARKS.ground(kind,opt.groundMarks,false);
 const groundOwner=(org,id)=>org.brigades.find(p=>p.battalions.includes(id));
 // 兵科ごとの小隊の数（多い順）。
 function groundArms(list){ const by={}; list.forEach(c=>by[c.kind]=(by[c.kind]||0)+c.platoons);
-  return Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<span class="garm">${groundMark(k)}${esc(GROUND.types()[k].name)} <b>${n}</b>小隊</span>`).join('')||'<span class="dim">なし</span>'; }
+  return Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([k,n])=>{
+    const unit=groundUnitRules({groundKind:k,side:'earth'},DATA_GROUND);
+    const was=k==='was'?`<span class="dim small">小隊耐久 ${unit.hp}・装甲 ${dataArmorParts(unit.armor).join('/')}・地上回避 ${unit.evasion*100}%・歩行 ${dataGroundSpeedKmh(unit.speed)} km/h</span>`:'';
+    return `<span class="garm">${groundMark(k)}${esc(unit.name)} <b>${n}</b>小隊</span>${was}`;
+  }).join('')||'<span class="dim">なし</span>'; }
 function renderGroundOrg(){
   const org=save.groundOrg, level=GROUND_LEVELS[groundTab]?groundTab:'battalions', label=GROUND_LEVELS[level], items=org[level];
   if(!items.some(x=>x.id===selGround)) selGround=items[0]?.id||null;
@@ -1141,7 +1145,7 @@ const dataValue=s=>s.unit?`${s.shown} ${s.unit}`:s.shown;
 const dataDistanceMax={}; // 元データの同じ種類の射程の最大をゲージに使う。
 const dataRanges=r=>[['RNG-D',r.ground!==undefined?'対地':'直接',r.ground??r.direct],
   ['RNG-I','間接',r.indirect?.max,r.indirect?.min],['RNG-AA','対空',r.air??r.aa]];
-const groundTypes=Object.values(DATA_GROUND.unitTypes);
+const groundTypes=[...Object.values(DATA_GROUND.unitTypes),groundUnitRules({groundKind:'was',side:'earth'},DATA_GROUND)];
 for(const t of groundTypes){
   for(const r of [t.fireRangesKm,t.fireRangesKm.airborne].filter(Boolean)){
     for(const [code,,value=0] of dataRanges(r)) dataDistanceMax[code]=Math.max(value,dataDistanceMax[code]||0);
@@ -1154,21 +1158,23 @@ const dataGroundSight=k=>(DATA_GROUND.sight[k]??DATA_GROUND.sight.basic)/GROUND_
 const dataGroundSightMax=Math.max(...Object.keys(DATA_GROUND.unitTypes).map(dataGroundSight));
 const dataArmorParts=a=>typeof a==='number'?[a,a,a]:[a?.front,a?.side,a?.top];
 const dataGroundArmorMax=Math.max(...groundTypes.flatMap(t=>dataArmorParts(t.armor).map(v=>v??0)));
+// docs/ground-tempo.md。地形・補給・道路の補正が入る前の速さ。
+const dataGroundSpeedKmh=speed=>String(Math.round(speed*15));
 
 function groundDataInfo(id,state,side){
-  const t=DATA_GROUND.unitTypes[id], rules=DATA_GROUND;
+  const rules=DATA_GROUND,unit={groundKind:id,side},t=groundUnitRules(unit,rules);
   const wasAir=id==='was'&&state.height!=='walk', lowWas=wasAir&&state.height==='low';
   const aircraft=DATA_GROUPS.at(-1)[3].includes(id);
   const cruise=rules.airCombat.cruiseKmSec[id];
-  const speed=wasAir?rules.wasFlight.speed[state.height]:cruise?cruise*GROUND_SCALE:t.speed;
-  // docs/ground-tempo.md。地形・補給・道路の補正が入る前の速さ。
-  const ratedSpeed=dataStat('SPD','速さ',speed,dataGroundSpeedMax,'km/h',String(Math.round(speed*15)));
+  const flight=wasAir?groundWasFlightRules(unit,rules):null;
+  const speed=flight?flight.speed[state.height]:cruise?cruise*GROUND_SCALE:t.speed;
+  const ratedSpeed=dataStat('SPD','速さ',speed,dataGroundSpeedMax,'km/h',dataGroundSpeedKmh(speed));
   const move=[ratedSpeed,dataStat('HP','耐久',t.hp,dataGroundHpMax)];
   const armor=dataArmorParts(t.armor).map((v,i)=>dataStat(['ARM-F','ARM-S','ARM-T'][i],
     '装甲 '+['前','横','上'][i],v??0,dataGroundArmorMax,'',v===undefined?'—':dataNum(v)));
   if(t.armor!==undefined) move.push(...armor);
   if(id==='was'){
-    const evasion=wasAir?rules.wasFlight.evasion:t.evasion;
+    const evasion=flight?.evasion??t.evasion;
     move.push(dataStat('EVA','回避',evasion,1,'%',dataNum(evasion*100)));
   }
   const sight=dataGroundSight(id);
@@ -1201,7 +1207,12 @@ function groundDataInfo(id,state,side){
     const cost=aircraft?(strikeOnly?rules.supply.airStrike:rules.supply.airShot):(strikeOnly?rules.supply.strike:rules.supply.shot);
     motionNote=`${strikeOnly?'地点攻撃':'射撃'}の補給消費 ${dataNum(cost)}（1回あたりの基準値）`;
   }
-  return {desc:DATA_DESCRIPTIONS[id],move,see,rings,armor,org,weapons,model,motionNote};
+  let desc=DATA_DESCRIPTIONS[id];
+  if(id==='was'&&side==='earth'){
+    const [chainGun,cannon,missiles]=t.weapons;
+    desc+=`${chainGun.name}・${cannon.name}・${missiles.name}を装備。ミサイルは${missiles.rounds}発を${missiles.roundInterval}秒間隔で発射し、${missiles.reloadSec}秒で再装填する。`;
+  }
+  return {desc,move,see,rings,armor,org,weapons,model,motionNote};
 }
 
 function spaceDataInfo(id,state,side){

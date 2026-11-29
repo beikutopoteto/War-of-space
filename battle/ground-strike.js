@@ -11,7 +11,7 @@ function groundStrikeRadius(s,t){return s.radius*(s.blastRadiusFactor??groundStr
 function groundStrikeFalloff(distance,radius){return distance>radius||!(radius>0)?0:distance<=radius/3?1:(radius/3/distance)**2;}
 function groundStrikeDamageFactor(kind){const table=groundStrikeRules().softTarget;return table[kind]??table.default;}
 function groundStrikeMoraleFactor(s,t,src){
-  return (groundStrikeRules().morale[s.kind??src?.groundKind]??1)*(groundRuleSet().unitTypes[t.groundKind]?.blastMorale??1);
+  return (groundStrikeRules().morale[s.kind??src?.groundKind]??1)*(groundUnitRules(t)?.blastMorale??1);
 }
 // 共通の被弾処理から呼ぶ。撃破は通常の体の損失として処理する。
 function groundStrikeEffect(t,body,impact,falloff){
@@ -225,7 +225,7 @@ function groundStrikeMark(s,pending){
     if(arc)arc.visible=visible&&(s.team===0||s.source.seen);
     if(el){
       const at=proj(p.clone().add(new THREE.Vector3(0,1,0)));el.hidden=!visible||at.z>1;
-      el.textContent=pending?`${s.kind==='sea'?'艦砲':groundRuleSet().unitTypes[s.kind].name} ${s.left.toFixed(1)}秒${s.observed?'':s.areaDirected||s.distanceScatter||s.kind==='supportAircraft'?' / 未観測':' / 未観測・散布×'+groundStrikeRules().unseenSpread}`:'着弾';
+      el.textContent=pending?`${s.kind==='sea'?'艦砲':groundUnitRules(s.source).name} ${s.left.toFixed(1)}秒${s.observed?'':s.areaDirected||s.distanceScatter||s.kind==='supportAircraft'?' / 未観測':' / 未観測・散布×'+groundStrikeRules().unseenSpread}`:'着弾';
       el.style.transform=`translate(${at.x}px,${at.y-26}px) translate(-50%,-100%)`;
     }
 }

@@ -264,7 +264,7 @@ window.WOS_GROUND_RULES = {
       countermeasures:{flaresPerAircraft:9,flareDecoyChance:.7,dircmDamageFactor:.5,initial:{flaresPerAircraft:3}}}, // ユーザー決定 2026-11-29: フレアは最大強化で9（研究の前3。initial は将来の研究用）
     // directFirst: 直接射撃を主とする。間接射撃は地点攻撃の命令のときだけ撃ち（自動交戦・攻撃の命令・敵の自動の地点攻撃では撃たない）、
     // 攻撃の命令と NPC の助攻では直接射撃の距離まで近づく（ユーザー決定 2026-11-19）
-    // 装甲と耐久はユーザー決定 2026-11-27。
+    // 共和国（ユーザー決定 2026-11-29）。装甲と耐久は 2026-11-27 の値。
     // フレア（ユーザー決定 2026-11-29）: 戦闘機5・攻撃機5・W.A.S. 3（飛んでいる時に使い、歩いている時に補給で戻る）。そらす割合0.7
     // W.A.S. の武器の士気の倍率は3つとも0.5（ユーザー決定 2026-11-29。一度1にしてから0.5。前は88 mm 砲2・バルカン1.5・対艦ロケット1.5）
     was:{name:'陸戦型 W.A.S.',countermeasures:{flaresPerAircraft:3,flareDecoyChance:.7},speed:4.7,range:12,hp:170,dmg:2,directFirst:true,armor:{front:400,side:200,top:150},blastMorale:.7,weapons:[
@@ -320,6 +320,22 @@ window.WOS_GROUND_RULES = {
     marsh: { vehicle: 0.3, wheel: 0.3, infantry: 0.6, was: 0.6, scout: 0.3, apc: 0.3, engineer: 0.6 }, river: { vehicle: 0, wheel: 0, infantry: 0.2, was: 0.5, scout: 0.5, apc: 0.5, engineer: 0.5, air: 1 } }, // 仮の通行速度倍率
 };
 
+// 地球連合の研究完了時の最大値（ユーザー決定 2026-11-29）。
+// 射程・フレアと武器の共通項目は共和国の値を引き継ぐ。
+const republicGroundWas=window.WOS_GROUND_RULES.unitTypes.was;
+const [wasVulcan,wasCannon,wasRocket]=republicGroundWas.weapons;
+window.WOS_GROUND_RULES.earthWas={
+  ...republicGroundWas,
+  hp:160,armor:{front:450,side:250,top:200},evasion:.25,speed:4.2,
+  flight:{speed:{cruise:10.7,low:14.6},evasion:.5}, // 速さは 4.2/4.7、回避は 0.25/0.3 を掛けて小数第1位に丸める。
+  cannonMaxEvasion:.8, // 砲に対する回避の上限も 0.9 × 0.25/0.3 を小数第1位に丸める。
+  weapons:[
+    {...wasVulcan,name:'右前腕のチェーンガン',power:2,pen:250},
+    {...wasCannon,name:'左肩の砲（口径は未定）',power:7,pen:850 /* ユーザー決定 2026-11-29: 10・1000から下げる */},
+    {...wasRocket,name:'右肩の2連装ミサイル',power:20 /* ユーザー決定 2026-11-29: 25から下げる */,pen:2300,rounds:2,roundInterval:.5,reloadSec:4 /* ユーザー決定 2026-11-29: 3から4 */}
+  ]
+};
+
 /* 既定の6中隊。従来の地上演習と同じ名前・兵科・順番・仮配置。 */
 window.WOS_GROUND_DEFAULT_COMPANIES = [
   {name:'第1 戦車中隊',groundKind:'vehicle',band:'ground'},
@@ -338,6 +354,15 @@ function groundRuleSet(){
   const terrain=window.WOS_TERRAIN?.[id],overrides=operation?.groundRuleOverrides;
   if(!groundRuleCache||groundRuleCache.terrain!==terrain||groundRuleCache.id!==id||groundRuleCache.overrides!==overrides)return rebuildGroundRuleSet();
   return groundRuleCache.rules;
+}
+function groundUnitRules(f,rules=groundRuleSet()){
+  const kind=f?.groundKind;
+  if(kind==='was'&&(f.side??(f.team===1?'mars':'earth'))==='earth')return rules.earthWas;
+  return rules.unitTypes[kind];
+}
+// 陣営で変わる飛行性能。高度・遷移時間・消費などは共通の wasFlight を使う。
+function groundWasFlightRules(f,rules=groundRuleSet()){
+  return groundUnitRules(f,rules).flight??rules.wasFlight;
 }
 // 開始・やり直しは引数なし。天候等の変化時は、その時点の変更一式を渡す。
 // オブジェクトは深く重ね、配列とnullは置換する。入力の規則・上書きは変更しない。

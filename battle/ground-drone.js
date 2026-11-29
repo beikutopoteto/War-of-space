@@ -279,7 +279,7 @@ function groundDroneNpcUnitDefense(f,at,isTarget){
   const directScale=engaged?(isTarget?.35:0):1;
   const directKm=directRange>dist?((directRange-dist)/GROUND_SCALE+hover)*directScale:0;
   const aaKm=aaRange>dist?(aaRange-dist)/GROUND_SCALE+hover:0;
-  const aaWeight=f.groundKind==='mobileAA'||(f.weapons??groundRuleSet().unitTypes[f.groundKind]?.weapons)?.some(w=>w.air)?4:1;
+  const aaWeight=f.groundKind==='mobileAA'||(f.weapons??groundUnitRules(f)?.weapons)?.some(w=>w.air)?4:1;
   return bodies*(directKm+aaKm*aaWeight);
 }
 function groundDroneNpcDefense(t,enemies=[]){
@@ -302,7 +302,7 @@ function groundDroneNpcContacts(scout){
   for(const f of fleets){
     if(f.team===scout.team||!f.alive||f.embarked||groundAbsent(f)||!groundSeenBy(scout.team,f))continue;
     const hardAA=f.groundKind==='mobileAA'||f.groundKind==='heavyInfantry'||f.groundKind==='fighter'||
-      (f.weapons??groundRuleSet().unitTypes[f.groundKind]?.weapons)?.some(w=>w.air);
+      (f.weapons??groundUnitRules(f)?.weapons)?.some(w=>w.air);
     if(hardAA){
       const range=groundAARange(f)||groundFireRanges(f).air;
       if(range>0)aa.push({f,range});

@@ -166,7 +166,7 @@ function groundSeaStats(type,landing=false){
 // 作戦専用の武器射程（km）を戦闘単位へ変換。索敵・宇宙のrangeとは独立。
 function groundFireRanges(f){
   if(!op.ground||!f?.groundKind)return {};
-  const data=groundRuleSet(),spec=f.groundKind==='sea'?(groundNavalClass(f)?.rangesKm||data.navalFireRangesKm?.[f.type]):data.unitTypes[f.groundKind]?.fireRangesKm;
+  const data=groundRuleSet(),spec=f.groundKind==='sea'?(groundNavalClass(f)?.rangesKm||data.navalFireRangesKm?.[f.type]):groundUnitRules(f,data)?.fireRangesKm;
   if(!spec)return {};
   const air=f.groundKind==='was'&&['low','high'].includes(f.band),r=air?spec.airborne||{}:spec;
   return {direct:(r.direct||0)*GROUND_SCALE,ground:(r.ground||0)*GROUND_SCALE,air:(r.air||0)*GROUND_SCALE,aa:(r.aa||0)*GROUND_SCALE,
@@ -211,11 +211,11 @@ function groundEngagementRange(f,t){
 }
 // 直接射撃を主とする兵科（unitTypes の directFirst。W.A.S.）は、間接射撃を地点攻撃の命令のときだけ撃つ。自動交戦・攻撃の命令では撃たず、
 // 攻撃の命令では直接射撃で撃てるところまで近づく（ユーザー決定 2026-11-19「wasは基本直接射撃、攻撃を基本とする」「wasが自動で間接砲撃するのは不要」）
-function groundAutoIndirect(f){ return !groundRuleSet().unitTypes[f.groundKind]?.directFirst; }
+function groundAutoIndirect(f){ return !groundUnitRules(f)?.directFirst; }
 function groundBands(f){ return f.groundKind==='sea'?['sea']:f.groundKind==='drone'?['low']:f.groundKind==='was'?['ground','cruise','low']:['fighter','attack','supportAircraft'].includes(f.groundKind)?['low','high']:['ground']; }
 function groundBandOpacity(f){return groundView==='all'||groundView===(groundWasCruising(f)?'ground':f.band)?1:groundRules().dimOpacity;}
 function groundMoveKind(f){ return f.groundKind==='sea'?'sea':(f.band||'ground')==='ground'&&!groundWasFlying(f)?(['heavyInfantry','commando','mechanicalAssault'].includes(f.groundKind)?'infantry':f.groundKind==='supply'||f.groundKind==='guidedRocket'&&groundDriveKind(f.groundBodySpec)==='wheel'?'wheel':['artillery','guidedRocket','mobileAA'].includes(f.groundKind)?'vehicle':f.groundKind):'air'; }
-function groundPermissionOnly(f){ return !!groundRuleSet().unitTypes[f.groundKind]?.permissionOnly; }
+function groundPermissionOnly(f){ return !!groundUnitRules(f)?.permissionOnly; }
 function groundBandSeconds(f,band){
   return f.groundKind==='was'&&(f.band==='ground'||band==='ground')?groundRuleSet().wasFlight.transitionSec:groundRules().transitionSec;
 }
@@ -1545,7 +1545,7 @@ function groundWasFlightTrack(f){
 // 巡航の位置・姿勢をゲーム時計で進める。描画はこの状態を読むだけ。
 function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null,airFight=null){
   const prev=track.last,priorHeading=track.heading;
-  const {wasCombat:rules,wasFlight}=groundRuleSet(),M=rules.cruiseMotion,D=rules.cruiseDrift,T=rules.cruiseTurn,R=rules.cruiseReverse;
+  const {wasCombat:rules}=groundRuleSet(),M=rules.cruiseMotion,D=rules.cruiseDrift,T=rules.cruiseTurn,R=rules.cruiseReverse;
   const {clamp,lerp,degToRad,smoothstep,smootherstep}=THREE.MathUtils;
   const moved=now-f.groundMovedAt<.4;
   // 周回が中隊の命令位置を離れて逃げる目標を追い続けないよう、武器と陣形の届く範囲で回る。
@@ -1553,7 +1553,7 @@ function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null,airFig
   if(airFight)dogfight=null;
   const swarmCenter=dogfight??swarm?.pos;
   const centerY=f.pos.y+GROUND_BODY_LIFT;
-  const mx=f.pos.x-prev.x,mz=f.pos.z-prev.z,distance=Math.hypot(mx,mz),speed=wasFlight.speed.cruise;
+  const mx=f.pos.x-prev.x,mz=f.pos.z-prev.z,distance=Math.hypot(mx,mz),speed=groundWasFlightRules(f).speed.cruise;
   const shift=distance>Math.max(3,speed*dt*4)?f.pos.clone().sub(prev):null;
   // 直進中の隊に遅れ続けないよう、実際に進んだ量から少し先の並びを狙う。
   const lead=dt>0&&!shift?M.leadSec/Math.max(dt,distance/speed):0;
@@ -1859,7 +1859,7 @@ function groundWasCruiseStep(f,track,targets,now,dt,heading,dogfight=null,airFig
   }
 }
 function groundWasLowAirStep(f,track,targets,dt,heading,airFight){
-  const {wasCombat,wasFlight}=groundRuleSet(),cfg=wasCombat.aircraft,mode=cfg.low;
+  const rules=groundRuleSet(),{wasCombat}=rules,cfg=wasCombat.aircraft,mode=cfg.low,maxSpeed=groundWasFlightRules(f,rules).speed.low;
   const {clamp,lerp}=THREE.MathUtils,c=Math.cos(heading),s=Math.sin(heading);
   const now=gameSec,k=1-Math.exp(-wasCombat.swarmAttitude.maneuverResponse*dt);
   for(const [i,b] of track.bodies.entries()){
@@ -1879,7 +1879,7 @@ function groundWasLowAirStep(f,track,targets,dt,heading,airFight){
     const x=goal.x+dir.z*side+dir.x*along,z=goal.z-dir.x*side+dir.z*along;
     if(groundPass(groundMapX(x),groundMapY(z),'air')){goal.x=x;goal.z=z;}
     goal.y+=mode.heightKm*GROUND_SCALE*(Math.cos(phase)*(1-slide.boost)+(i%2?1:-1)*slide.boost);
-    const delta=goal.sub(b.pos).multiplyScalar(k).clampLength(0,wasFlight.speed.low*dt);
+    const delta=goal.sub(b.pos).multiplyScalar(k).clampLength(0,maxSpeed*dt);
     b.pos.add(delta);
     if(dt>0)b.vel.copy(delta).divideScalar(dt);
     const aim=pair.aim,dx=aim.x-b.pos.x,dz=aim.z-b.pos.z;
@@ -2195,7 +2195,7 @@ function groundWeaponInterval(weapon){
   return groundRules().fireEvery*(weapon?.fireFactor??1);
 }
 function groundMissileCapacity(f){
-  const rules=groundRuleSet(),unit=rules.unitTypes[f.groundKind];
+  const rules=groundRuleSet(),unit=groundUnitRules(f,rules);
   return unit?.missilesPerBody??(unit?.infraredRangeKm?rules.infrared.perBody:0);
 }
 function groundMissileReady(body){
@@ -2232,7 +2232,7 @@ function groundBodyFire(f,primary,dt,aa=false){
   const multi=gatling&&dogfight?.group?.multi&&dogfight.group.members.includes(primary);
   const flight=groundWasBodyFlight(f)||groundWasBodyFlight(primary);
   const parallel=!aa&&!flight?groundParallelWeapons(f,primary):[];
-  const hasParallel=!lowDuel&&(flight?!aa&&(f.weapons??groundRuleSet().unitTypes[f.groundKind]?.weapons)?.some(w=>w.parallel):parallel.length>0);
+  const hasParallel=!lowDuel&&(flight?!aa&&(f.weapons??groundUnitRules(f)?.weapons)?.some(w=>w.parallel):parallel.length>0);
   for(const [i,b] of f.bodies.entries()){
     b[timer]=Math.max(0,(b[timer]??0)-dt);
     if(!aa&&b[extraTimer]!==undefined)b[extraTimer]=Math.max(0,b[extraTimer]-dt);
@@ -2278,7 +2278,7 @@ function groundBodyFire(f,primary,dt,aa=false){
    体1つの耐久と、体1つの射撃・地点攻撃の弾の威力は1小隊のときと同じ。海の艦は1のまま。指定のない部隊は1（作戦のデータの部隊は
    terrain.js groundUnitSpec で4） */
 function groundPlatoonCount(f){
-  const max=f.groundKind==='sea'?1:window.WOS_GROUND_RULES.unitTypes[f.groundKind]?.maxPlatoons??4;
+  const max=f.groundKind==='sea'?1:groundUnitRules(f,window.WOS_GROUND_RULES)?.maxPlatoons??4;
   return Math.max(1,Math.min(max,Math.round(+f.groundPlatoons)||1));
 }
 function groundInitUnit(f){
@@ -2294,7 +2294,7 @@ function groundInitUnit(f){
   const cruise=groundRuleSet().airCombat.cruiseKmSec[f.groundKind];
   if(cruise)f.speed=cruise*GROUND_SCALE;
   const rules=groundRuleSet(),missiles=groundMissileCapacity(f);
-  const flares=rules.unitTypes[f.groundKind]?.countermeasures?.flaresPerAircraft;
+  const flares=groundUnitRules(f,rules)?.countermeasures?.flaresPerAircraft;
   f.bodies=Array.from({length:f.bodies0},(_,i)=>{
     const random=groundBodyRandom(f,i),phase=random()*groundRules().fireEvery;
     return {hp:f.groundMaxHp/f.bodies0,max:f.groundMaxHp/f.bodies0,alive:true,shotT:phase,aaT:phase,parallelT:random()*groundRules().fireEvery,
@@ -2524,7 +2524,10 @@ function groundStep(dt){
     }
     if(f.groundKind==='was')groundWasAutoLand(f);
     if(f.bandTo)groundStepBand(f,dt);
-    if(f.groundKind==='was'){const rules=groundRuleSet();f.speed=groundWasCruising(f)?rules.wasFlight.speed.cruise:groundWasFlying(f)?rules.wasFlight.speed.low:rules.unitTypes.was.speed;}
+    if(f.groundKind==='was'){
+      const flight=groundWasFlightRules(f);
+      f.speed=groundWasCruising(f)?flight.speed.cruise:groundWasFlying(f)?flight.speed.low:groundUnitRules(f).speed;
+    }
     if(!groundFlyingAircraft(f)||groundTrainingEnemy(f)||groundStaticTarget(f))f.pos.y=groundUnitHeight(f);
     if(groundFlyingAircraft(f)){
       if(f.order?.type==='attack'&&(!f.order.target.alive||!groundAirSquad(f)&&!f.order.groundFrontEngage&&!groundSeenBy(f.team,f.order.target))){f.order=null;dropArrow(f.arrow);f.arrow=null;nextOrder(f);}
@@ -2649,7 +2652,7 @@ function groundArmorFactor(armor,pen,rules){
 function groundWeaponContext(f,t,aa=false,hit=null){
   const rules=groundRuleSet(),flyingWas=t.groundKind==='was'&&groundWasFlying(t);
   const wasVsFlying=f.groundKind==='was'&&flyingWas,air=aa||groundUsesAirRange(f,t)||wasVsFlying;
-  const armor=rules.unitTypes[t.groundKind]?.armor,penetration=rules.combat.penetration;
+  const armor=groundUnitRules(t,rules)?.armor,penetration=rules.combat.penetration;
   const shot=hit?.flight?hit:null,from=shot?.from??f.pos,to=shot?.pos??t.pos;
   const dx=from.x-to.x,dz=from.z-to.z,distance=Math.hypot(dx,dz);
   const yaw=shot?.targetYaw;
@@ -2667,12 +2670,12 @@ function groundWeaponEvaluate(w,ctx){
   return {...w,power,armorFactor,plate};
 }
 function groundHasAirWeapon(f){
-  const weapons=f?.weapons??groundRuleSet().unitTypes[f?.groundKind]?.weapons;
+  const weapons=f?.weapons??groundUnitRules(f)?.weapons;
   return !!weapons?.some(w=>w.air);
 }
 function groundDirectWeapon(f,t,aa=false,shooter=null,hit=null){
   const ctx=groundWeaponContext(f,t,aa,hit);
-  const weapons=f.weapons??ctx.rules.unitTypes[f.groundKind]?.weapons;
+  const weapons=f.weapons??groundUnitRules(f,ctx.rules)?.weapons;
   // 地上用の表に対空武器がない場合は既存の対空火力を使う。
   const fallback={power:f.dmg*(f.groundKind==='mobileAA'&&ctx.air?ctx.rules.combat.mobileAAAir:1),armorFactor:1,morale:1};
   if(!weapons)return fallback;
@@ -2690,7 +2693,7 @@ function groundDirectWeapon(f,t,aa=false,shooter=null,hit=null){
 }
 function groundParallelWeapons(f,t,aa=false,hit=null){
   const ctx=groundWeaponContext(f,t,aa,hit);
-  const weapons=f.weapons??ctx.rules.unitTypes[f.groundKind]?.weapons;
+  const weapons=f.weapons??groundUnitRules(f,ctx.rules)?.weapons;
   if(!weapons)return [];
   if(ctx.air){
     const cannon=!aa&&groundWasDuelDirect(f,t)&&weapons.find(w=>w.wasCannon);
@@ -2735,21 +2738,21 @@ function groundWasReactiveArmor(body,weapon){
   return weapon.shaped||weapon.top?0:.5;
 }
 // 航空機の回避（ユーザー決定 2026-11-29）。航空機でなければ null
-function groundAirEvasion(t){return ['fighter','attack','supportAircraft'].includes(t.groundKind)?groundRuleSet().unitTypes[t.groundKind].evasion??null:null;}
+function groundAirEvasion(t){return ['fighter','attack','supportAircraft'].includes(t.groundKind)?groundUnitRules(t).evasion??null:null;}
 function groundTargetEvasion(t,rules){
-  if(t.groundKind==='was')return groundWasFlying(t)?rules.wasFlight.evasion:rules.unitTypes.was.evasion;
+  if(t.groundKind==='was')return groundWasFlying(t)?groundWasFlightRules(t,rules).evasion:groundUnitRules(t,rules).evasion;
   return groundAirEvasion(t)??t.eva??0;
 }
 function groundDamageAmount(t,raw,src,impact,weapon,body=null){
-  const rules=groundRuleSet(),cover=groundDamageFactor(t,!!impact);
-  let morale=impact?groundStrikeMoraleFactor(impact,t,src):(weapon?.morale??1)*(rules.unitTypes[t.groundKind]?.directMorale??1);
+  const rules=groundRuleSet(),unit=groundUnitRules(t,rules),cover=groundDamageFactor(t,!!impact);
+  let morale=impact?groundStrikeMoraleFactor(impact,t,src):(weapon?.morale??1)*(unit?.directMorale??1);
   // airMoraleFactor: 空から（航空機・飛んでいる W.A.S. ＝巡航・低空・高空）の攻撃で受ける士気の減りの倍率。自走対空砲は0.1（ユーザー決定 2026-11-29）
-  const airMorale=rules.unitTypes[t.groundKind]?.airMoraleFactor;
+  const airMorale=unit?.airMoraleFactor;
   if(airMorale!=null&&src&&(groundFlyingAircraft(src)||groundWasFlying(src)))morale*=airMorale;
   // 航空機からの攻撃は打撃が強い分、受ける士気の減りを0.5倍（ユーザー決定 2026-11-29）。自走対空砲は上の airMoraleFactor を使う
   else if(src&&groundFlyingAircraft(src))morale*=rules.airCombat.moraleFactor??1;
   if(impact?.damagePerBody!=null||weapon?.damagePerBody!=null){
-    const evasion=t.groundKind==='was'&&groundWasFlying(t)?rules.wasFlight.evasion:groundAirEvasion(t)??t.eva??0;
+    const evasion=t.groundKind==='was'&&groundWasFlying(t)?groundWasFlightRules(t,rules).evasion:groundAirEvasion(t)??t.eva??0;
     let hit=weapon?.evasionFactor==null?raw:raw*(1-evasion*weapon.evasionFactor);
     // W.A.S. のリアクティブアーマーは、爆弾・赤外線ミサイルの初撃も半分にする（ユーザー決定 2026-11-29）
     if(t.groundKind==='was'&&body?.alive&&!body.groundWasArmorSpent&&hit>0){hit*=rules.wasCombat.reactiveArmor.fixedDamageFactor??.5;body.groundWasArmorSpent=true;}
@@ -2768,7 +2771,7 @@ function groundDamageAmount(t,raw,src,impact,weapon,body=null){
     if(duel&&rules.wasCombat.dogfight.noEvasion)evasion=0;
     else if(groundWasFlying(t)&&weapon?.wasCannon){
       const {cannonEvasionFactor,cannonMaxEvasion}=rules.wasCombat.dogfight;
-      evasion=Math.min(evasion*cannonEvasionFactor,cannonMaxEvasion);
+      evasion=Math.min(evasion*cannonEvasionFactor,unit.cannonMaxEvasion??cannonMaxEvasion);
     }
     if(!impact&&amount>0)armor=groundWasReactiveArmor(body,weapon);
   }

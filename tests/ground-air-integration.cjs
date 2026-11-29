@@ -552,7 +552,7 @@ function nodeChecks(){
     }
     const flight=w.groundWasFlight;
     if(flight?.airEvasion){
-     if(flight.bodies.some(b=>b.vel.length()>groundRuleSet().wasFlight.speed.low+1e-8))return false;
+     if(flight.bodies.some(b=>b.vel.length()>groundWasFlightRules(w).speed.low+1e-8))return false;
      staggered||=flight.bodies.some((b,i)=>i%2===0&&b.slideBoost>0&&flight.bodies[i+1].slideBoost===0);
     }
     if(lead.pass>1){reentered=true;break;}

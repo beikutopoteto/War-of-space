@@ -95,7 +95,7 @@ function groundInfraredStep(){
   }
 }
 function groundInfraredFire(f,targets,aa=false){
-  const rules=groundRuleSet(),weapon=rules.infrared,range=rules.unitTypes[f.groundKind].infraredRangeKm*GROUND_SCALE;
+  const rules=groundRuleSet(),unit=groundUnitRules(f,rules),weapon=rules.infrared,range=unit.infraredRangeKm*GROUND_SCALE;
   const ready=f.bodies.map((body,i)=>({body,i})).filter(({body})=>groundMissileReady(body));
   if(!ready.length)return;
   const candidates=targets.filter(t=>groundInfraredTarget(f,t)&&groundBodiesWithinReach(f,t,range));
@@ -118,12 +118,12 @@ function groundInfraredFire(f,targets,aa=false){
       }
     }
     if(!aim)continue;
-    body.missilesLeft--;body.missileReadyAt=gameSec+weapon.intervalSec*(rules.unitTypes[f.groundKind].infraredIntervalFactor??1);
+    body.missilesLeft--;body.missileReadyAt=gameSec+weapon.intervalSec*(unit.infraredIntervalFactor??1);
     if(aa)f.groundAATarget=aim.t;
     const {t,pos,j,body:targetBody}=aim;
     const duration=THREE.MathUtils.clamp(nearest/(GROUND_SCALE*weapon.flightKmPerSec),...weapon.flightSec);
     const at=groundVisualHitPoint(t,j,pos);
-    const defense=targetBody&&rules.unitTypes[t.groundKind]?.countermeasures;
+    const defense=targetBody&&groundUnitRules(t,rules)?.countermeasures;
     const arrivesAt=gameSec+duration;
     // 仮: 残り0.45秒、短距離では飛翔の最後の4割で妨害を始める。
     const defendsAt=arrivesAt-Math.min(.45,duration*.4);
