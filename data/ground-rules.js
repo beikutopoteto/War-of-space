@@ -49,7 +49,7 @@ window.WOS_GROUND_RULES = {
       back:{idlePower:.4,maxPower:1.35,maxLength:2.4,accelKmSec2:6,yawDegSec:240,maneuver:.65,
         burstSec:.22,reburstSec:1.35,minPixels:.65,detailPixels:3},
       calf:{yawDegSec:[35,180],sideAccelKmSec2:[.7,4],brakeKmSec2:[1.5,5],
-        maxPower:.65,transitionPower:.42,transitionSec:.24,minPixels:5}},
+        maxPower:.65,transitionPower:.42,transitionSec:.24,flightPower:.25,minPixels:1.5 /* 飛行中の弱い噴射と描く下限（ユーザー決定 2026-11-29 案1。前は飛行中0・下限5） */}},
     reactiveArmor:{penetrationRatio:2,refillCost:2,fixedDamageFactor:.5}, // fixedDamageFactor: 爆弾・赤外線ミサイル（決まった打撃の武器）の初撃の倍率（ユーザー決定 2026-11-29）
     topAttackKm:1,
     shotSupplyFactor:1.3, // ユーザー決定 2026-11-28。射撃・対艦ロケットなど撃つときの補給消費倍率（wasFlight の移動・停止消費は変えない）。

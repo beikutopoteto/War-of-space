@@ -585,7 +585,7 @@ function groundMarchPositions(f,lay,now){
    数はすべて仮（docs/menu.md）。turn: 体の長さ1つを部隊の速さで進むあいだに回るラジアン、cap: 回る速さの上限（ラジアン/秒）、rev: 後ろへの速さ
    （部隊の速さに対して）、radius: 装輪の回る半径（体の長さ）、minFwd: 装輪が曲がるあいだも保つ前への速さ、side/back: 徒歩の横・後ろへの速さ、accel: 加速 */
 const GROUND_DRIVE={tankE:'track',tankM:'track',spgE:'track',spgM:'track',aaE:'track',aaM:'track',engE:'track',engM:'track',mlrsM:'track',
-  apcE:'wheel',apcM:'wheel',scoutE:'wheel',scoutM:'wheel',supE:'wheel',supM:'wheel',mlrsE:'wheel',was4:'walk'};
+  apcE:'wheel',apcM:'wheel',scoutE:'wheel',scoutM:'wheel',supE:'wheel',supM:'wheel',mlrsE:'wheel',was4:'walk',wasE:'walk'};
 const GROUND_MOVE={
   gain:1.6,
   track:{turn:.6,cap:4,pivot:55,rev:.4,revMax:3,accel:3,park:.6},
@@ -2325,7 +2325,12 @@ function groundInitUnit(f){
     const mat=base.clone(); base.dispose(); mat.transparent=true; mat.userData.baseOpacity=1;
     const special=groundVisualSpecialKeys(spec.key),geos=new Map([spec.key,...spec.move,...special].map(key=>[key,null]));
     // y: the table's lift of the shape before scaling (the sea assault carriers' waterline, docs/models.md 15.25)
-    for(const key of geos.keys()){ const g=groundShapeGeo(key); if(spec.y)g.translate(0,spec.y,0); geos.set(key,g); }
+    for(const key of geos.keys()){
+      // Keep the pose names used by combat and movement, and pick the matching Earth shape.
+      const shapeKey=spec.key==='wasE'?(WAS_EARTH_KEYS[key]??key):key, g=groundShapeGeo(shapeKey);
+      if(spec.y)g.translate(0,spec.y,0);
+      geos.set(key,g);
+    }
     const geo=geos.get(spec.key),size=spec.size;
     model.userData.material=mat;
     if(special.length)model.userData.special=new Map(special.map(key=>[key,geos.get(key)]));
@@ -2445,7 +2450,8 @@ function groundDraw(){
       const thrust=combat?.thrust,calf=thrust?.calf;
       const liftOff=calf&&f.band==='ground'&&f.bandTo==='cruise'&&groundBandSeconds(f,f.bandTo)-f.bandLeft<calf.transitionSec;
       const touchDown=calf&&f.bandTo==='ground'&&f.bandLeft<calf.transitionSec;
-      const transitionPower=liftOff||touchDown?calf.transitionPower:0;
+      // 飛んでいるあいだ（巡航・低空）は、ふくらはぎも弱く噴き続ける（ユーザー決定 2026-11-29 案1）。
+      const transitionPower=liftOff||touchDown?calf.transitionPower:calf&&f.band!=='ground'?calf.flightPower??0:0;
       const flashEvery=duel?combat.dogfight.pass.flashEverySec:combat?.swarmManeuvers.front.firePass.flashEverySec;
       pose.move.forEach((moves,i)=>{
         const b=f.bodies?.[i],alive=!f.bodies||!!b?.alive,aim=groundVisualKeepAim(f,b,now),body=pose.stand[i];

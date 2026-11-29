@@ -193,14 +193,27 @@ const GFX=(()=>{
         p.m.material.opacity=p.alpha*Math.min(1,v*12)*(1-v)*(1-v*.55); } }
       return alive; }};
   }
-  /* 噴射（W.A.S. の推進器）: 外の青い炎と中の白い芯。group を噴射口に置き、+Z を噴き出す向きに向ける。 */
+  /* 噴射（W.A.S. の推進器）。group を噴射口に置き、+Z を噴き出す向きに向ける。 */
+  const plumeColors={mars:[0x58a6ff,0xa9d6ff,0xffffff,0x9ccfff],earth:[0xff351e,0xff8426,0xffd28a,0xff6529]};
   function plume(s){
-    const group=new THREE.Group(), outer=mesh(geo().cone,mat(0x58a6ff,.5),group), mid=mesh(geo().cone,mat(0xa9d6ff,.8),group), core=mesh(geo().cone,mat(0xffffff,1),group), g=glow(0x9ccfff,group), ph=rnd()*9;
-    for(const m of [outer,mid,core]) m.rotation.y=Math.PI;
-    return {group,update(t,power=1,length=1,detail=true){ const f=1+.12*Math.sin(t*37+ph)+.07*Math.sin(t*61+ph*2), L=s*power*f*length; group.visible=power>.02;
-      outer.scale.set(s*.55,s*.55,L*1.7); mid.visible=core.visible=detail;
-      if(detail){mid.scale.set(s*.36,s*.36,L*1.1);core.scale.set(s*.2,s*.2,L*.55);}
-      g.scale.setScalar(s*(.9+power*.8)*f); g.material.opacity=Math.min(.9,.55+(length-1)*.2); return true; }};
+    const group=new THREE.Group(), [outerColor,midColor,coreColor,glowColor]=plumeColors.mars;
+    const outer=mesh(geo().cone,mat(outerColor,.5),group), mid=mesh(geo().cone,mat(midColor,.8),group);
+    const core=mesh(geo().cone,mat(coreColor,1),group), g=glow(glowColor,group), ph=rnd()*9;
+    const cones=[outer,mid,core], layers=[...cones,g];
+    for(const m of cones) m.rotation.y=Math.PI;
+    let earthStyle=false;
+    return {group,update(t,power=1,length=1,detail=true,earth=false){
+      // A pooled plume may move between models on consecutive frames.
+      if(earth!==earthStyle){
+        const colors=earth?plumeColors.earth:plumeColors.mars;
+        layers.forEach((layer,i)=>layer.material.color.setHex(colors[i]));
+        earthStyle=earth;
+      }
+      const size=s*(earth?.85:1), f=1+.12*Math.sin(t*37+ph)+.07*Math.sin(t*61+ph*2), L=size*power*f*length;
+      group.visible=power>.02;
+      outer.scale.set(size*.55,size*.55,L*1.7); mid.visible=core.visible=detail;
+      if(detail){mid.scale.set(size*.36,size*.36,L*1.1);core.scale.set(size*.2,size*.2,L*.55);}
+      g.scale.setScalar(size*(.9+power*.8)*f); g.material.opacity=Math.min(.9,.55+(length-1)*.2); return true; }};
   }
   // 落下の軌道をたどる煙。粒の数は固定し、落ちた後も最後の煙だけ少し残す。
   function wreckBurn(size,detail){
