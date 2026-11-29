@@ -45,7 +45,7 @@ function nodeChecks(){
  check('88mmと小型艦は25m式、戦艦0.4%、ロケット2%、戦車は20m',`const w=weaponsUnit('was'),s=weaponsUnit('sea',0,-20,0,'ff'),b=weaponsUnit('sea',0,-20,0,'bb'),r=weaponsUnit('guidedRocket');return weaponsClose(groundScatterAtDistance(w,40),.05)&&weaponsClose(groundScatterAtDistance(w,80),.1)&&weaponsClose(groundScatterAtDistance(s,40),.05)&&weaponsClose(groundScatterAtDistance(b,280),.56)&&weaponsClose(groundScatterAtDistance(r,120),1.2)&&groundStrikeRules().vehicle.spread===.08;`);
  check('距離散布は未観測で2倍にせず戦車だけ2倍、爆弾は0',`const f=weaponsUnit('was'),p=new THREE.Vector3(20,0,0);const seen=groundStrikeLaunch(f,p);groundPointSeenBy=()=>false;f.groundStrikeCooldown=0;const blind=groundStrikeLaunch(f,p);const v=weaponsUnit('vehicle',0,-8);const tank=groundStrikeLaunch(v,new THREE.Vector3());return seen&&blind&&seen.spread===blind.spread&&tank.spread===.16;`);
  check('初期値を変えても現在の発射の半径・装填は最大値',`const f=weaponsUnit();groundStrikeRules().artillery.initial={radius:999,reload:999};const s=groundStrikeLaunch(f,new THREE.Vector3());return s.radius===.8&&f.groundStrikeCooldown===8;`);
- check('爆弾は実進入1回で6発、3発目が指定点で2.4ずつ',`const f=weaponsUnit('supportAircraft',0,-50),p=new THREE.Vector3(),shots=[],launch=groundStrikeLaunch;groundStrikeLaunch=(...args)=>{const s=launch(...args);if(s)shots.push(s);return s;};try{if(!groundBombPrepare(f,{point:p}))return false;for(let i=0;i<4000&&(f.groundBombRun||f.groundVolley);i++){gameSec+=.05;groundStep(.05);}const ok=shots.length===6&&shots.every(s=>s.spread===0&&s.dmg===f.dmg)&&shots.every((s,i)=>weaponsClose(s.aim.x,(i-2)*2.4))&&shots.filter(s=>s.label).length===1&&!f.groundBombRun&&!f.groundVolley;if(!ok)throw Error(JSON.stringify({shots:shots.map(s=>({aim:s.aim.toArray(),dmg:s.dmg,spread:s.spread,label:s.label})),run:!!f.groundBombRun,volley:!!f.groundVolley}));return ok;}finally{groundStrikeLaunch=launch;}`);
+ check('爆弾は実進入1回で6発、3発目が指定点で2.4ずつ',`const f=weaponsUnit('supportAircraft',0,-50),p=new THREE.Vector3(),shots=[],launch=groundStrikeLaunch;groundStrikeLaunch=(...args)=>{const s=launch(...args);if(s)shots.push(s);return s;};try{if(!groundBombPrepare(f,{point:p}))return false;for(let i=0;i<4000&&(f.groundBombRun||f.groundVolley);i++){gameSec+=.05;groundStep(.05);}const ok=shots.length===6&&shots.every(s=>s.spread===0&&s.dmg===60&&s.damagePerBody===60&&s.blastRadiusFactor===1)&&shots.every((s,i)=>weaponsClose(s.aim.x,(i-2)*2.4))&&shots.filter(s=>s.label).length===1&&!f.groundBombRun&&!f.groundVolley;if(!ok)throw Error(JSON.stringify({shots:shots.map(s=>({aim:s.aim.toArray(),dmg:s.dmg,spread:s.spread,label:s.label})),run:!!f.groundBombRun,volley:!!f.groundVolley}));return ok;}finally{groundStrikeLaunch=launch;}`);
  check('真下や斜め・盤端の指定でも予定列の3発目は指定点',`const f=weaponsUnit('supportAircraft',0,0);let accepted=0;for(const [x,z] of [[0,0],[-50,20],[80,-50]])for(const [tx,tz] of [[0,0],[-85,0],[80,60]]){f.groundBombRun=null;f.pos.set(x,19.2,z);f.heading.set(1,0,0);f.groundFlightVelocity=null;const p=new THREE.Vector3(tx,0,tz);if(!groundBombPrepare(f,{point:p}))continue;accepted++;const run=f.groundBombRun,c=run.ledger.releaseAim.clone().addScaledVector(run.plan.heading,4.8);if(!weaponsClose(c.x,p.x)||!weaponsClose(c.z,p.z))return false;}return accepted>0;`);
  check('機体の真下を指定しても実進入で3発目が指定点の6発が出る',`const f=weaponsUnit('supportAircraft',0,0),shots=[],launch=groundStrikeLaunch;groundStrikeLaunch=(...args)=>{const s=launch(...args);if(s)shots.push(s);return s;};try{if(!groundBombPrepare(f,{point:new THREE.Vector3()}))return false;for(let i=0;i<4000&&(f.groundBombRun||f.groundVolley);i++){gameSec+=.05;groundStep(.05);}const ok=shots.length===6&&weaponsClose(shots[2].aim.x,0)&&weaponsClose(shots[2].aim.z,0);if(!ok)throw Error(JSON.stringify({aims:shots.map(s=>s.aim.toArray()),pos:f.pos.toArray(),run:f.groundBombRun?.phase,issued:f.groundBombRun?.ledger.issued}));return ok;}finally{groundStrikeLaunch=launch;}`);
  check('爆弾の途中の停止とUndoは未投下分だけを再開し6発で終わる',`const f=weaponsUnit('supportAircraft',0,-50),shots=[],launch=groundStrikeLaunch;groundStrikeLaunch=(...args)=>{const s=launch(...args);if(s)shots.push(s);return s;};try{groundBombPrepare(f,{point:new THREE.Vector3()});for(let i=0;i<4000&&!f.groundVolley;i++){gameSec+=.05;groundStep(.05);}if(shots.length!==1)return false;const ledger=f.groundVolley.ledger;saveUndo([f]);groundClearOrders(f);undo();if(f.groundVolley?.ledger!==ledger||!f.groundBombRun)return false;for(let i=0;i<4000&&(f.groundBombRun||f.groundVolley);i++){gameSec+=.05;groundStep(.05);}return shots.length===6&&ledger.fired.size===6&&!f.groundBombRun&&!f.groundVolley;}finally{groundStrikeLaunch=launch;}`);
@@ -85,8 +85,12 @@ function nodeChecks(){
   });`);
  check('携帯対戦車弾の実被弾は正面より側面で重く、森の待ち伏せは側面扱い',`
   const f=weaponsUnit('infantry',0,-2),t=weaponsUnit('vehicle',1,0),scale=groundRuleSet().combat.damageScale;
-  const hit=()=>{const hp=t.hpPool;groundFireDirect(f,t,1);return hp-t.hpPool;};
-  const want=plate=>2.5*scale*(.03+.97/(1+(plate/700)**4));
+  const hit=()=>{
+   const hp=t.hpPool,random=Math.random;Math.random=()=>.99;
+   try{groundFireDirect(f,t,1);}finally{Math.random=random;}
+   return hp-t.hpPool;
+  };
+  const want=plate=>10*scale*(.03+.97/(1+(plate/700)**4));
   t.heading.set(-1,0,0);const front=hit();
   t.heading.set(0,0,1);const side=hit();
   t.heading.set(-1,0,0);groundForests=[{x:f.pos.x,z:f.pos.z,r:.1}];
@@ -96,8 +100,13 @@ function nodeChecks(){
   const f=weaponsUnit('heavyInfantry'),t=weaponsUnit('vehicle',1,0),apc=weaponsUnit('apc');
   t.heading.set(-1,0,0);const front=groundDirectWeapon(f,t);
   t.heading.set(0,0,1);const side=groundDirectWeapon(f,t);
-  return front.power===7&&weaponsClose(front.armorFactor,.03+.97/(1+(150/2000)**4))&&front.armorFactor===side.armorFactor&&
-   apc.groundMaxHp===225&&groundDirectWeapon(apc,t).power===3;
+  const [rifle]=groundParallelWeapons(f,apc);
+  const missile=groundDirectWeapon(apc,t);
+  for(const body of apc.bodies)body.missilesLeft=0;
+  return front.power===10&&front.fireFactor===10/7&&front.top&&f.groundMaxHp===240&&
+   weaponsClose(front.armorFactor,.03+.97/(1+(150/2000)**4))&&front.armorFactor===side.armorFactor&&
+   !groundParallelWeapons(f,t).length&&rifle?.power===4&&rifle.pen===100&&
+   apc.groundMaxHp===225&&missile.power===10&&missile.top&&groundDirectWeapon(apc,t).power===3;
  `);
  check('爆風の威力表・士気・制圧または衝撃を各兵科の実着弾で確認',`
   op.groundHQ={0:'A',1:'F'};

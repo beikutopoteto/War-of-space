@@ -66,6 +66,11 @@ function groundAirLoiter(f,dt){
 function groundAirMotion(f,dt){
  if(!op.ground||!groundFlyingAircraft(f))return false;
  if(!f.alive){groundBombCancel(f);return true;}
+ if(f.groundAirTransit&&!f.embarked){
+  const step=f.groundAirTransit.stepLeft??dt;
+  delete f.groundAirTransit.stepLeft;
+  return groundAirTransitStep(f,step);
+ }
  if(f.embarked||groundAbsent(f)||f.locked||groundTrainingEnemy(f)||groundStaticTarget(f))return true;
  if(groundAirSquad(f))return f.groundKind==='supportAircraft'?groundSupportStep(f,dt):groundAirSquadStep(f,dt);
  if(!f.groundAirState&&f.groundBombRun)return groundBombApproach(f,dt);
@@ -178,6 +183,7 @@ function groundAirTurnLimit(speed,loadG,rules){
  return rules.turnGravityKmSec2*GROUND_SCALE*Math.sqrt(loadG**2-1)/speed;
 }
 // 指定された向きで進入点へ着く経路。左右の旋回円の接線4通りから最短を選ぶ。
+// 作戦への進入・帰投では margin=null にして盤外も経由できる。
 function groundAirRoute(b,point,yaw,radius,margin){
  if(Math.hypot(point.x-b.pos.x,point.z-b.pos.z)<1e-8&&Math.abs(groundAirAngleDelta(b.yaw,yaw))<1e-8)return {length:0,segments:[]};
  let best=null;
@@ -191,9 +197,85 @@ function groundAirRoute(b,point,yaw,radius,margin){
   const tangent=Math.atan2(dx,dz)-Math.asin(cross/distance),straight=Math.sqrt(distance**2-cross**2);
   const enter=arc(b.yaw,tangent,first),leave=arc(tangent,yaw,last),length=enter+straight+leave;
   const segments=[{left:enter,curve:first/radius},{left:straight,curve:0},{left:leave,curve:last/radius}];
-  if((!best||length<best.length)&&groundAirRouteInside(b,segments,margin))best={length,segments};
+  if((!best||length<best.length)&&(margin===null||groundAirRouteInside(b,segments,margin)))best={length,segments};
  }
  return best;
+}
+
+function groundAirExitPoint(f){
+ const home=groundSites.find(s=>s.id===op.groundHQ?.[f.team])?.pos;
+ const enemy=groundSites.find(s=>s.id===op.groundHQ?.[1-f.team])?.pos;
+ const origin=home||f.home;
+ const outward=new THREE.Vector3();
+ if(home&&enemy)outward.subVectors(home,enemy);
+ else for(const t of fleets)if(t.team===f.team&&t.home)outward.add(t.home);
+ if(outward.setY(0).lengthSq()<1e-8)outward.set(f.team?1:-1,0,0);
+ outward.normalize();
+ const board=groundData().display.board,x=groundMapX(origin.x),z=groundMapY(origin.z);
+ const rayX=outward.x,rayY=-outward.z;
+ let edge=0;
+ for(const [i,[ax,az]] of board.entries()){
+  const [bx,bz]=board[(i+1)%board.length],dx=bx-ax,dz=bz-az;
+  const cross=rayX*dz-rayY*dx;
+  if(Math.abs(cross)<1e-8)continue;
+  const u=((ax-x)*rayY-(az-z)*rayX)/cross;
+  if(u>=0&&u<=1)edge=Math.max(edge,((ax-x)*dz-(az-z)*dx)/cross);
+ }
+ return origin.clone().addScaledVector(outward,(edge+groundSupplyRules().airExitKm)*GROUND_SCALE);
+}
+
+function groundAirStartTransit(f,state,dest,spawn=null){
+ const yaw=groundAirBearing(spawn||f.pos,dest);
+ if(spawn){
+  f.pos.copy(spawn);f.pos.y=groundUnitHeight(f);
+  f.heading.copy(groundAirDirection(yaw));f.march.copy(f.heading);
+  // 盤外で同じ進入点から発進する。機体のHP・兵装は f.bodies に残す。
+  f.groundAirSquad=null;f.groundBodyGeometry=null;
+ }
+ f.groundAirState=state;
+ f.groundAirTransit={dest,yaw,legs:null};
+}
+
+function groundAirTransitStep(f,dt){
+ if(!(Number.isFinite(dt)&&dt>0))return true;
+ const {dest,yaw}=f.groundAirTransit,rules=groundRuleSet().airCombat;
+ const cruise=rules.cruiseKmSec[f.groundKind]*GROUND_SCALE;
+ const track=groundAirSquad(f)?groundAirSquadTrack(f):null;
+ let legs=f.groundAirTransit.legs;
+ if(!legs){
+  const bodies=track?.bodies||[{pos:f.pos.clone(),yaw:Math.atan2(f.heading.x,f.heading.z),
+   pitch:0,speed:cruise,variation:0,turnLoadG:rules.turnLoadG[f.groundKind][0],velocity:new THREE.Vector3()}];
+  legs=f.groundAirTransit.legs=bodies.map((b,i)=>{
+   const [x,z]=f.groundBodySpec?.offsets[i]||[0,0],size=f.groundBodySpec?.size||1;
+   const point=dest.clone().addScaledVector(groundAirDirection(yaw+Math.PI/2),x*size).addScaledVector(groundAirDirection(yaw),z*size);
+   b.engagementSpace=null;b.phase=null;b.route=null;b.nav=null;b.navKey=null;b.turnInward=false;
+   return {b,point,path:groundAirRoute(b,point,yaw,groundAirRouteRadius(b,cruise,rules),null)};
+  });
+ }
+ const live=legs.filter((_,i)=>!f.bodies||f.bodies[i].alive);
+ if(!live.length)return true;
+ const outbound=f.groundAirState==='out',before=f.pos.clone();
+ for(let left=dt;left>1e-8;){
+  const step=Math.min(left,rules.stepSec);left-=step;
+  for(const leg of live){
+   const {b,point}=leg;
+   leg.path??=groundAirRoute(b,point,yaw,groundAirRouteRadius(b,cruise,rules),null);
+   const level=groundAirLevelHeight(f,b);
+   groundAirFly(b,step,cruise,rules,yaw,groundAirPitchTo(b,level),leg.path);
+  }
+  if(live.every(({b,path})=>path?.segments.length===0&&(!outbound||!groundAirInside(b.pos))))break;
+ }
+ const lead=live[0].b;
+ f.pos.set(0,0,0);for(const {b} of live)f.pos.add(b.pos);f.pos.divideScalar(live.length);
+ f.heading.copy(groundAirDirection(lead.yaw));f.march.copy(f.heading);
+ f.groundFlightVelocity=lead.velocity.clone();f.groundBodyGeometry=null;
+ if(track){
+  track.last.copy(f.pos);track.yaw=lead.yaw;track.elapsed+=dt;
+  track.target=null;track.aim=null;track.engagementSpace=null;
+ }
+ groundSupplyMoved(f,before,f.pos);
+ if(live.every(({b,path})=>path?.segments.length===0&&(!outbound||!groundAirInside(b.pos))))groundAirFinishTransit(f);
+ return true;
 }
 function groundAirRouteInside(b,segments,margin){
  const probe={pos:b.pos.clone(),yaw:b.yaw};
@@ -569,6 +651,41 @@ function groundAirStrafeAim(b,t,fallback){
   }
  }
  return positions[b.strafeBody]??fallback;
+}
+function groundAttackGroundPassFire(f,t){
+ const track=groundAirSquadTrack(f),range=groundTargetRange(f,t);
+ const {bombs}=groundRuleSet().unitTypes.attack;
+ for(const [i,flight] of track.bodies.entries()){
+  const aircraft=f.bodies[i];
+  if(!aircraft.alive||!t.alive||flight.phase!=='dive'||flight.ordnanceEntry===flight.entryAim)continue;
+  let hit=groundBodyTarget(f,i,t,range);
+  if(!hit)continue;
+  flight.ordnanceEntry=flight.entryAim;
+  aircraft.bombsLeft??=bombs.perAircraft;
+  let dropped=0;
+  const fire=(weapon)=>{
+   groundVisualDirect(f,i,t,hit.j,hit.from,hit.pos,false,weapon);
+   groundFireDirect(f,t,1/groundBodiesPerPlatoon(f),false,hit.b,weapon);
+   if(!t.alive)hit=null;
+   else if(hit.b&&!hit.b.alive)hit=groundBodyTarget(f,i,t,range);
+  };
+  while(hit&&aircraft.bombsLeft>0&&dropped<bombs.perPass){
+   aircraft.bombsLeft--;dropped++;
+   groundSupplySpend(f,bombs.supplyPerBomb);
+   fire(bombs);
+  }
+  // 投下時の消費は掃射込み。バルカンだけの通過は通常の射撃消費を使う。
+  if(hit){
+   const [vulcan]=groundRuleSet().unitTypes.attack.weapons;
+   for(let j=0;hit&&j<vulcan.burstsPerPass;j++)fire(groundWeaponEvaluate(vulcan,groundWeaponContext(f,t,false,hit)));
+  }
+  groundSupplyShot(f,false,dropped?0:1/f.bodies0);
+ }
+}
+function groundFighterMissileStep(f){
+ const target=f.groundAirSquad?.target;
+ if(target&&f.groundKind==='fighter'&&!f.groundAirState&&!f.locked&&!f.silent&&!f.groundHoldFire&&
+    !groundTrainingEnemy(f)&&!groundStaticTarget(f))groundInfraredFire(f,[target]);
 }
 function groundAirSquadStep(f,dt){
  if(!(Number.isFinite(dt)&&dt>0))return true;

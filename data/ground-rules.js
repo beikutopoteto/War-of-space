@@ -12,6 +12,7 @@ window.WOS_GROUND_RULES = {
   },
   // 距離は km、時間はゲーム秒。重力は 9.8 m/s² を 1ゲーム秒＝60秒で換算。
   airCombat: {
+    moraleFactor:.3, // 航空機からの攻撃で受ける士気の減りの倍率（ユーザー決定 2026-11-29。一度0.5にしてから0.3）
     cruiseKmSec:{fighter:10.5,attack:7.5,supportAircraft:7}, minSpeedFactor:.6, maxSpeedFactor:1.22, speedVariation:.045,
     turnGravityKmSec2:9.8*60**2/1000, turnLoadG:{fighter:[5,7],attack:[3,4],supportAircraft:[1.5,2]}, maxPitchDeg:28, pitchRateDeg:85,
     sectorKm:12, // 仮。航空巡回（#521）と同じ左下 A1 の格子。
@@ -49,7 +50,7 @@ window.WOS_GROUND_RULES = {
         burstSec:.22,reburstSec:1.35,minPixels:.65,detailPixels:3},
       calf:{yawDegSec:[35,180],sideAccelKmSec2:[.7,4],brakeKmSec2:[1.5,5],
         maxPower:.65,transitionPower:.42,transitionSec:.24,minPixels:5}},
-    reactiveArmor:{penetrationRatio:2,refillCost:2},
+    reactiveArmor:{penetrationRatio:2,refillCost:2,fixedDamageFactor:.5}, // fixedDamageFactor: 爆弾・赤外線ミサイル（決まった打撃の武器）の初撃の倍率（ユーザー決定 2026-11-29）
     topAttackKm:1,
     shotSupplyFactor:1.3, // ユーザー決定 2026-11-28。射撃・対艦ロケットなど撃つときの補給消費倍率（wasFlight の移動・停止消費は変えない）。
     autoCruise:{supplyFraction:.3,quietSec:10},
@@ -145,7 +146,7 @@ window.WOS_GROUND_RULES = {
         sniperRiseKm:.072,innerKm:.21,arcRad:.22,dipHeightKm:.032,orbitInsetKm:.06,outerScale:1.12}
     }
   },
-  // 索敵の距離・高さは戦闘単位。高高度の大型支援機は航空機の目視で20 km（80戦闘単位）。全て仮値。
+  // 索敵の距離・高さは戦闘単位。空の部隊が支援機を探知する距離は20 km（80戦闘単位）。距離・高さは仮値。
   sight: { site:30, basic:30, scout:40, concealment:{scout:.5,drone:.5}, supportAircraft:100, highSupportTarget:80, forest:.6, eyeHeight:.35, heightGain:.3, heightForMax:1.2, rayStep:.5, fogStep:2, fogEvery:.5, fogAlpha:110 },
   // 地点攻撃の試作値。距離は戦闘単位。散布は着弾中心の最大ずれ、威力は unitTypes の dmg。
   // 2026-11-17決定の最大値で遊ぶ。initialは将来の研究用データだけで、現在は参照しない。
@@ -157,7 +158,8 @@ window.WOS_GROUND_RULES = {
     was:{delay:5,radius:.4,dmgScale:2,areaRadius:7,reload:12,minScatterDiameter10KmM:25,initial:{radius:.2,reload:18}},
     artillery:{delay:5,radius:.8,dmgScale:2,areaRadius:7,spread:2,reload:8,minScatterDiameter10KmM:25,initial:{radius:.4,reload:12}},
     guidedRocket:{delay:5,radius:1.2,dmgScale:2,areaRadius:7,reload:30,rocketsPerVolley:12,burstInterval:.25,scatterRatio:.02,initial:{radius:.6,burstInterval:.5,reload:45}},
-    supportAircraft:{delay:7,radius:2.4,areaRadius:9,spread:2,reload:10,bombsPerPass:6,initial:{radius:1.2,reload:15,bombsPerPass:4}},
+    // ユーザー決定 2026-11-29: 爆風中心で1体に60。装甲による爆風半径の縮小を外す。
+    supportAircraft:{delay:7,radius:2.4,areaRadius:9,spread:2,reload:10,bombsPerPass:6,damagePerBody:60,blastRadiusFactor:1,initial:{radius:1.2,reload:15,bombsPerPass:4}},
     battleship:{delay:8,radius:1.2,dmgScale:2,areaRadius:10,reload:10,scatterRatio:.004,initial:{radius:.6,reload:15}},
     sea:{delay:8,radius:.48,dmgScale:2,areaRadius:10,reload:10,minScatterDiameter10KmM:25,initial:{radius:.24,reload:15}},
     // 海の艦・橋・未指定兵科の倍率、aiBodiesは仮（#448）。
@@ -187,14 +189,18 @@ window.WOS_GROUND_RULES = {
   engineering: { seconds:20, hp:40, workRange:2.4, bankMarginKm:.12, laneHalfKm:.4 },
   // 地上試作専用。硬さ1点=耐久20の仮換算。宇宙艦の表・倍率は使わない。
   // moraleMax は士気の最大の倍率（max×倍率）。歩兵は他の兵科より士気が高い（ユーザー決定 2026-11-17）。W.A.S. の2は #501 の仮（士気を戻しても正面の戦車1隊に勝つ役割を保つ）。
-  supply: {max:100,moraleMax:{infantry:1.5,heavyInfantry:1.5,commando:1.5,mechanicalAssault:2,was:2},refill:2,refillWait:2,move:2,shot:.5,strike:4,build:.2,giveKm:3,give:4,moraleGiveMax:.8,moraleGiveCost:.5,
+  supply: {max:100,moraleMax:{infantry:3,heavyInfantry:1.5,commando:3,mechanicalAssault:5,was:2} /* 強化歩兵・コマンドは300、機械化突撃兵は500（ユーザー決定 2026-11-29） */,refill:2,refillWait:2,move:2,shot:.5,strike:4,build:.2,giveKm:3,give:4,moraleGiveMax:.8,moraleGiveCost:.5,
     giveStart:.8,approachKm:1,followKm:1.5,giveRepath:1,aiFocusBelow:.5, // 分配の開始割合はユーザー決定、距離・間隔・NPCの割合は仮（#486）
     rearGapKm:.5,retreatSafeKm:5,retreatSearchKm:12,retreatFallbackKm:5,retreatQuietSec:20,retreatCheckSec:1, // #508 の仮値
     terrainMove:{'平地':1,'沼地':3,'山岳':3,'砂漠':2},terrainIdle:['沼地','山岳','砂漠'],idleMorale:.05,
     moraleCut:.5,moraleLoss:2,moraleBodyLoss:.5,dugSec:60, // #501 の仮値
     siteRefill:2,siteMoraleRefill:1.5, // 味方拠点の円の中では補充と士気回復をこの倍に（道路は1倍。ユーザー決定 2026-11-25）
     moraleRefill:2,restWait:5,hitSlow:.65,hitSeconds:2,routArrivalKm:1,routRepath:2,rally:30,
-    aiSupply:25,aiMorale:30,aiResume:60,airIdle:.05,airShot:2,airStrike:8,airReturn:15,airBase:20}, // 全て地上試作の仮値
+    aiSupply:25,aiMorale:30,aiResume:60,airIdle:.05,airShot:2,airStrike:8,airReturn:15,airRepairShare:.5 /* 基地で受けた打撃の半分を修理（ユーザー決定 2026-11-29） */,airGunAfterBombsSec:6 /* 爆弾を撃ち切ってから機銃だけで撃つ時間（仮） */, // 仮
+    airBase:60, // ユーザー決定 2026-11-29
+    airExitKm:3,missileRefillCost:.5}, // 盤外までの距離・補給車の消費（1発分）は仮
+  // 赤外線誘導（ユーザー決定 2026-11-29）。射程・発射間隔・回避の効き・飛翔時間は仮。
+  infrared:{perBody:4,damagePerBody:20,evasionFactor:.5,intervalSec:3,flightKmPerSec:2,flightSec:[.4,3],fx:'missile',air:true},
   // fireRangesKm は武器到達距離（km）の仮値。索敵距離とは独立。
   // direct / indirect:{min,max} は地上・海上、ground / air は航空の対地・対空。
   // aa は航空機以外の自動対空用、airborne は空中 W.A.S. の対地・対空。未指定・0は能力なし。
@@ -215,32 +221,59 @@ window.WOS_GROUND_RULES = {
   unitTypes: {
     // 速さ（ユーザー承認 2026-11-25、値は仮）: 歩く兵科は前の約0.75倍、装甲兵員輸送車 4→3・斥候 4→3.5（装輪は道路で2.5倍）。補給部隊は野原で戦車と並ぶ 2.5→3、無誘導ロケットは自走砲と同じ 1.5→2.5（ユーザー 2026-11-25）。ほかの装軌は前のまま。
     // W.A.S. の歩きは設定の75〜125 km/h に戦闘中の0.7倍で70 km/h（3→4.7、ユーザー 2026-11-25）。航空は仕様が変わるかもしれないので前のまま（仮）。
-    infantry:{name:'強化歩兵',speed:1.5,range:10,hp:160,dmg:2,armor:10,blastMorale:1,weapons:[{power:2,pen:15,morale:1},{power:2.5,pen:700,soft:.15,morale:1,shaped:true}],fireRangesKm:{direct:0.8,aa:0.5}},
-    heavyInfantry:{name:'重強化歩兵',speed:1.1,range:16,hp:200,dmg:4,armor:30,blastMorale:1,weapons:[{power:4,pen:60,morale:1.2},{power:7,pen:2000,soft:.15,morale:1,top:true}],fireRangesKm:{direct:4,aa:6}},
-    commando:{name:'強化コマンド歩兵',speed:1.9,range:10,hp:160,dmg:2,armor:10,blastMorale:1,weapons:[{power:2,pen:15,morale:1},{power:2.5,pen:700,soft:.15,morale:1,shaped:true}],fireRangesKm:{direct:0.8,aa:0.5}},
+    // ユーザー決定 2026-11-29。携帯対戦車・対空ロケットは6ゲーム秒に1発。対空の威力は従来の秒間火力に合わせる。一撃撃破の確率（luckyKill）は仮。
+    infantry:{name:'強化歩兵',speed:1.5,range:10,hp:160,dmg:2,armor:10,blastMorale:1,weapons:[
+      {power:2,pen:15,morale:1},
+      {power:10,pen:700,soft:.15,morale:1,shaped:true,fireFactor:6,luckyKill:.01,fx:'rocket'},
+      {power:12,morale:1,air:true,airOnly:true,fireFactor:6,luckyKill:.01,fx:'rocket'}
+    ],fireRangesKm:{direct:0.8,aa:0.5}},
+    heavyInfantry:{name:'重強化歩兵',speed:1.1,range:16,hp:240 /* 1人20×12人（ユーザー決定 2026-11-29。前は200＝1人約17） */,dmg:4,armor:30,blastMorale:1,weapons:[{power:4,pen:100,morale:1.2,parallel:true} /* 20 mm 級の対装甲ライフル: 威力4・間隔1倍・貫通100（ユーザー決定 2026-11-29: 一度 威力5・間隔0.7倍にしたが、士気を含めると強すぎたので戻した。貫通は前の60から100）。parallel: 対戦車ミサイルと同時に撃つ（ユーザー決定 2026-11-29、案A。戦車には撃たない） */,{power:10,pen:2000,soft:.15,morale:1,top:true,fireFactor:10/7} /* 対戦車ミサイル: 威力10、間隔を10/7倍にして DPS は前の威力7と同じ（ユーザー決定 2026-11-29） */],fireRangesKm:{direct:4,aa:6}},
+    commando:{name:'強化コマンド歩兵',speed:1.9,range:10,hp:160,dmg:2,armor:10,blastMorale:1,weapons:[
+      {power:2,pen:15,morale:1},
+      {power:10,pen:700,soft:.15,morale:1,shaped:true,fireFactor:6,luckyKill:.1,fx:'rocket'},
+      {power:12,morale:1,air:true,airOnly:true,fireFactor:6,luckyKill:.1,fx:'rocket'}
+    ],fireRangesKm:{direct:0.8,aa:0.5}},
     guidedRocket:{name:'無誘導ロケット',speed:2.5,range:30,hp:100,dmg:4,permissionOnly:true,armor:{front:300,side:50,top:40},blastMorale:.7,fireRangesKm:{indirect:{min:0,max:50}}},
-    mechanicalAssault:{name:'機械化突撃兵',speed:2.2,range:10,hp:120,dmg:3,permissionOnly:true,armor:15,blastMorale:1,weapons:[{power:3,pen:25,morale:1},{power:2.5,pen:700,soft:.15,morale:1,shaped:true}],fireRangesKm:{direct:1.2,aa:0.8}},
+    mechanicalAssault:{name:'機械化突撃兵',speed:2.2,range:10,hp:120,dmg:3,permissionOnly:true,armor:15,blastMorale:1,weapons:[
+      {power:3,pen:25,morale:1},
+      {power:10,pen:700,soft:.15,morale:1,shaped:true,fireFactor:6,luckyKill:.005,fx:'rocket'},
+      {power:18,morale:1,air:true,airOnly:true,fireFactor:6,luckyKill:.005,fx:'rocket'}
+    ],fireRangesKm:{direct:1.2,aa:0.8}},
     // 35 mm 連装機関砲1つで空も地上も撃つ（カメラによる自動計算照準。ユーザー決定 2026-11-28、耐久・直射士気軽減・威力・貫通・士気・発射間隔・回避軽減は仮）。
-    mobileAA:{name:'自走対空砲',speed:2.5,range:25,hp:180,dmg:4,armor:{front:300,side:50,top:150},blastMorale:.7,directMorale:.08,weapons:[{power:8,pen:220,morale:.4,fireFactor:.2,burst:1.5,air:true,evasionFactor:.15,barrels:2}] /* 35 mm 連装: 1門3×2門、1回の射撃を長く（power 8、間隔0.2。上面装甲150＝対空なので上を厚く。ユーザー 2026-11-28）。耐久は1両60（小隊180）（ユーザー決定 2026-11-28） */,fireRangesKm:{direct:2,aa:6}},
+    // infraredIntervalFactor: 赤外線ミサイルの発射間隔の倍率。自走対空砲は1.6倍の4.8ゲーム秒（ユーザー決定 2026-11-29: 2倍にしたあと、その0.8倍）
+    mobileAA:{name:'自走対空砲',infraredIntervalFactor:1.6,airMoraleFactor:.1 /* 空からの攻撃で受ける士気の減りは0.1倍（ユーザー決定 2026-11-29） */,speed:2.5,range:25,hp:120,dmg:4,armor:{front:100,side:50,top:100},blastMorale:.7 /* 直射で受ける士気の減りは他の兵科と同じ1倍（ユーザー決定 2026-11-29。前は仮の0.08） */,weapons:[{power:8,groundFactor:.5,pen:220,morale:.4,fireFactor:.2,burst:1.5,air:true,evasionFactor:.15,barrels:2}] /* 35 mm 連装: 1門4×2門で威力8（ユーザー決定 2026-11-29。barrels は見た目だけで打撃に掛けない）。前は、1回の射撃を長く（power 8、間隔0.2。上面装甲150＝対空なので上を厚く。ユーザー 2026-11-28）。耐久は1両40（小隊120）（ユーザー決定 2026-11-29。前は1両60） */,fireRangesKm:{direct:2,aa:6},infraredRangeKm:6},
     vehicle:{name:'主力戦車',speed:3,range:20,hp:250,dmg:5,armor:{front:1800,side:500,top:150,shapedFront:2200},blastMorale:.4,weapons:[{power:5,pen:100,soft:1.6,morale:1.2},{power:6,pen:1800,soft:.2,morale:1.2}],fireRangesKm:{direct:3,aa:1}},
     scout:{name:'斥候',speed:3.5,range:7,hp:80,dmg:1,armor:{front:200,side:60,top:40},blastMorale:.7,weapons:[{power:1,pen:20,morale:1}],fireRangesKm:{direct:0.6}},
-    apc:{name:'装甲兵員輸送車',speed:3,range:8,hp:225,dmg:1,armor:{front:200,side:60,top:40},blastMorale:.7,weapons:[{power:3,pen:200,morale:1.2}],fireRangesKm:{direct:1.5,aa:1}},
+    // ユーザー決定 2026-11-29。対戦車ミサイルは1両4発、間隔2.4ゲーム秒（仮）。主砲は対空時だけ打撃0.3倍。
+    apc:{name:'装甲兵員輸送車',speed:3,range:8,hp:225,dmg:1,armor:{front:200,side:60,top:40},blastMorale:.7,missilesPerBody:4,weapons:[
+      {power:3,pen:200,morale:1.2,airFactor:.3},
+      {power:10,pen:2000,top:true,shaped:true,air:true,limitedAmmo:true,fireFactor:2.4,fx:'missile'}
+    ],fireRangesKm:{direct:1.5,aa:1}},
     engineer:{name:'工兵',speed:2,range:7,hp:100,dmg:1,armor:{front:200,side:60,top:40},blastMorale:.7,weapons:[{power:1,pen:20,morale:1}],fireRangesKm:{direct:0.6}},
     supply:{name:'補給部隊',speed:3,range:0,hp:100,dmg:0,armor:5,blastMorale:1,fireRangesKm:{direct:0}},
     artillery:{name:'自走砲',speed:2.5,range:45,hp:100,dmg:12,armor:{front:300,side:50,top:40},blastMorale:.7,weapons:[{power:6,pen:150,morale:2}],fireRangesKm:{direct:2,indirect:{min:2,max:30}}},
-    fighter:{name:'戦闘機',speed:8,range:20,hp:40,dmg:2,maxPlatoons:1,fireRangesKm:{ground:0,air:2}},
-    attack:{name:'攻撃機',speed:6,range:15,hp:40,dmg:2,maxPlatoons:1,weapons:[{power:2,pen:60,soft:2,morale:1.5},{power:6,pen:1500,soft:.2,morale:1.5,top:true}],fireRangesKm:{ground:10,air:15}},
-    supportAircraft:{name:'広域戦略支援航空機',speed:5,range:20,hp:20,dmg:16,fireRangesKm:{ground:0,air:0}}, // 固定射程なし。段階7の実高度・速度から投下進入を計画（索敵はsightで独立）
+    // 航空機の耐久と回避（ユーザー決定 2026-11-29）: hp は1小隊の合計。1機あたり 戦闘機20（4機）・攻撃機30（4機）・広域支援機70（1機）。回避 0.65・0.4・0.15
+    fighter:{name:'戦闘機',speed:8,range:20,hp:80,evasion:.65,countermeasures:{flaresPerAircraft:5,flareDecoyChance:.7},dmg:2,maxPlatoons:1,fireRangesKm:{ground:0,air:2},infraredRangeKm:8},
+    attack:{name:'攻撃機',speed:6,range:15,hp:120,evasion:.4,countermeasures:{flaresPerAircraft:5,flareDecoyChance:.7},dmg:2,maxPlatoons:1,fireRangesKm:{ground:10,air:15},
+      // ユーザー決定 2026-11-29: 画像・地形照合の誘導爆弾。1機6発、1通過2発、上面へ1発30。
+      // 補給消費3.4は仮。掃射込みで24発を投下すると100から18.4（飛行分を引く前）。
+      bombs:{perAircraft:6,perPass:2,damagePerBody:30,supplyPerBomb:3.4,morale:1.5,fx:'guidedBomb'},
+      // ユーザー決定 2026-11-29: 1通過で歩兵3〜4体。威力80・貫通80・4連射は仮。
+      weapons:[{power:80,pen:80,soft:2,morale:1.5,top:true,burstsPerPass:4}]},
+    supportAircraft:{name:'広域戦略支援航空機',speed:5,range:20,hp:70,evasion:.15,dmg:16,fireRangesKm:{ground:0,air:0}, // 固定射程なし。段階7の実高度・速度から投下進入を計画（索敵はsightで独立）
+      countermeasures:{flaresPerAircraft:9,flareDecoyChance:.7,dircmDamageFactor:.5,initial:{flaresPerAircraft:3}}}, // ユーザー決定 2026-11-29: フレアは最大強化で9（研究の前3。initial は将来の研究用）
     // directFirst: 直接射撃を主とする。間接射撃は地点攻撃の命令のときだけ撃ち（自動交戦・攻撃の命令・敵の自動の地点攻撃では撃たない）、
     // 攻撃の命令と NPC の助攻では直接射撃の距離まで近づく（ユーザー決定 2026-11-19）
     // 装甲と耐久はユーザー決定 2026-11-27。
-    was:{name:'陸戦型 W.A.S.',speed:4.7,range:12,hp:170,dmg:2,directFirst:true,armor:{front:400,side:200,top:150},blastMorale:.7,weapons:[
+    // フレア（ユーザー決定 2026-11-29）: 戦闘機5・攻撃機5・W.A.S. 3（飛んでいる時に使い、歩いている時に補給で戻る）。そらす割合0.7
+    // W.A.S. の武器の士気の倍率は3つとも0.5（ユーザー決定 2026-11-29。一度1にしてから0.5。前は88 mm 砲2・バルカン1.5・対艦ロケット1.5）
+    was:{name:'陸戦型 W.A.S.',countermeasures:{flaresPerAircraft:3,flareDecoyChance:.7},speed:4.7,range:12,hp:170,dmg:2,directFirst:true,armor:{front:400,side:200,top:150},blastMorale:.7,weapons:[
       // 30 mm バルカン（ユーザー決定 2026-11-28）: 威力3・軟目標倍率なし、88 mm・対艦ロケットと同時に独自間隔で撃つ。
-      {power:3,pen:280,morale:1.5,air:true,parallel:true,fx:'gatling'},
+      {power:3,pen:200,morale:.5,air:true,parallel:true,fx:'gatling'} /* 貫通200（ユーザー決定 2026-11-29。現実の新しい30 mm 徹甲弾 約100 mm。前は280） */,
       // 88 mm 砲（ユーザー決定 2026-11-28）: 威力8。貫通900・直射間隔1.5倍（fireFactor）は仮。
-      {power:8,pen:900,morale:2,fireFactor:1.5,wasCannon:true},
-      // 対艦ロケットはユーザー決定 2026-11-27。威力60は仮（ユーザー決定 2026-11-28 で 55 から戻した）。
-      {power:60,pen:2500,soft:.1,morale:1.5,shaped:true,rounds:3,roundInterval:1,reloadSec:5,fx:'rocket'}
+      {power:8,pen:900,morale:.5,fireFactor:1.5,wasCannon:true},
+      // 対艦ロケットはユーザー決定 2026-11-27。威力30（ユーザー決定 2026-11-29: 戦車に2発。戦車のアクティブ防御・爆発反応装甲の分。前は60）。
+      {power:30,pen:2500,soft:.1,morale:.5,shaped:true,rounds:3,roundInterval:1,reloadSec:5,fx:'rocket'}
     ],evasion:.3,fireRangesKm:{direct:3,indirect:{min:1,max:12},aa:6,airborne:{ground:5,air:15}}}
   },
   // 地上・海上専用の仮射程（km）。既存の艦種IDを使い、宇宙側の艦種・性能は変更しない。
@@ -265,7 +298,7 @@ window.WOS_GROUND_RULES = {
       diveInterval:.25,otherHit:.1, // ユーザー決定 2026-11-27
       diveHeightKm:.05,diveOffsetKm:.025,seaAAKm:3, // 仮。落下を始める高さと手前の距離、艦の近接対空。
       replenishSec:30,replenishSupply:.5,aaHit:.5,
-      weapon:{power:5,pen:800,soft:.5,morale:1,top:true},
+      weapon:{power:15,pen:800,soft:.5,morale:1,top:true}, // 自爆の威力15（ユーザー決定 2026-11-29。前は5。戦車1両に約4機）
       npcTargets:['vehicle','artillery','guidedRocket','mobileAA'],
       launchOffsetKm:[.35,.45] // 仮。承認済みの見本と同じ斥候からの前後・左右の間隔。
     },

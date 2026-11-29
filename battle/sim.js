@@ -52,11 +52,11 @@ function detour(p,q,key){ if(!op.body) return null; _sg.set(p,q); const t=_sg.cl
 function detours(p,q,depth=2){ const w=depth>0&&detour(p,q); return w?[...detours(p,w,depth-1),w,...detours(w,q,depth-1)]:[]; }
 function inDebris(u){ for(const c of debris) if(u.pos.distanceTo(c.c)<c.r) return true; return false; }
 function inCloud(u){ for(const c of clouds) if(u.pos.distanceTo(c.c)<c.r) return true; return false; }
-function spotted(u){ if(op.ground)return !u.groundExited&&(u.team===0||groundSeenBy(0,u)); return u.team===0||u.seen; }   // 出口から出た隊（地上の台本）は見せない
+function spotted(u){ if(op.ground)return !groundAbsent(u)&&(u.team===0||groundSeenBy(0,u)); return u.team===0||u.seen; }
 /* デバッグ「敵も常に表示」（prep.js の dbg.reveal、body.dbg-reveal。ユーザー決定 2026-11-20）: 見つけていない敵も味方と同じに描く。
    描くだけで、見つけたかの規則（seen・射撃・AI・クリックで狙えるか＝spotted）は変えない */
 let revealMode=false;
-function shown(u){ return spotted(u)||revealMode&&!(op.ground&&u.groundExited); }
+function shown(u){ return spotted(u)||revealMode&&!(op.ground&&groundAbsent(u)); }
 let fogTimer=0; const FOG_DT=.25;
 function updateFog(){
   if(op.ground){ groundUpdateSight(); return; }
@@ -112,7 +112,10 @@ function randShip(u){ if(u.troop) return u.dots.length?u.dots[(Math.random()*Mat
 
 function damage(t,amt,src,groundImpact=null,groundBody=null,groundHit=null){
   if(op.ground&&src){
-    const allowed=groundImpact?groundStrikeHits(groundImpact,t,src):src.groundDrone?.impact===t||(typeof groundAutoAAHit==='function'&&groundAutoAAHit(src,t))||groundCanFire(src,t)&&groundFireMode(src,t)==='direct';
+    if(groundAbsent(t))return;
+    const allowed=groundImpact?groundStrikeHits(groundImpact,t,src):src.groundDrone?.impact===t||
+      (typeof groundInfraredHit==='function'&&groundInfraredHit(src,t,groundBody,groundHit))||
+      (typeof groundAutoAAHit==='function'&&groundAutoAAHit(src,t))||groundCanFire(src,t)&&groundFireMode(src,t)==='direct';
     if(!allowed)return;
   }
   if(tutorialProtected()&&src&&src.team===1&&t.team===0) return;

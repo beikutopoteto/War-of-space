@@ -159,6 +159,21 @@ function check(ok, label, detail = '') {
     /* 3段: 命令・到着までの射撃・表の全組み合わせ・表示。場面を固定し、打撃で数える。 */
     const bands = await page.evaluate(() => {
       const tick=dt=>step(dt/groundRuleSet().movement.timeScale);
+      const finishEntry=(...planes)=>{
+        for(const f of planes){
+          for(let i=0;i<400&&f.groundAirTransit;i++)groundAirMotion(f,.05);
+          if(f.groundAirState||groundAbsent(f))throw new Error(f.name+'の初期進入が終わらない');
+        }
+      };
+      const aimAir=(f,t)=>{
+        const air=groundAirSquadTrack(f);air.target=t;
+        const target=groundBodyPosition(t,0);
+        for(const b of air.bodies){
+          const dx=target.x-b.pos.x,dz=target.z-b.pos.z;
+          b.yaw=Math.atan2(dx,dz);b.pitch=Math.atan2(groundAirPhysicalY(target)-groundAirPhysicalY(b.pos),Math.hypot(dx,dz));
+          b.phase='dive';b.entryAim=target.clone();
+        }
+      };
       reset({op:'groundExercise2'}); setSpeed(0);
       // 高度専用の固定場面。演習の守備隊には航空を置かない。
       for(const kind of ['fighter','attack']){const spec=op.quick.map(groundUnitSpec).find(f=>f.groundKind===kind),f=makeFleet(1,spec);f.band=spec.band;f.bandLeft=0;fleets.push(f);}
@@ -169,18 +184,24 @@ function check(ok, label, detail = '') {
       setSel([infantry,fighter]); const mixedButtons=buttons(), rejected=!groundSetBand(orderTargets(),'low');
       setSel([fighter,was]); const sharedButtons=buttons();
       const composition=[fleets.filter(f=>f.team===0).length,fleets.filter(f=>f.team===1).length], initial=fighter.band==='high'&&attack.band==='low'&&by('fighter',1).band==='high'&&by('attack',1).band==='low';
+      const offboard=[fighter,attack].every(f=>f.groundAirState==='return'&&groundAbsent(f));
+      finishEntry(fighter,attack);
       fleets.forEach(f=>{f.stance='evade';f.order=null;});
       const at=groundPoint(16,25),victim=by('vehicle',1); attack.pos.copy(at); victim.pos.copy(at).add(new THREE.Vector3(1,0,0));
       // 攻撃機と W.A.S. の射撃を受けても、高度の確認が終わるまで同じ地上目標を維持する。
       for(const b of victim.bodies)b.hp=b.max=1000;
       groundBodySync(victim);victim.groundMaxHp=victim.hpPool;
-      fleets=[attack,victim];victim.groundHoldFire=true;attack.band='low'; attack.order={type:'attack',target:victim};
+      fleets=[attack,victim];victim.groundHoldFire=true;
+      attack.band='low';attack.pos.y=groundUnitHeight(attack);attack.locked=true;
+      attack.order={type:'attack',target:victim};
       const originalDamage=damage,hits=[];
       damage=(t,n,f,...rest)=>{hits.push({kind:f.groundKind,band:f.band,target:t.band,n}); originalDamage(t,n,f,...rest);};
       let delayed,arrived,repeat,groundToAir,lowWas;
       try{
         select(attack); document.querySelector('#groundCommand [data-band="high"]').click();
-        for(let i=0;i<80;i++)tick(.05);
+        // 進入の運動から切り離し、切替途中に射界に入った一通過の実射撃を調べる。
+        for(let i=0;i<79;i++)tick(.05);
+        aimAir(attack,victim);tick(.05);
         delayed=attack.band==='low'&&attack.bandTo==='high'&&hits.length>0&&hits.every(h=>h.band==='low')&&attack.pos.y>groundHeight(attack.pos.x,attack.pos.z);
         const remaining=attack.bandLeft;groundSetBand([attack],'high');repeat=attack.bandLeft===remaining;
         for(let i=0;i<20;i++)tick(.05);
@@ -217,15 +238,6 @@ function check(ok, label, detail = '') {
         f.heading.set(1,0,0);f.groundDeployed=true;f.eva=0;
         return f;
       };
-      const aimAir=(f,t)=>{
-        const air=groundAirSquadTrack(f);air.target=t;
-        const target=groundBodyPosition(t,0);
-        for(const b of air.bodies){
-          const dx=target.x-b.pos.x,dz=target.z-b.pos.z;
-          b.yaw=Math.atan2(dx,dz);b.pitch=Math.atan2(groundAirPhysicalY(target)-groundAirPhysicalY(b.pos),Math.hypot(dx,dz));
-          b.phase='dive';
-        }
-      };
       const fixture=(kind,band,targetBand,distance=1)=>{
         const f=unit(0,kind,band,0),t=unit(1,targetBand==='ground'?'scout':'fighter',targetBand,distance);
         fleets=[f,t];t.locked=t.groundHoldFire=true;
@@ -238,15 +250,19 @@ function check(ok, label, detail = '') {
       };
       const original=damage;
       try{
-        // 各段で実際の体を作り、検証用火力2の1斉射で段別の減衰を確かめる。
+        // 各段の減衰を検証用火力2の斉射で比較し、攻撃機の対地は爆弾とバルカンの通過を調べる。
         for(const [kind,band,expected] of rows)for(const [i,targetBand] of ['ground','low','high'].entries()){
           const {f,t}=fixture(kind,band,targetBand);
           let calls=0;const hp=t.hpPool;damage=(u,n,src,...rest)=>{if(src===f)calls++;original(u,n,src,...rest);};
           groundStep(0);damage=original;
           const factor=expected[i],delta=hp-t.hpPool,autoAA=groundAutoAASource(f)&&targetBand!=='ground';
+          const pass=kind==='attack'&&band==='low'&&targetBand==='ground';
+          const scale=groundRuleSet().combat.damageScale,armor=.03+.97/(1+(40/80)**4);
+          const expectedCalls=pass?4*(2+4):factor>0?f.bodies0:0;
+          const expectedDamage=pass?4*2*30+4*80*armor*scale:2*factor*scale*(targetBand==='ground'?1:1-.65);
           cases++;
-          if(calls!==(factor>0?f.bodies0:0)||Math.abs(delta-2*factor*groundRuleSet().combat.damageScale)>1e-6)
-            failures.push({kind,band,targetBand,calls,delta});
+          if(calls!==expectedCalls||Math.abs(delta-expectedDamage)>1e-6)
+            failures.push({kind,band,targetBand,calls,delta,expectedCalls,expectedDamage});
           if(factor)allowedDamage+=delta;else blockedDamage+=delta;
           if((f.groundAATarget===t)!==!!(factor&&autoAA)||(f.fireTarget===t)!==!!(factor&&!autoAA))
             failures.push({kind,band,targetBand,target:true});
@@ -271,10 +287,12 @@ function check(ok, label, detail = '') {
       }finally{damage=original;fleets=saved;}
       reset({op:'groundExercise2'});setSpeed(0);op={...op,groundHQ:null};
       const plane=fleets.find(f=>f.groundKind==='fighter'), groundWas=fleets.find(f=>f.groundKind==='was');
+      finishEntry(plane);
       plane.pos.copy(groundPoint(14,22));plane.pos.y=groundUnitHeight(plane);
       order(plane,{type:'move',dest:groundPoint(12,3)});let steps=0;while(plane.order&&steps++<4000)tick(.05);
       const arrivedAt=plane.pos.clone(),flight=!plane.order&&groundDistanceTo(plane,{pos:groundPoint(12,3)})<=GROUND_AIR_CONTROL.waypoint+speedOf(plane)*.05;tick(.1);const continued=plane.pos.distanceTo(arrivedAt)>0;
-      groundWas.pos.copy(plane.pos);groundWas.band='low';const noSeaLanding=!groundWasToggle(groundWas)&&groundSetBand([groundWas],'ground');
+      groundWas.pos.copy(arrivedAt);groundWas.band='low';
+      const noSeaLanding=groundPass(groundMapX(arrivedAt.x),groundMapY(arrivedAt.z),'sea')&&!groundWasToggle(groundWas)&&groundSetBand([groundWas],'ground');
       const rendered=plane.groundModel.children.filter(o=>o.isMesh).length, formSize=((groundModelFor(plane.groundKind,plane.side||(plane.team===1?'mars':'earth'))?.offsets.length)||3)*(plane.groundPlatoons||1);
       const logical=plane.band;select(null);
       document.querySelector('#groundView [data-band="low"]').click();
@@ -284,9 +302,9 @@ function check(ok, label, detail = '') {
       document.querySelector('#groundView [data-band="all"]').click();const viewAll=+plane.el.style.opacity===1&&plane.band===logical&&!document.getElementById('alt').hidden;
       const details=document.getElementById('groundAlt');details.open=false;const fold=!details.open;details.open=true;
       reset({op:'charybdis'});const space=!document.getElementById('alt').classList.contains('ground-alt')&&document.getElementById('groundAlt').hidden&&!groundVisuals;
-      return {composition,initial,groundButtons,airButtons,wasButtons,wasHidden,mixedButtons,sharedButtons,rejected,delayed,arrived,repeat,groundToAir,lowWas,cases,failures,blockedDamage,allowedDamage,flight:flight&&continued,noSeaLanding,rendered,formSize,viewLow,viewHigh,viewGround,viewAll,fold,space};
+      return {composition,initial,offboard,groundButtons,airButtons,wasButtons,wasHidden,mixedButtons,sharedButtons,rejected,delayed,arrived,repeat,groundToAir,lowWas,cases,failures,blockedDamage,allowedDamage,flight:flight&&continued,noSeaLanding,rendered,formSize,viewLow,viewHigh,viewGround,viewAll,fold,space};
     });
-    check(bands.composition.join(',')==='11,7'&&bands.initial&&bands.rendered===bands.formSize&&bands.flight&&bands.noSeaLanding, '地上航空: 両軍の戦闘機・攻撃機、試作W.A.S.、編隊（採用の形は4機、従来は3機）と海上移動', JSON.stringify({composition:bands.composition,rendered:bands.rendered,formSize:bands.formSize,flight:bands.flight,noSeaLanding:bands.noSeaLanding}));
+    check(bands.composition.join(',')==='11,7'&&bands.initial&&bands.offboard&&bands.rendered===bands.formSize&&bands.flight&&bands.noSeaLanding, '地上航空: 両軍の戦闘機・攻撃機、試作W.A.S.、盤外進入・編隊・海上移動', JSON.stringify({composition:bands.composition,offboard:bands.offboard,rendered:bands.rendered,formSize:bands.formSize,flight:bands.flight,noSeaLanding:bands.noSeaLanding}));
     check(bands.groundButtons.join(',')==='false,true,true'&&bands.airButtons.every(Boolean)&&bands.wasHidden&&bands.wasButtons.every(Boolean)&&bands.mixedButtons.every(Boolean)&&bands.sharedButtons.every(Boolean)&&bands.rejected&&bands.delayed&&bands.arrived&&bands.repeat&&bands.groundToAir&&bands.lowWas, '地上高度: 戦闘機は自動・共通段だけ命令・到着まで元の段で射撃', JSON.stringify(bands));
     check(bands.cases===39&&!bands.failures.length&&bands.blockedDamage===0&&bands.allowedDamage>0, '地上射撃: 表39通りの打撃・無効な段は0・水平射程', JSON.stringify({cases:bands.cases,failures:bands.failures,blockedDamage:bands.blockedDamage,allowedDamage:bands.allowedDamage}));
     check(bands.viewLow&&bands.viewHigh&&bands.viewGround&&bands.viewAll&&bands.fold&&bands.space, '地上表示: 全部・地上・低・高の濃淡と格子・折り畳み・宇宙へ復帰', JSON.stringify({low:bands.viewLow,high:bands.viewHigh,ground:bands.viewGround,all:bands.viewAll,fold:bands.fold,space:bands.space}));

@@ -4,6 +4,10 @@ function nodeChecks(){
  const {ctx,run}=require('./ground-controls.cjs').createControlsContext(),rows=[];
  const {readFileSync}=require('node:fs');
  run(readFileSync(require.resolve('../battle/loop.js'),'utf8').split('\n').find(line=>line.startsWith('const hash=')));
+ for(const id of ['groundDroneLaunch','groundDroneRecall','groundDroneDive','groundDroneOrbit']){
+  ctx.document.getElementById(id).addEventListener=()=>{};
+ }
+ run(readFileSync(require.resolve('../battle/ground-drone.js'),'utf8'));
  Object.assign(ctx,{chase:null,groundDrillTick:()=>{}});
  run(require('fs').readFileSync(require('path').join(__dirname,'../data/ground-org.js'),'utf8'));
  run(`
@@ -11,7 +15,7 @@ function nodeChecks(){
   realGroundHeight=groundHeight,realGroundSightHeight=groundSightHeight;
  function airSetup(){
   op={id:'groundExercise2',ground:'exercise2',groundHQ:null,groundStaticEnemies:true};fleets=[];groundSites=[];groundTerritory=null;groundSupplyNet=null;over=false;undoStack=[];
-  gameSec=0;revealMode=false;groundVisuals=new THREE.Group();groundVisualDirect=realAirVisualDirect;groundFireDirect=realGroundFireDirect;
+  gameSec=0;revealMode=false;groundFxReset();groundVisuals=new THREE.Group();groundVisualDirect=realAirVisualDirect;groundFireDirect=realGroundFireDirect;
   groundHeight=groundSightHeight=()=>0;groundHeightCacheReset();groundForests=[];groundBuildings=[];groundStrikes=[];groundImpacts=[];groundBallisticReset();groundVolleyReset();
  }
  function airUnit(kind='supportAircraft',x=-50,team=0,n=1){
@@ -32,6 +36,11 @@ function nodeChecks(){
  }
  function airTick(dt=.05){gameSec+=dt;groundStep(dt);}
  function airUntil(pred,seconds=150){for(let t=0;t<seconds&&!pred();t+=.05)groundStep(.05);return pred();}
+ function airGunOnly(...squads){for(const f of squads)for(const b of f.bodies)b.missilesLeft=0;}
+ function airKeepSortie(f){
+  op.groundRuleOverrides={...op.groundRuleOverrides,supply:{airReturn:-1}};
+  if(f.groundKind==='attack')for(const body of f.bodies)body.bombsLeft=100;
+ }
  function airArea(f,count=2){const area={...groundAreaShape([new THREE.Vector3()],1,'bomb-test'),sent:new Map()};f.groundAreaSalvo={area,remaining:count,total:count};return area;}
  function airHQ(){op.groundHQ={0:'A',1:'F'};groundSites=[{id:'A',x:4,y:18,radiusKm:1,owner:0,contested:false,pos:new THREE.Vector3(-80,0,0),captureRadius:.2,captureSec:30,progress:[0,0]}];}
  `);
@@ -40,13 +49,21 @@ function nodeChecks(){
  check('航空2機の投下費用は一斉射全体で一回分、姿勢不適合は消費なし',`const f=airUnit('supportAircraft',-50,0,2),p=new THREE.Vector3();airHQ();const before=f.groundSupply;if(groundVolleyStart(f,{point:p})||f.groundSupply!==before)return false;const plan=groundBombRelease(f,p);f.pos.copy(plan.releasePos);f.heading.copy(plan.heading);if(!groundVolleyStart(f,{point:p})||groundStrikes.length!==2||Math.abs(f.groundSupply-(before-groundSupplyRules().airStrike/6))>1e-8)return false;const ledger=f.groundVolley.ledger;for(let i=0;i<100&&f.groundVolley;i++){f.pos.addScaledVector(f.heading,speedOf(f)*.05);groundStrikeStep(.05);}return ledger.fired.size===12&&Math.abs(f.groundSupply-(before-groundSupplyRules().airStrike))<1e-8;`);
  check('投下中の鉛直速度は実運動を使い水平姿勢まで待つ',`const f=airUnit(),p=new THREE.Vector3(),plan=groundBombRelease(f,p);f.pos.copy(plan.releasePos);f.heading.copy(plan.heading);f.groundFlightVelocity=new THREE.Vector3(5,1,0);const s=groundBombSolution(f);return s&&s.velocityMeters.y===25&&groundStrikeInRange(f,p)&&!groundStrikeCanLaunch(f,p);`);
  check('低高度支援機と盤外・非有限の計画を拒否',`const f=airUnit();f.band='low';if(groundStrikeInRange(f,new THREE.Vector3()))return false;f.band='high';return !groundStrikeInRange(f,new THREE.Vector3(999,0,0))&&!groundStrikeInRange(f,new THREE.Vector3(NaN,0,0));`);
- check('自動進入から2機の実投下へ接続し弾道・威力・再装填を維持',`const f=airUnit('supportAircraft',-50,0,2),p=new THREE.Vector3();groundStrikeCommand([f],p);if(!airUntil(()=>groundStrikes.length===2))return false;return groundStrikes.every(s=>s.flight&&s.flight.origin.distanceTo(f.pos)<1e-7&&s.radius===2.4&&s.dmg===16&&s.flight.velocityMeters.x>0&&s.duration!==7)&&Math.abs(f.groundStrikeCooldown-(10+5*2.4/speedOf(f)))<1e-8&&f.groundBombRun.ledger.issued&&f.groundVolley.ledger.fired.size===2;`);
+ check('自動進入から2機が威力60の爆弾を実投下し弾道・再装填を維持',`const f=airUnit('supportAircraft',-50,0,2),p=new THREE.Vector3();groundStrikeCommand([f],p);if(!airUntil(()=>groundStrikes.length===2))return false;return groundStrikes.every(s=>s.flight&&s.flight.origin.distanceTo(f.pos)<1e-7&&s.radius===2.4&&s.dmg===60&&s.flight.velocityMeters.x>0&&s.duration!==7)&&Math.abs(f.groundStrikeCooldown-(10+5*2.4/speedOf(f)))<1e-8&&f.groundBombRun.ledger.issued&&f.groundVolley.ledger.fired.size===2;`);
  check('盤端の目標も盤内の進入方向を計画して投下する',`const f=airUnit('supportAircraft',-90),p=new THREE.Vector3(-85,0,0);if(groundBombRelease(f,p).releasePos.x>=-96)return false;if(!groundBombPrepare(f,{point:p}))return false;return airUntil(()=>groundStrikes.length===1,180);`);
  check('逆向きからも瞬時旋回せず進入し直して投下する',`const f=airUnit();f.heading.set(-1,0,0);groundBombPrepare(f,{point:new THREE.Vector3()});groundStep(.05);if(f.heading.x>0)return false;return airUntil(()=>groundStrikes.length===1,180);`);
  check('未観測点でも命令でき視界や敵の存在を投下条件にしない',`const f=airUnit(),p=new THREE.Vector3(70,0,0);if(groundPointSeenBy(0,p))return false;groundStrikeCommand([f],p);const first=f.groundBombRun.ledger.releaseAim.clone();return airUntil(()=>groundStrikes.length===1)&&groundStrikes[0].aim.equals(first);`);
  check('実慣性の着弾を狙点へ強制せず発射後の旋回・撃墜から独立',`const f=airUnit();groundBombPrepare(f,{point:new THREE.Vector3()});if(!airUntil(()=>groundStrikes.length===1))return false;const s=groundStrikes[0],p=s.impact.clone(),mid=groundBallisticAt(s.flight,s.duration/2);f.heading.set(0,0,1);f.pos.set(60,40,50);destroyFleet(f,{name:'test'});groundStep(s.duration);return p.distanceTo(s.aim)>.01&&s.impact.equals(p)&&groundBallisticAt(s.flight,s.duration/2).equals(mid)&&groundImpacts.length===1&&!f.groundBombRun;`);
  check('極薄建物が実投下後の落下を遮れば手前で爆発する',`const f=airUnit(),p=new THREE.Vector3(),plan=groundBombRelease(f,p);f.pos.copy(plan.releasePos);f.heading.copy(plan.heading);groundBuildings=[{minX:-10.000001,maxX:-10,minZ:-1,maxZ:1,bottom:0,top:35}];const s=groundStrikeLaunch(f,p);return s&&s.flight.reason==='building'&&s.impact.x<-9.99&&s.impact.y>0&&s.left<plan.fallSeconds;`);
- check('実着弾まで打撃せず着弾で実damageに接続',`const f=airUnit(),enemy=airUnit('infantry',0,1);enemy.band='ground';enemy.pos.y=0;groundBombPrepare(f,{point:new THREE.Vector3()});if(!airUntil(()=>groundStrikes.length===1))return false;const s=groundStrikes[0];groundVolleyCancel(f);f.groundBombRun=null;enemy.pos.copy(s.impact);const hp=enemy.hpPool;groundStep(s.left-.001);if(enemy.hpPool!==hp)return false;groundStep(.001);return enemy.hpPool<hp&&groundImpacts.length===1;`);
+ check('実着弾まで打撃せず戦車に中心60、距離に応じた爆風の打撃',`
+  const f=airUnit(),center=airUnit('vehicle',0,1),edge=airUnit('vehicle',0,1);
+  center.band=edge.band='ground';
+  groundBombPrepare(f,{point:new THREE.Vector3()});if(!airUntil(()=>groundStrikes.length===1))return false;
+  const s=groundStrikes[0];groundVolleyCancel(f);f.groundBombRun=null;
+  center.pos.copy(s.impact);edge.pos.copy(s.impact).x+=s.radius*2/3;
+  groundStep(s.left-.001);if(center.hpPool!==1000||edge.hpPool!==1000)return false;
+  groundStep(.001);return center.hpPool===940&&edge.hpPool===985&&groundImpacts.length===1;
+ `);
  check('範囲の狙点は進入中に再抽選せず投下時に一斉射1回を消費',`const f=airUnit('supportAircraft',-50,0,2),a=airArea(f,2);groundAreaSalvoStep();const run=f.groundBombRun,p=run.ledger.shot.aim.clone();for(let i=0;i<30;i++)groundStep(.05);if(f.groundBombRun!==run||!run.ledger.shot.aim.equals(p)||f.groundAreaSalvo.remaining!==2||a.sent.size)return false;if(!airUntil(()=>a.sent.get(f)===1))return false;return f.groundAreaSalvo.remaining===1&&groundStrikes.length===2&&run.ledger.issued;`);
  check('通常停止で進入・残回数・予約を解除し未発射弾を消費しない',`const f=airUnit(),a=airArea(f);groundAreaSalvoStep();f.queue=[{type:'move',dest:new THREE.Vector3(20,0,0)}];groundClearOrders(f);for(let i=0;i<500;i++)groundStep(.05);return !f.groundBombRun&&!f.groundAreaSalvo&&!f.queue.length&&!groundStrikes.length&&!groundImpacts.length&&!a.sent.size;`);
  check('別命令は爆撃を解除し通常移動だけ実行する',`const f=airUnit();groundBombPrepare(f,{point:new THREE.Vector3()});const before=f.pos.clone();order(f,{type:'move',dest:new THREE.Vector3(-30,0,20)});groundStep(.05);return !f.groundBombRun&&f.order?.type==='move'&&f.pos.distanceTo(before)>.1&&!groundStrikes.length;`);
@@ -57,16 +74,17 @@ function nodeChecks(){
  check('発射済み斉射の帰投復帰は残りだけ維持し装填を巻き戻さない',`const f=airUnit(),a=airArea(f,2);groundAreaSalvoStep();if(!airUntil(()=>a.sent.get(f)===1))return false;if(!airUntil(()=>!f.groundVolley&&!f.groundBombRun))return false;airHQ();f.groundSupply=0;groundStep(.05);if(f.groundAirTask.salvo.remaining!==1||f.groundAirTask.bomb)return false;if(!airUntil(()=>f.groundAirState==='base')||!airUntil(()=>!f.groundAirState,120))return false;return a.sent.get(f)===1&&f.groundAreaSalvo.remaining===1&&!f.groundVolley&&f.groundSupply>90;`);
  check('最終投下の直後だけ予約移動を開始し進入中は消費しない',`const f=airUnit(),a=airArea(f,1);f.queue=[{type:'move',dest:new THREE.Vector3(20,0,20)}];groundAreaSalvoStep();if(!f.queue.length||f.order)return false;if(!airUntil(()=>a.sent.get(f)===1&&!f.groundVolley&&!f.groundBombRun))return false;return !f.queue.length&&f.order?.type==='move'&&!f.groundAreaSalvo&&!f.groundBombRun;`);
  check('支援機への通常の敵攻撃命令も座標を保持して進入・投下する',`const f=airUnit(),t=airUnit('infantry',0,1);t.band='ground';t.pos.y=0;order(f,{type:'attack',target:t});const hp=t.hpPool;if(!airUntil(()=>groundStrikes.length===1))return false;const s=groundStrikes[0];return f.order?.target===t&&s.kind==='supportAircraft'&&Math.abs(s.aim.distanceTo(t.pos)-2*groundStrikeRules().supportAircraft.radius)<1e-7&&t.hpPool===hp&&s.flight;`);
- check('航空中隊は既定・既存編成・作戦指定ともに1小隊4機、耐久40',`
+ check('航空中隊は既定・既存編成・作戦指定ともに1小隊4機、耐久は戦闘機80・攻撃機120（1機20・30、ユーザー決定 2026-11-29）',`
   const org=window.WOS_GROUND_ORG,old=org.normalize({companies:[{id:'old',kind:'attack',platoons:4}]});
   const c=org.addCompany(old,old.battalions[0].id,'fighter');
   org.setPlatoons(old,c.id,4);
   const f=airSquad('fighter',-14,0,'low',4),a=airSquad('attack',0,1,'low',4);
-  return [f,a].every(u=>u.groundPlatoons===1&&u.bodies.length===4&&u.hpPool===40)&&c.platoons===1&&old.companies[0].platoons===1&&
+  return [f,a].every(u=>u.groundPlatoons===1&&u.bodies.length===4&&u.hpPool===(u.groundKind==='fighter'?80:120))&&c.platoons===1&&old.companies[0].platoons===1&&
     org.defaults().companies.filter(u=>['fighter','attack'].includes(u.kind)).every(u=>u.platoons===1);
  `);
  check('対地の各機は低空接近・引き起こし・降下・離脱と別方向からの再進入を行う',`
   const f=airSquad('attack',-26),t=airUnit('vehicle',0,1),rules=groundRuleSet().airCombat,cruise=rules.cruiseKmSec.attack*GROUND_SCALE;
+  airKeepSortie(f);
   t.band='ground';t.pos.y=0;
   const track=groundAirSquadTrack(f),observed=track.bodies.map(()=>({phases:new Set(),dive:[],exit:0,near:Infinity,far:0,climbSpeed:Infinity,diveSpeed:0}));
   const shots=[];groundVisualDirect=(src,i,target,j,from,to)=>{if(src===f)shots.push({i,valid:target===t&&from.equals(groundBodyPosition(f,i))&&groundAirBodyInFront(track.bodies[i],from,{x:to.x,y:.35,z:to.z})&&track.bodies[i].phase==='dive'});};
@@ -99,6 +117,73 @@ function nodeChecks(){
    Math.abs(groundAirAngleDelta(observed[0].dive[0].yaw,observed[1].dive[0].yaw))<.05&&
    Math.abs(groundAirAngleDelta(observed[2].dive[0].yaw,observed[3].dive[0].yaw))<.05;
  `);
+ check('攻撃機4機が戦車中隊へ24発を投下し、爆弾を撃ち切ると盤外で再装填',`
+  airHQ();
+  groundSites.push({...groundSites[0],id:'F',x:44,y:16,owner:1,pos:groundPoint(44,16),progress:[0,0]});
+  const f=airSquad('attack',-26),t=airSquad('vehicle',0,1,'ground',4);
+  const track=groundAirSquadTrack(f),shots=track.bodies.map(()=>new Map());
+  const threshold=groundSupplyRules().airReturn;
+  let dropped=0;
+  groundVisualDirect=(src,i,target,j,from,to,aa,weapon)=>{
+   if(src!==f)return;
+   if(target!==t||!t.bodies[j].alive||track.bodies[i].phase!=='dive')throw Error('通過・照準が不正');
+   if(weapon.fx==='guidedBomb'){
+    const pass=track.bodies[i].entryAim;
+    shots[i].set(pass,(shots[i].get(pass)||0)+1);
+    dropped++;
+   }
+  };
+  order(f,{type:'attack',target:t});
+  const roster=groundSupplyRosterText([f],false);
+  if(!roster.includes('爆弾 24/24')||!roster.includes('フレア 20/20'))return false;
+  for(let n=0;n<1000&&dropped<24&&!f.groundAirState;n++)airTick();
+  if(dropped!==24||shots.some(p=>p.size!==3||[...p.values()].some(count=>count!==2))||
+     f.groundSupply<=threshold||f.groundAirState||groundAliveBodies(t)>=t.bodies0||
+     !groundSupplyRosterText([f],false).includes('爆弾 0/24')){
+   throw Error(JSON.stringify({dropped,shots:shots.map(p=>[...p.values()]),supply:f.groundSupply,state:f.groundAirState,tanks:groundAliveBodies(t)}));
+  }
+  // 撃ち切った直後はまだ帰らず、機銃だけで airGunAfterBombsSec 撃ってから帰る（ユーザー決定 2026-11-29）
+  airTick();
+  if(f.groundAirState)throw Error('撃ち切った直後に帰った');
+  if(!airUntil(()=>f.groundAirState==='out',groundSupplyRules().airGunAfterBombsSec+5))return false;
+  if(f.groundAirState!=='out'||f.groundAirTask?.order?.target!==t||
+     !airUntil(()=>f.groundAirState==='base')||groundAirInside(f.pos)||!groundAbsent(f))return false;
+  const {pos:own}=groundSites[0],{pos:enemy}=groundSites[1],exit=f.groundAirExit;
+  if(exit.x>=own.x||exit.z>=own.z||Math.abs((exit.x-own.x)*(own.z-enemy.z)-(exit.z-own.z)*(own.x-enemy.x))>1e-8)
+    throw Error('敵本営から自軍本営へ向かう線の延長上に帰投点がない');
+  return airUntil(()=>!f.groundAirState,120)&&f.order?.target===t&&
+    f.bodies.every(b=>b.bombsLeft===6)&&groundSupplyRosterText([f],false).includes('爆弾 24/24');
+ `);
+ check('攻撃機は盤外から進入し、撃ち切って帰投すると60秒で元の攻撃に戻る',`
+  const f=airSquad('attack',-40),t=airSquad('vehicle',-14,1,'ground',4),w=airSquad('was',-52,0,'ground');
+  const deployment=f.pos.clone(),wasAt=w.pos.clone();
+  groundAirStartInitial();
+  const exit=f.groundAirExit.clone();
+  if(f.groundAirState!=='return'||!groundAbsent(f)||groundAirInside(exit)||exit.x>=deployment.x||
+     !w.pos.equals(wasAt)||w.groundAirState||groundSupplyStatus(f)!=='進入中')throw Error('初期配置');
+  if(!airUntil(()=>!f.groundAirState,12)||groundAbsent(f)||groundDistanceTo(f,{pos:deployment})>GROUND_SCALE)
+    throw Error(JSON.stringify({stage:'進入',state:f.groundAirState,pos:f.pos,deployment}));
+  if(!groundSeenBy(f.team,t))throw Error('初期進入後の目標を観測できない');
+  order(f,{type:'attack',target:t});
+  f.bodies.forEach((b,i)=>{b.bombsLeft=i===0?2:0;});
+  f.groundSupply=groundSupplyRules().airReturn+7;
+  if(!airUntil(()=>f.groundAirState==='out',18)||f.bodies.some(b=>b.bombsLeft)||
+     groundSupplyStatus(f)!=='帰投中'||f.groundAirTask?.order?.target!==t)
+    throw Error(JSON.stringify({stage:'帰投',state:f.groundAirState,supply:f.groundSupply,bombs:f.bodies.map(b=>b.bombsLeft)}));
+  if(!airUntil(()=>f.groundAirState==='base',12)||!groundAbsent(f)||groundCanSee(f,t)||
+     groundCanSee(t,f)||groundSeenBy(0,f)||Math.abs(f.groundAirLeft-60)>1e-8)
+    throw Error(JSON.stringify({stage:'到着',state:f.groundAirState,left:f.groundAirLeft,pos:f.pos}));
+  const parked=f.pos.clone(),hp=f.hpPool;
+  damage(f,100,t);
+  airTick(59);
+  if(f.groundAirState!=='base'||f.groundAirLeft!==1||!f.pos.equals(parked)||f.hpPool!==hp||
+     groundSupplyStatus(f)!=='補給中（残り 1秒）')throw Error('補給タイマーまたは不在中の被弾');
+  // 補給の終了と最初の飛行は同じ更新。進入は元の端の外から始まる。
+  airTick(.95);airTick(.05);
+  if(f.groundAirState!=='return'||!groundAbsent(f)||groundDistanceTo(f,{pos:exit})>GROUND_SCALE||
+     f.groundSupply!==groundSupplyUnitMax(f)||f.bodies.some(b=>b.bombsLeft!==6))throw Error('補給完了時の盤外再発進');
+  return airUntil(()=>!f.groundAirState,12)&&!groundAbsent(f)&&f.order?.target===t;
+ `);
  check('機ごとに異なる旋回上限は戦闘機5〜7 G、攻撃機3〜4 G',`
   const rules=groundRuleSet().airCombat;
   if(Math.abs(rules.turnGravityKmSec2-35.28)>1e-8)return false;
@@ -117,6 +202,7 @@ function nodeChecks(){
  check('戦闘機は高い位置から2km以内ですれ違いざまに撃って上昇離脱',`
   op.groundRuleOverrides={bands:{heights:{low:1.5*GROUND_SCALE}}};
   const f=airSquad('fighter',-25,0,'high'),t=airSquad('fighter',0,1),track=groundAirSquadTrack(f),shots=[];
+  airGunOnly(f);
   groundVisualDirect=(src,i,target,j,from,to)=>{
    if(src===f)shots.push(target===t&&from.equals(groundBodyPosition(f,i))&&to.equals(groundBodyPosition(t,j))&&
       Math.hypot(from.x-to.x,from.z-to.z)<=8&&track.bodies[i].phase==='dive'&&groundAirBodyInFront(track.bodies[i],from,to));
@@ -130,9 +216,131 @@ function nodeChecks(){
   }
   return groundTargetRange(f,t)===8&&shots.length>0&&shots.every(Boolean)&&t.hpPool<start&&dive&&climb;
  `);
+ check('戦闘機の赤外線ミサイルは空の的だけに1機4発、撃ち切った後も機関砲を撃つ',`
+  op.groundRuleOverrides={bands:{heights:{low:1.5*GROUND_SCALE}}};
+  const f=airSquad('fighter',-25),t=airSquad('fighter',0,1),land=airSquad('vehicle',-24,1,'ground');
+  for(const b of f.bodies.slice(1))b.alive=false;
+  groundBodySync(f);
+  for(const b of t.bodies){b.hp=b.max=1000;b.flaresLeft=0;}
+  groundBodySync(t);
+  const launches=new Set(),hits=[],guns=[];
+  const fire=groundFireDirect;
+  groundFireDirect=(src,target,share,aa,body,weapon)=>{
+   const before=body?.hp;
+   fire(src,target,share,aa,body,weapon);
+   if(src!==f)return;
+   if(weapon?.fx==='missile')hits.push({target,body,at:gameSec,damage:before-body.hp});
+   else if(f.bodies[0].missilesLeft===0)guns.push(gameSec);
+  };
+  f.groundAirSquad=groundAirSquadTrack(f);
+  f.groundAirSquad.target=land;
+  const lead=f.groundAirSquad.bodies[0];
+  lead.phase='dive';lead.pos.copy(land.pos).add(new THREE.Vector3(-2,1,0));
+  land.groundVisible=[true,true];groundFighterMissileStep(f);
+  if(groundInfraredFlights.length||hits.length||f.bodies[0].missilesLeft!==4)return false;
+  f.groundAirSquad=null;f.groundBodyGeometry=null;
+  order(f,{type:'attack',target:t});
+  for(let n=0;n<1000&&!(hits.length===4&&guns.length);n++){
+   airTick();
+   for(const flight of groundInfraredFlights)if(flight.f===f)launches.add(flight);
+  }
+  const fired=[...launches],{infrared}=groundRuleSet();
+  return fired.length===4&&hits.length===4&&f.bodies[0].missilesLeft===0&&guns.length>0&&
+   fired.every((flight,i)=>{
+    const hit=hits[i],launchAt=flight.arrivesAt-flight.duration,prev=fired[i-1];
+    return flight.t===t&&hit.target===t&&hit.body===flight.body&&hit.at>=flight.arrivesAt&&hit.at-flight.arrivesAt<=.05+1e-8&&
+     Math.abs(hit.damage-infrared.damagePerBody*(1-groundAirEvasion(t)*infrared.evasionFactor))<1e-9&&
+     (!prev||launchAt-(prev.arrivesAt-prev.duration)>=infrared.intervalSec-1e-8);
+   })&&
+   groundSupplyRosterText([f],false).includes('ミサイル 0/16')&&
+   groundSupplyRosterText([f],false).includes('フレア 5/20');
+ `);
+ check('支援機は戦車・歩兵・拠点からは見えず、自走対空砲と空の部隊は視界内で探知する',`
+  const t=airSquad('supportAircraft',0,1,'high');
+  const ground=['vehicle','infantry','was'].map(kind=>airSquad(kind,-12,0,'ground'));
+  groundSites=[{owner:0,pos:t.pos.clone().setY(0)}];
+  groundUpdateSight();
+  if(groundSeenBy(0,t)||ground.some(f=>groundCanSee(f,t))||groundSiteSees(groundSiteObservers(0),t))throw Error('地上部隊または拠点が支援機を探知');
+  const aa=airSquad('mobileAA',-12,0,'ground');
+  aa.pos.set(-12,0,0);
+  groundUpdateSight();
+  if(!groundSeenBy(0,t)||!groundCanSee(aa,t))throw Error('自走対空砲が支援機を探知できない');
+  const air=[airSquad('fighter',-12,0,'high'),airSquad('attack',-12,0,'low'),
+   airSquad('supportAircraft',-12,0,'high'),airSquad('was',-12,0,'low'),airUnit('drone',-12)];
+  const unseen=air.filter(f=>!groundCanSee(f,t));
+  if(unseen.length)throw Error('支援機を探知できない航空部隊: '+unseen.map(f=>f.groundKind).join(', '));
+  const body=t.bodies[0];body.flaresLeft=0;
+  // 機体位置は中隊の高度変更に追従するので、中隊の位置だけを動かす。
+  t.band='low';t.pos.y=4*GROUND_SCALE;
+  for(const gun of aa.bodies.slice(1))gun.missilesLeft=0;
+  groundInfraredFire(aa,[t],true);
+  const [flight]=groundInfraredFlights,hp=body.hp;
+  if(groundInfraredFlights.length!==1||flight.body!==body)throw Error('支援機への発射');
+  groundBuildings=[{minX:-7,maxX:-6,minZ:-10,maxZ:10,bottom:0,top:100}];
+  groundUpdateSight();
+  const observers=[aa,...air].filter(f=>groundCanSee(f,t));
+  if(groundSeenBy(0,t)||observers.length)throw Error('遮蔽後も探知: '+observers.map(f=>f.groundKind).join(', '));
+  gameSec=flight.arrivesAt-.001;groundInfraredStep();
+  if(body.hp!==hp)throw Error('着弾前に被弾');
+  gameSec=flight.arrivesAt;groundInfraredStep();
+  const {infrared}=groundRuleSet(),{dircmDamageFactor}=groundRuleSet().unitTypes.supportAircraft.countermeasures;
+  const expected=infrared.damagePerBody*dircmDamageFactor*(1-groundAirEvasion(t)*infrared.evasionFactor);
+  if(groundInfraredFlights.length||Math.abs(hp-body.hp-expected)>=1e-8)throw Error('遮蔽後の着弾: '+(hp-body.hp)+' / '+expected);
+  return true;
+ `);
+ check('赤外線ミサイルはフレアでそらせ、使い切るとDIRCMで半減し、盤外でフレアを補充する',`
+  for(const kind of ['fighter','mobileAA']){
+   airSetup();
+   const aa=kind==='mobileAA',f=airSquad(kind,-12,0,aa?'ground':'high');
+   const t=airSquad('supportAircraft',0,1,'low'),body=t.bodies[0],launcher=f.bodies[0];
+   for(const b of f.bodies.slice(1))b.alive=false;
+   groundBodySync(f);
+   if(aa)f.pos.set(-12,0,0);
+   else{
+    const track=groundAirSquadTrack(f),lead=track.bodies[0];
+    track.target=t;lead.phase='tail';lead.pos.copy(t.pos).x-=12;
+   }
+   groundUpdateSight();
+   const {infrared}=groundRuleSet(),damage=infrared.damagePerBody*(1-groundAirEvasion(t)*infrared.evasionFactor);
+   if(body.flaresLeft!==9||!groundSupplyRosterText([t],false).includes('フレア 9/9'))return false;
+   // 1機4発の試験でフレア切れまで確認するため、残り3回の状態から始める。
+   body.flaresLeft=3;
+   const random=Math.random,rolls=[.69,.7,0],interval=infrared.intervalSec*(groundRuleSet().unitTypes[kind].infraredIntervalFactor??1);
+   Math.random=()=>{if(!rolls.length)throw Error('DIRCMで抽選された');return rolls.shift();};
+   try{
+    for(const [i,expected] of [0,damage,0,damage*.5].entries()){
+     const before=body.hp,launchAt=gameSec;
+     if(aa)groundInfraredFire(f,[t],true);
+     else groundFighterMissileStep(f);
+     const [flight]=groundInfraredFlights;
+     if(groundInfraredFlights.length!==1||flight.body!==body||launcher.missilesLeft!==3-i||
+        body.flaresLeft!==Math.max(0,3-i)||body.hp!==before)return false;
+     gameSec=flight.defendsAt;groundInfraredStep();
+     if(body.hp!==before||body.flaresLeft!==Math.max(0,2-i)||
+        flight.countermeasure?.kind!==(i<3?'flare':'dircm')||!!flight.decoy!==(i<3&&expected===0))return false;
+     gameSec=flight.arrivesAt-.001;groundInfraredStep();
+     if(body.hp!==before)return false;
+     gameSec=flight.arrivesAt;groundInfraredStep();
+     if(groundInfraredFlights.length||Math.abs(before-body.hp-expected)>1e-8)return false;
+     gameSec=launchAt+interval;
+    }
+   }finally{Math.random=random;}
+   if(rolls.length||!groundSupplyRosterText([t],false).includes('フレア 0/9'))return false;
+   const damaged=body.hp;
+   t.groundAirResume=t.pos.clone();t.groundAirExit=groundAirExitPoint(t);
+   t.pos.copy(t.groundAirExit);t.groundAirState='base';t.groundAirLeft=groundSupplyRules().airBase;
+   groundAirStep(t,t.groundAirLeft-1);
+   if(body.flaresLeft!==0||body.hp!==damaged||t.groundAirState!=='base')return false;
+   groundAirStep(t,1);
+   if(t.groundAirState!=='return'||body.flaresLeft!==9||body.hp!==damaged+(body.max-damaged)*.5||
+      !groundSupplyRosterText([t],false).includes('フレア 9/9'))return false;
+  }
+  return true;
+ `);
  check('戦闘機は空戦で低高度の段に移り1.5〜6 kmで双方が撃ち、終了後は高高度に戻る',`
   op.groundStaticEnemies=false;
   const f=airSquad('fighter',-14),t=airSquad('fighter',14,1),squads=[f,t];
+  airGunOnly(f,t);
   const floor=1.5*GROUND_SCALE,ceiling=6*GROUND_SCALE,passes=new Map();
   const level=(squad,y)=>groundAirSquadTrack(squad).bodies.every(b=>Math.abs(b.pos.y-y)<.01);
   if(squads.some(squad=>squad.band!=='high'||!level(squad,40)))return false;
@@ -183,6 +391,8 @@ function nodeChecks(){
   for(const kind of ['fighter','attack']){
    airSetup();op.groundStaticEnemies=false;
    const f=airSquad(kind,kind==='fighter'?-14:28),t=kind==='fighter'?airSquad('fighter',14,1):airUnit('vehicle',60,1);
+   airKeepSortie(f);
+   if(kind==='fighter')airGunOnly(f,t);
    if(kind==='attack'){t.band='ground';t.pos.y=0;}
    groundUpdateSight();order(f,{type:'attack',target:t});
    if(kind==='fighter')order(t,{type:'attack',target:f});
@@ -458,6 +668,7 @@ function nodeChecks(){
  check('戦闘機は高高度の支援機を10ゲーム秒以内に後方から撃ち、離脱・再進入する',`
   op.groundStaticEnemies=false;
   const f=airSquad('fighter',-38),t=airSquad('supportAircraft',-10,1,'high');
+  airGunOnly(f);
   t.heading.set(1,0,0);
   const track=groundAirSquadTrack(f),support=groundAirSquadTrack(t).bodies[0],rules=groundRuleSet().airCombat;
   const prior=track.bodies.map(b=>b.yaw),shots=[];

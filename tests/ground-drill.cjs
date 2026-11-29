@@ -25,7 +25,7 @@ function drillAdvance(){
   for(let i=0;i<Math.ceil(limit/.05)&&!over&&tutorial.step===before;i++){
     const positions=fleets.filter(f=>f.team===1).map(f=>[f,f.pos.clone()]);step(.05);
     // 次の手順を準備する明示的な配置替えは除く。各手順の実時間中は一切動かない。
-    if(tutorial.step===before)for(const [f,p] of positions)if(!f.pos.equals(p))globalThis.npcTutorialMotion=(globalThis.npcTutorialMotion||0)+1;
+    if(tutorial.step===before)for(const [f,p] of positions)if(!f.pos.equals(p)){globalThis.npcTutorialMotion=(globalThis.npcTutorialMotion||0)+1;(globalThis.npcTutorialMoved||=new Set()).add(f.groundKind+':'+r.name+':'+(f.groundAirState||f.groundAirTransit?'air':'')+':'+(f.order?.type||''));}
   }
   if(!over&&tutorial.step===before)throw new Error('手順が進まない: '+r.name+' '+JSON.stringify({pos:f.pos,order:f.order?.type,visible:r.target&&shown(groundDrillUnit(r.target)),message:groundTransportMessage}));
   if(over&&outcome!==true)throw new Error('案内どおりの操作で敗北: '+r.name);
@@ -172,7 +172,7 @@ async function checkGroundDrill(page,check){
       if(!await performDrillAction(page))throw new Error('案内の操作が失敗: '+i);
       times.push(await page.evaluate(()=>drillAdvance()));
     }
-    check(await page.evaluate(()=>over&&outcome===true&&tutorial.complete&&tut2Hits===0&&tutorial.times.length===26&&!(globalThis.npcTutorialMotion||0)&&Object.keys(npcDebug()).length===0),'チュートリアル2: 全26手順勝利・敵打撃0・敵移動0・NPC無効');
+    check(await page.evaluate(()=>over&&outcome===true&&tutorial.complete&&tut2Hits===0&&tutorial.times.length===26&&!(globalThis.npcTutorialMotion||0)&&Object.keys(npcDebug()).length===0),'チュートリアル2: 全26手順勝利・敵打撃0・敵移動0・NPC無効',await page.evaluate(()=>JSON.stringify({over,outcome,complete:tutorial.complete,hits:tut2Hits,steps:tutorial.times.length,motion:globalThis.npcTutorialMotion||0,npc:Object.keys(npcDebug()).length,moved:[...(globalThis.npcTutorialMoved||[])]})));
     await page.waitForSelector('#result:not([hidden])');
     check(await page.evaluate(base=>{const s=JSON.parse(localStorage.getItem('wos.save.v1'));return s.prog.funds===base+100&&s.prog.cleared.includes('tutorial2')&&!s.prog.cleared.includes('baikonur')&&document.getElementById('result').textContent.includes('資金 +100');},funds),'チュートリアル2: 初回100・専用クリアを保存');
     await page.evaluate(()=>{reset({op:'baikonur',tutorial:true});if(talking)endTalk();setSpeed(0);});

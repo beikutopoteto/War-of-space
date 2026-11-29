@@ -100,7 +100,7 @@ async function checkGroundCapture(page, check) {
       try{groundStep(.05);}finally{damage=real;}
       return calls>0&&valid&&Math.abs(before-victim.hpPool-expected)<1e-7;
     };
-    const heavyHit=matchupHit(heavy,target,7,2000,150,1);
+    const heavyHit=matchupHit(heavy,target,10,2000,150,1);
     const enemyInfantry=savedFleets.find(f=>f.team===1&&f.groundKind==='infantry');
     fleets=[tank,enemyInfantry];tank.stance=enemyInfantry.stance='evade';tank.pos.copy(enemyInfantry.pos);tank.order={type:'attack',target:enemyInfantry};
     const tankHit=matchupHit(tank,enemyInfantry,8,100,10,1.2);

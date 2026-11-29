@@ -23,9 +23,9 @@ function nodeChecks(){
   check(`(()=>{const o=G.defaults();o.battalions[0].companies=['gc1','gc1','missing','gc2','gc3','gc4','gc5'];o.battalions[1].companies=['gc4','gc5'];const n=G.normalize(o);return n.battalions[0].companies.join() === 'gc1,gc2,gc3,gc4'&&n.battalions[1].companies.join()==='gc5';})()`);
   check(`(()=>{const o=G.defaults();o.companies=[o.companies[2],o.companies[0]];o.companies[0].kind='scout';const before=JSON.stringify(o),s=G.sortie(o);return s.fleets[0].companyId==='gc3'&&s.fleets[0].groundKind==='scout'&&s.fleets[1].companyId==='gc1'&&JSON.stringify(o)===before;})()`);
   // 小隊の数（2026-11-18）: 無い・範囲外は直す。どの大隊にも入っていない中隊は新しい大隊へ。行の追加・兵科・小隊の数。
-  check(`(()=>{const o=G.defaults();o.companies.forEach(c=>delete c.platoons);o.companies[1].platoons=9;o.companies[2].platoons=0;const n=G.normalize(o);return n.companies[0].platoons===4&&n.companies[1].platoons===4&&n.companies[2].platoons===1;})()`);
+  check(`(()=>{const o=G.defaults();o.companies.forEach(c=>delete c.platoons);o.companies[1].platoons=9;o.companies[2].platoons=0;const n=G.normalize(o);return n.companies[0].platoons===4&&n.companies[1].platoons===4&&n.companies[2].platoons===1&&n.companies[3].platoons===1&&n.companies[4].platoons===1;})()`);
   check(`(()=>{const o=G.defaults();o.companies.push({id:'gc7',name:'迷子',kind:'scout'},{id:'gc8',name:'迷子2',kind:'artillery',platoons:2});const n=G.normalize(o),b=n.battalions.find(b=>b.companies.includes('gc7'));return n.battalions.length===3&&b&&b.companies.join()==='gc7,gc8'&&b.name==='第3 大隊'&&!n.brigades[0].battalions.includes(b.id)&&n.companies.find(c=>c.id==='gc8').platoons===2;})()`);
-  check(`(()=>{const o=G.defaults(),c=G.addCompany(o,'gb1','artillery'),first={platoons:c.platoons,name:c.name};const full=G.addCompany(o,'gb1','infantry');const kind=G.setKind(o,c.id,'guidedRocket'),pl=G.setPlatoons(o,c.id,2);return !full&&first.platoons===4&&first.name==='第7 自走砲中隊'&&c.name==='第7 無誘導ロケット中隊'&&kind&&pl&&c.platoons===2&&o.battalions[0].companies.length===4&&G.platoonsOf(G.companiesOf(o,'brigades','gr1'))===26;})()`);
+  check(`(()=>{const o=G.defaults(),c=G.addCompany(o,'gb1','artillery'),first={platoons:c.platoons,name:c.name};const full=G.addCompany(o,'gb1','infantry');const kind=G.setKind(o,c.id,'guidedRocket'),pl=G.setPlatoons(o,c.id,2);return !full&&first.platoons===4&&first.name==='第7 自走砲中隊'&&c.name==='第7 無誘導ロケット中隊'&&kind&&pl&&c.platoons===2&&o.battalions[0].companies.length===4&&G.platoonsOf(G.companiesOf(o,'brigades','gr1'))===20;})()`);
   check(`(()=>{const o=G.defaults();G.setKind(o,'gc1','scout');return o.companies[0].name==='第1 戦車中隊'&&o.companies[0].kind==='scout';})()`);
   // クイック出撃の編成（ユーザーの指示 2026-11-21）: 歩兵と自走砲／戦車・補給・重歩兵・APC／それ以外 の3大隊を1旅団に。あふれは次の大隊・旅団へ。
   check(`(()=>{const q=WOS_DATA.operations.find(o=>o.id==='baikonur').quick.map((u,i)=>({id:'u'+i,kind:u.kind})),o=G.quickOrg(q),k=b=>b.companies.map(id=>q.find(c=>c.id===id).kind).sort().join();
@@ -101,6 +101,11 @@ async function checkGroundOrg(page,check){
     check(await page.locator('#roster [data-level="battalions"]').count()===2,'地上編成: 旅団→大隊→中隊を再展開');
     // 旅団・大隊の見出しの「全自動／全命令／全混在」（宇宙の戦区軍と同じ。ユーザーの指示 2026-11-21）
     const stance=await page.evaluate(()=>{
+      // 進入中は命令対象外。一括切替では配下の航空隊も進入を済ませる。
+      for(const f of fleets.filter(f=>f.team===0&&f.groundAirTransit)){
+        for(let i=0;i<400&&f.groundAirTransit;i++)groundAirMotion(f,.05);
+        if(f.groundAirState)throw new Error(f.name+'の初期進入が終わらない');
+      }
       fleets.forEach(f=>f.stance='engage');buildRoster();updateRoster();
       const brigade=groundOrg.brigades[0],[b1,b2]=brigade.battalions,mine=groundMembers('brigades',brigade.id);
       const btn=(level,id)=>document.querySelector(`[data-level="${level}"][data-id="${id}"] > .ground-rhead .rgStance`);

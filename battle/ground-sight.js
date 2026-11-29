@@ -150,8 +150,10 @@ function groundAirSightPoints(f){
 function groundCanSee(f,t){
   if(groundAbsent(f)||groundAbsent(t))return false;
   if(!f.alive||!t.alive||f.embarked||t.embarked||f.team===t.team)return false;
-  const largeHighTarget=groundFlyingAircraft(f)&&t.groundKind==='supportAircraft'&&t.band==='high';
-  const range=Math.max(groundSightRange(f),largeHighTarget?groundSightRules().highSupportTarget:0)*groundConcealment(t);
+  const support=t.groundKind==='supportAircraft';
+  const airborne=support&&(groundFlyingAircraft(f)||groundWasFlying(f)||f.groundKind==='drone');
+  if(support&&!airborne&&f.groundKind!=='mobileAA')return false;
+  const range=(airborne?groundSightRules().highSupportTarget:groundSightRange(f))*groundConcealment(t);
   if(!groundAirSquad(f)&&!groundAirSquad(t))return groundDistanceTo(f,t)<=range&&groundLineOfSight(f,t);
   if(!groundBodiesWithinReach(f,t,range))return false;
   const targets=groundAirSightPoints(t);
@@ -171,7 +173,7 @@ function groundSiteObservers(team){
   return (typeof groundSites==='undefined'?[]:groundSites).filter(s=>s.owner===team).map(s=>({eye:{x:s.pos.x,z:s.pos.z,y:Math.max(groundSightHeight(s.pos.x,s.pos.z),groundSiteRoof(s))+r.eyeHeight},range:r.site}));
 }
 function groundSiteSees(observers,t){
-  if(!observers.length||groundAbsent(t)||!t.alive||t.embarked)return false;
+  if(!observers.length||t.groundKind==='supportAircraft'||groundAbsent(t)||!t.alive||t.embarked)return false;
   const eyes=groundAirSightPoints(t),range=groundConcealment(t);
   return observers.some(o=>eyes.some(eye=>Math.hypot(eye.x-o.eye.x,eye.z-o.eye.z)<=o.range*range&&groundClearLine(o.eye,eye)));
 }
@@ -236,7 +238,7 @@ function groundSightInit(){
 function groundFogDraw(force=false){
   const fog=groundFog;if(!fog||!force&&gameSec<fog.next)return;
   const d=groundData(),r=groundRuleSet().sight,{width,height}=fog.canvas,raw=fog.pixels.data;
-  const observers=fleets.filter(f=>f.alive&&f.team===0&&!f.embarked&&!f.groundExited).map(f=>({eye:groundEye(f),range:groundSightRange(f)})).concat(groundSiteObservers(0));
+  const observers=fleets.filter(f=>f.alive&&f.team===0&&!f.embarked&&!groundAbsent(f)).map(f=>({eye:groundEye(f),range:groundSightRange(f)})).concat(groundSiteObservers(0));
   groundSightGrid();
   const last=fog.last;
   fog.next=gameSec+r.fogEvery;

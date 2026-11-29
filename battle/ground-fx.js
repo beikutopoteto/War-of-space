@@ -93,6 +93,41 @@ const GFX=(()=>{
       for(const b of balls){ const e=ease(t/.45); b.m.visible=t<1.5; b.m.position.copy(b.d).multiplyScalar(s*e); b.m.scale.setScalar(s*b.k*(.4+e*.8)); b.m.rotation.y=t; b.m.material.opacity=.8*Math.max(0,1-t/1.5); }
       spark?.(t); return t<1.5; }};
   }
+  function flare(path,size,life){
+    const group=new THREE.Group(),fire=glow(0xfff5dc,group);
+    const trail=Array.from({length:6},()=>new THREE.Sprite(new THREE.SpriteMaterial({
+      map:tex().smoke,color:0xd8d7d4,transparent:true,depthWrite:false,toneMapped:false
+    })));
+    group.add(...trail);
+    return {group,update(t){
+      const fade=Math.max(0,1-t/life);
+      fire.position.copy(path(t));
+      fire.scale.setScalar(size*(.6+.4*fade));
+      fire.material.opacity=Math.sqrt(fade);
+      for(const [i,puff] of trail.entries()){
+        const age=t-(i+1)*.045;
+        puff.visible=age>=0;
+        if(!puff.visible)continue;
+        puff.position.copy(path(age));
+        puff.position.y+=size*i*.035;
+        puff.scale.setScalar(size*(.45+i*.12));
+        puff.material.opacity=fade*(.46-i*.06);
+      }
+      return t<life;
+    }};
+  }
+  function infraredBeam(origin,target,life){
+    const group=new THREE.Group();
+    const ray=mesh(geo().cross,mat(0xff3030,1,true),group);
+    return {group,update(t){
+      const from=origin(),to=target(t);
+      group.position.copy(from);
+      if(from.distanceToSquared(to)>1e-10)group.lookAt(to);
+      ray.scale.set(.012,.012,from.distanceTo(to));
+      ray.material.opacity=.9*Math.max(0,Math.sin(t*8*Math.PI*2+.8));
+      return t<life;
+    }};
+  }
   /* 砲口の光: 前へ伸びる炎（外と芯）、横へ吹く短い炎（side: 砲口制退器のある大きな砲）、丸い光、前へ飛ぶ火花、あとに砲煙。
      s: 大きさ。group を砲口に置き、+Z を撃つ向きに向ける。smokeK: 砲煙の量 */
   function muzzle(s,{smokeK=0,life=.11,side=false,detail=true}={}){
@@ -230,5 +265,5 @@ const GFX=(()=>{
   // #504・#525 の見本の値（仮）。1回の連射0.8秒・16発（0.05秒間隔）で射撃間隔1秒に収める。損害は地上戦の規則が持つ。
   const gatling={rounds:16,burst:.8,tracer:.03,fly:.14,flash:.09,flashLife:.06,flashMin:.8,flashMax:1.2,
     spread:.18,spreadHeightBias:.3,hit:.12,hitEvery:2,hitLife:.5};
-  return {smoke,blast,hit,airBurst,muzzle,shot,plume,wreckBurn,wreckTrail,tank,gatling,rocketSmokeSec:4.6,visualRandom:rnd};
+  return {smoke,blast,hit,airBurst,flare,infraredBeam,muzzle,shot,plume,wreckBurn,wreckTrail,tank,gatling,rocketSmokeSec:4.6,visualRandom:rnd};
 })();

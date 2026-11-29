@@ -110,11 +110,15 @@ async function checkGroundForces(page,check){
     WOS.start({op:'baikonur',groundOrg:WOS_GROUND_ORG.defaults()});setSpeed(0);
     const site=groundData().sites.find(s=>s.id==='A');
     return fleets.filter(f=>f.team===0&&!f.embarked&&f.groundKind!=='sea').map(f=>{
-      const x=groundMapX(f.pos.x),y=groundMapY(f.pos.z);
-      return {name:f.name,kind:f.groundKind,at:[x,y],distanceKm:Math.hypot(x-site.x,y-site.y),passable:groundPass(x,y,groundMoveKind(f)),alt:f.pos.y};
+      const air=groundSupplyAir(f),pos=air?f.groundAirTransit?.dest:f.pos;
+      if(!pos)throw new Error(f.name+'の初期進入先がない');
+      const x=groundMapX(pos.x),y=groundMapY(pos.z);
+      return {name:f.name,kind:f.groundKind,at:[x,y],distanceKm:Math.hypot(x-site.x,y-site.y),passable:groundPass(x,y,groundMoveKind(f)),alt:pos.y,
+        entryValid:!air||f.groundAirState==='return'&&groundAbsent(f)};
     });
   });
-  check(placement.length===6&&placement.every(p=>p.distanceKm<=8&&p.passable),'編成の開始位置: 全6中隊がAから8km内で通行可能');
+  check(placement.length===6&&placement.every(p=>p.distanceKm<=8&&p.passable&&p.entryValid),'編成の配備先: 全6中隊がAから8km内で通行可能、航空は盤外から進入');
+  fs.mkdirSync(path.join(__dirname,'../test-results'),{recursive:true});
   fs.writeFileSync(path.join(__dirname,'../test-results/forces-placement.json'),JSON.stringify(placement,null,2)+'\n');
 }
 function seedSupplySortie({penalty=false,oversize=false,free=false}={}){
@@ -192,30 +196,30 @@ async function checkGroundSupplyLimit(page,check){
       const chosen=selected.join()===Array.from({length:12},(_,i)=>'test'+i).join()&&groundOrg.battalions.length===3;
       const near=(a,b)=>Math.abs(a-b)<1e-6;
       const initial=fleets.filter(f=>f.team===0).every(f=>(!Number.isFinite(f.groundSupply)||near(f.groundSupply,80))&&
-        (!Number.isFinite(f.groundMorale)||near(f.groundMorale,.8*groundMoraleMax(f))))&&near(infantry.groundMorale,120)&&near(air.groundSupply,80);
+        (!Number.isFinite(f.groundMorale)||near(f.groundMorale,.8*groundMoraleMax(f))))&&near(infantry.groundMorale,240)&&near(groundMoraleMax(infantry),300)&&near(air.groundSupply,80);
       const enemy=fleets.filter(f=>f.team===1).every(f=>f.groundSupply===100&&(!Number.isFinite(f.groundMorale)||f.groundMorale===groundMoraleMax(f)));
       const bars=groundSupplyReadings([infantry]).every(r=>r.value===80)&&near(groundSupplyAttackFactor(infantry),.81)&&near(groundSupplySpeedFactor(infantry),.94);
       const hud=document.getElementById('groundSupplyStatus').textContent.startsWith('補給限界 超過 −20%');
       const hq=groundSites.find(s=>s.id===op.groundHQ[0]);
-      infantry.pos.copy(hq.pos);infantry.groundSupply=78;infantry.groundMorale=118;
+      infantry.pos.copy(hq.pos);infantry.groundSupply=78;infantry.groundMorale=238;
       groundSupplyAfter(10);
-      const refill=near(infantry.groundSupply,80)&&near(infantry.groundMorale,120);
+      const refill=near(infantry.groundSupply,80)&&near(infantry.groundMorale,240);
       const away=groundPoint(20,50);
-      infantry.pos.copy(away);infantry.groundMorale=94;
+      infantry.pos.copy(away);infantry.groundMorale=190;
       const at=groundSupplyAt(infantry);
       groundSupplyAfter(10);
-      const awayRest=at.owner!==0&&!at.contested&&near(infantry.groundMorale,96);
+      const awayRest=at.owner!==0&&!at.contested&&near(infantry.groundMorale,192);
       truck.pos.copy(hq.pos);infantry.pos.copy(hq.pos);truck.groundGiving=infantry;
-      infantry.groundSupply=78;infantry.groundMorale=94;
+      infantry.groundSupply=78;infantry.groundMorale=190;
       groundSupplyGive(10,new Map());
-      const distribution=near(infantry.groundSupply,80)&&near(infantry.groundMorale,96);
+      const distribution=near(infantry.groundSupply,80)&&near(infantry.groundMorale,192);
       air.groundSupply=15;air.groundAirState='base';air.groundAirLeft=1;air.groundAirResume=air.pos.clone();
       groundAirStep(air,1);
       return {chosen,initial,enemy,bars,hud,refill,awayRest,distribution,airRefill:near(air.groundSupply,80)&&air.groundAirState==='return'};
     });
-    const labels={chosen:'選んだ旅団の12中隊と3大隊だけで戦闘が始まる',initial:'自軍の初期補給80・歩兵士気120・航空補給80',enemy:'敵は補給100と兵科本来の士気',bars:'棒と性能は元の最大を参照',
-      hud:'補給HUDの先頭に超過',refill:'本営の補充と休息は補給80・歩兵士気120まで',awayRest:'味方色の外の休息は歩兵士気96まで',
-      distribution:'分配は補給80・歩兵士気96まで',airRefill:'航空の基地補給も80まで'};
+    const labels={chosen:'選んだ旅団の12中隊と3大隊だけで戦闘が始まる',initial:'自軍の初期補給80・歩兵士気240・航空補給80',enemy:'敵は補給100と兵科本来の士気',bars:'棒と性能は元の最大を参照',
+      hud:'補給HUDの先頭に超過',refill:'本営の補充と休息は補給80・歩兵士気240まで',awayRest:'味方色の外の休息は歩兵士気192まで',
+      distribution:'分配は補給80・歩兵士気192まで',airRefill:'航空の基地補給も80まで'};
     for(const [key,ok] of Object.entries(result))check(ok,'地上戦補給限界: '+labels[key]);
     await openSortieMenu(page);
     await page.click('[data-op="baikonur"]');
@@ -246,4 +250,15 @@ async function checkGroundSupplyLimit(page,check){
   }
 }
 module.exports={nodeChecks,checkGroundForces,checkGroundSupplyLimit,seedSupplySortie};
-if(require.main===module){const rows=nodeChecks();for(const r of rows)console.log((r.ok?'✓ ':'✗ ')+r.name+(r.error?' '+r.error:''));assert(rows.every(r=>r.ok));}
+if(require.main===module)(async()=>{
+  const rows=nodeChecks();
+  if(process.argv.includes('--browser')){
+    const {browser,page,errors}=await require('../tools/browser.cjs').openGame();
+    try{
+      await checkGroundForces(page,(ok,name,error)=>rows.push({ok,name,error}));
+      assert.deepEqual(errors,[]);
+    }finally{await browser.close();}
+  }
+  for(const r of rows)console.log((r.ok?'✓ ':'✗ ')+r.name+(r.error?' '+r.error:''));
+  assert(rows.every(r=>r.ok));
+})().catch(e=>{console.error(e);process.exitCode=1;});

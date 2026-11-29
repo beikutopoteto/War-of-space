@@ -96,7 +96,7 @@ function groundDroneLose(f,body,shotDown){
 }
 function groundDroneReceiveShot(f,src,body,weapon){
   const r=groundDroneRules(),effective=src.groundKind==='mobileAA'||weapon?.air;
-  if(Math.random()<(effective?r.aaHit:r.otherHit))groundDroneLose(f,body||f.bodies.find(b=>b.alive),true);
+  if(weapon?.fx==='missile'||Math.random()<(effective?r.aaHit:r.otherHit))groundDroneLose(f,body||f.bodies.find(b=>b.alive),true);
 }
 function groundDroneReplenish(scout,dt){
   if(!scout.groundDroneSlots)return;
