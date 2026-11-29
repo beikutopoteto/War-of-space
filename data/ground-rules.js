@@ -12,7 +12,7 @@ window.WOS_GROUND_RULES = {
   },
   // 距離は km、時間はゲーム秒。重力は 9.8 m/s² を 1ゲーム秒＝60秒で換算。
   airCombat: {
-    cruiseKmSec:{fighter:10.5,attack:7.5,supportAircraft:1.25}, minSpeedFactor:.6, maxSpeedFactor:1.22, speedVariation:.045,
+    cruiseKmSec:{fighter:10.5,attack:7.5,supportAircraft:7}, minSpeedFactor:.6, maxSpeedFactor:1.22, speedVariation:.045,
     turnGravityKmSec2:9.8*60**2/1000, turnLoadG:{fighter:[5,7],attack:[3,4],supportAircraft:[1.5,2]}, maxPitchDeg:28, pitchRateDeg:85,
     sectorKm:12, // 仮。航空巡回（#521）と同じ左下 A1 の格子。
     // #521 の仮値。km とゲーム秒。盤の縁では経路を段階的に内側へ寄せる。
@@ -25,7 +25,7 @@ window.WOS_GROUND_RULES = {
     // 仮。巡航・低高度の W.A.S. への射撃通過と、その後の上昇。
     strafe:{lowKm:.32,climbKm:2.2},
     wasPass:{climbAboveKm:1.8},
-    // 仮。支援機は従来の巡航速度（1.25 km/ゲーム秒）で、上限1.5〜2 Gの内側に広い旋回を取る。
+    // 仮。支援機は上限1.5〜2 Gの内側に広い旋回を取る。
     support:{entryKm:2,exitKm:2,turnRadiusKm:.75},
     // 仮。広域支援機への迎撃と、投下進入外での回避。
     intercept:{heightBandKm:1.5,belowKm:.45,rearKm:3,sideKm:.65,evadeAngleDeg:30,evadeLegKm:7},

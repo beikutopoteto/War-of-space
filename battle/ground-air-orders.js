@@ -358,6 +358,20 @@ function groundAttackFighterPass(b,dt,cruise,rules,heights){
  groundAirFly(b,dt,cruise,rules,yaw,groundAirPitchTo(b,surface+escapeHeight),null,heights);
  b.phase=turning||b.turnInward?'exit':'dive';
 }
+function groundAirReenter(b,aim,entryDistance,exitDistance,cruise,rules){
+ const radius=groundAirRouteRadius(b,cruise,rules),margin=rules.boundaryMarginKm*GROUND_SCALE;
+ const bearing=groundAirBearing(b.pos,aim);
+ let best=null;
+ for(let i=0;i<8;i++){
+  const yaw=bearing+i*Math.PI/4,dir=groundAirDirection(yaw);
+  const gate=aim.clone().addScaledVector(dir,-entryDistance);
+  if(!groundAirRouteInside({pos:gate,yaw,engagementSpace:b.engagementSpace},
+    [{left:entryDistance+exitDistance+radius,curve:0}],margin))continue;
+  const route=groundAirRoute(b,gate,yaw,radius,margin);
+  if(route&&(!best||route.length<best.length))best=route;
+ }
+ return best;
+}
 function groundAirAirPass(f,b,t,i,pair,dt,cruise,rules,heights){
  const enemy=groundAirAirTarget(t,b,pair);
  if(!enemy)return;
@@ -382,9 +396,12 @@ function groundAirAirPass(f,b,t,i,pair,dt,cruise,rules,heights){
  if(b.phase==='approach'&&distance<=entryDistance){
   const tail=fromBehind&&sameCourse&&distance<=range;
   const aligned=forward>=distance*.7;
+  // 静止目標を近くで外した機は、目標の周りを回らず、進入線の手前まで回り直す。
+  if(fighter&&!moving&&!aligned&&!b.route?.segments.length)
+   b.route=groundAirReenter(b,enemy.pos,entryDistance,exitKm*GROUND_SCALE,cruise,rules);
   // 向かってくる相手には、すれ違う前に射撃姿勢を取る。
-  if(tail||aligned&&(closing||groundAirPhysicalY(b.pos)>=Math.min(enemyHeight+r.heightAdvantageKm*GROUND_SCALE*.45,ceiling*.95))){
-   b.phase=tail?'tail':'dive';b.phaseTime=0;b.phaseDistance=0;
+  if(!b.route?.segments.length&&(tail||aligned&&(closing||groundAirPhysicalY(b.pos)>=Math.min(enemyHeight+r.heightAdvantageKm*GROUND_SCALE*.45,ceiling*.95)))){
+   b.phase=tail?'tail':'dive';b.phaseTime=0;b.phaseDistance=0;b.route=null;
    if(mixed)b.passYaw=b.yaw;
   }
  }
@@ -427,7 +444,9 @@ function groundAirAirPass(f,b,t,i,pair,dt,cruise,rules,heights){
    yaw=b.passYaw+THREE.MathUtils.clamp(groundAirAngleDelta(b.passYaw,yaw),-angle,angle);
   }
  }
- groundAirFly(b,dt,cruise,rules,yaw,pitch,null,heights,fighter||rules);
+ const route=b.phase==='approach'&&!moving&&b.route?.segments.length?b.route:null;
+ if(!route)b.route=null;
+ groundAirFly(b,dt,cruise,rules,yaw,pitch,route,heights,fighter||rules);
  b.phaseTime=(b.phaseTime||0)+dt;
  b.phaseDistance=(b.phaseDistance||0)+(mixed?Math.hypot(b.velocity.x,b.velocity.z):b.speed)*dt;
 }

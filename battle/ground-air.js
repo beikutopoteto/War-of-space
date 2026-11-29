@@ -11,7 +11,9 @@ function groundBombState(f){
   // 既存の描画変換の逆。地表のみ誇張を戻し、地表から機体までの高さは18で割らない。
   const clearanceM=(f.pos.y-displayHeight)*scene.m;
   if(!(clearanceM>0)||!Number.isFinite(clearanceM))return null;
-  const timeScale=GROUND_BALLISTIC_PROFILE.physicalSecondsPerGameSecond;
+  // 編隊の飛行速度は地上戦の時計で換算する。旧式の機体は既存の弾道時間を使う。
+  const timeScale=typeof groundAirSquad==='function'&&groundAirSquad(f)?
+    groundRuleSet().clock.minutesPerSecond*60:GROUND_BALLISTIC_PROFILE.physicalSecondsPerGameSecond;
   const velocityMeters=groundBallisticFinite(f.groundFlightVelocity)?f.groundFlightVelocity.clone().multiplyScalar(scene.m/timeScale):length?heading.multiplyScalar(speed/length*scene.m/timeScale):new THREE.Vector3();
   return {scene,origin:f.pos.clone(),originMeters:new THREE.Vector3(f.pos.x*scene.m,terrainM+clearanceM,f.pos.z*scene.m),
     velocityMeters,timeScale,speedWorld:speed};
