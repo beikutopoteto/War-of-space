@@ -11,7 +11,7 @@ jobs:
   smoke:
     name: smoke (${{ matrix.part }})
     runs-on: ubuntu-24.04   # Playwright does not support ubuntu-latest (26.04) yet (2026-11-05)
-    timeout-minutes: 25   # 1本で30分を超えて切れた（2026-11-12）ので分野ごとに分けた。各分野はおよそ5〜10分
+    timeout-minutes: 30   # 1本で30分を超えて切れた（2026-11-12）ので分野ごとに分けた。地上が25分に届いて切れることが増えたので30分に（2026-11-30）
     strategy:
       fail-fast: false
       matrix:
