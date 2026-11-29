@@ -87,7 +87,7 @@ window.WOS_GROUND_RULES = {
     swarmLayout:{frontRadiusKm:.2*2/.7,middleKm:.3*2/.7,rearKm:.45*2/.7,allMiddleRadiusKm:.27*2/.7,allRearRadiusKm:1,maxSpanKm:2},
     // 巡航 W.A.S. 同士の巴戦（仮）。距離は km、時間はゲーム秒、角度はラジアン。
     dogfight:{
-      damageScale:1,noEvasion:true,mixedEvasionFactor:.5, // ユーザー決定 2026-11-29: 交戦相手に限り同じ飛行段では回避なし、低空と巡航・地上では半分。
+      damageScale:1,duelEvasionGapFactor:4,duelEvasionMax:.6, // ユーザー決定 2026-11-30: W.A.S. 同士の交戦の相手からは、その場面の回避の差の4倍を高い側だけが持つ（上限0.6）。前は同じ帯は回避なし・違う帯は半分。
       cannonEvasionFactor:2,cannonMaxEvasion:.9,
       radiusKm:[.63,.78,.91],heightKm:[.054,.05,.064],periodSec:[5.8,7,9.2],
       periodVariationSec:.85,crossWidth:.53,phaseLag:.44,

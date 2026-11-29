@@ -2912,8 +2912,10 @@ function groundDamageAmount(t,raw,src,impact,weapon,body=null){
     return body.hp;
   }
   if(t.groundKind==='was'){
-    if(duel&&d.noEvasion)evasion=0;
-    else if(!impact&&src&&groundWasMixedOpponent(t)===src)evasion*=d.mixedEvasionFactor;
+    // W.A.S. 同士の交戦の相手からの攻撃（ユーザー決定 2026-11-30）。帯が同じでも違っても、その場面の回避の差の4倍を
+    // 回避の高い側だけが持つ（上限0.6）。低い側は0。横槍は今まで通り。前の「同じ帯は回避なし・違う帯は互いに半分」はやめた。
+    const engaged=duel||!impact&&src&&src.groundKind==='was'&&(groundWasMixedOpponent(t)===src||groundWasMixedOpponent(src)===t||src.fireTarget===t||src.order?.target===t);
+    if(engaged)evasion=Math.min(d.duelEvasionMax??.6,Math.max(0,(evasion-groundTargetEvasion(src,rules))*(d.duelEvasionGapFactor??0)));
     else if(groundWasFlying(t)&&weapon?.wasCannon){
       evasion=Math.min(evasion*d.cannonEvasionFactor,unit.cannonMaxEvasion??d.cannonMaxEvasion);
     }
