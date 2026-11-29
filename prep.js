@@ -122,9 +122,10 @@ function persistDbg(){ try{ localStorage.setItem(DKEY,JSON.stringify(dbg)); }cat
 dbgClasses();
 
 /* ---------- options (the settings screen; kept apart from the save like the debug switches) ----------
-   story: the conversations before and after an operation (off by default, user decision 2026-10-08). battle/hud.js reads window.WOS_OPT */
+   story: the conversations before and after an operation (off by default, user decision 2026-10-08). battle/hud.js reads window.WOS_OPT
+   playerName: the hero's name for {player} in the lines (empty = ミナセ, user decision 2026-11-29) */
 const OKEY='wos.opt';
-const opt=window.WOS_OPT={story:false,markSet:'A',groundMarks:'A',unitFmt:'both',grid:'sq'};
+const opt=window.WOS_OPT={story:false,playerName:'',markSet:'A',groundMarks:'A',unitFmt:'both',grid:'sq'};
 try{ Object.assign(opt,JSON.parse(localStorage.getItem(OKEY)||'{}')); }catch(e){}
 function persistOpt(){ try{ localStorage.setItem(OKEY,JSON.stringify(opt)); }catch(e){} }
 
@@ -448,6 +449,8 @@ function renderOpt(){
   const choices=(key,label,items)=>`<div class="optrow sepr"><b>${label}</b><span class="segc" role="radiogroup" aria-label="${label}">${items.map(([v,n])=>`<button role="radio" data-setting="${key}" data-value="${v}" aria-checked="${opt[key]===v}">${n}</button>`).join('')}</span></div>`;
   box.innerHTML=`<div class="optrow"><b>ストーリー</b><label class="toggle sw"><input type="checkbox" data-opt="story" ${opt.story?'checked':''}> ${opt.story?'オン':'オフ'}</label></div>
     <p>作戦の前後の会話を出します。オフにすると会話をとばして、すぐ配置や結果へ進みます。</p>
+    <div class="optrow sepr"><b>主人公の名前</b><input id="optName" type="text" maxlength="12" placeholder="ミナセ" value="${esc(opt.playerName||'')}" aria-label="主人公の名前"></div>
+    <p>会話の中で、決まった場面（辞令など）に出る名前。ふだんは階級で呼ばれます。空のときはミナセ。</p>
     ${choices('unitFmt','部隊の表示',[['both','番号＋名前'],['no','番号だけ'],['name','名前だけ']])}
     <p>編成画面と戦闘画面の名札で、部隊をどう呼ぶか。物語の隊はいつも名前で出します。</p>
     <div class="plates"><span class="np">${mark('cl')} ${opt.unitFmt==='no'?'第1打撃群':opt.unitFmt==='name'?'第1 前衛巡洋 打撃群':'第1打撃群　前衛巡洋'}</span><span class="np ace">${mark('mas')} アルバレス隊</span></div>
@@ -457,6 +460,7 @@ function renderOpt(){
     <p>編成画面と戦闘画面の一覧・名札に出す地上の兵科の印。NATO 兵科記号では敵をひし形で出します。</p><div class="plates">${['infantry','heavyInfantry','commando','vehicle','artillery','guidedRocket','mobileAA','apc','engineer','supply','was','fighter'].map(k=>`<span class="np">${WOS_MARKS.ground(k,opt.groundMarks,false)} ${esc(GROUND.types()[k].name)}</span>`).join('')}</div>
     ${choices('grid','戦闘のグリッド',[['sq','四角'],['polar','円']])}
     <p>四角: 宙域いっぱいに四角の目盛り、選んだ艦隊のまわりに円の目盛り。円: その逆（宙域の中心から円の目盛り、選んだ艦隊のまわりに四角）。</p>`;
+  box.querySelector('#optName').onchange=e=>{ opt.playerName=e.target.value.trim().slice(0,12); persistOpt(); };
   box.querySelector('[data-opt]').onchange=e=>{ opt.story=e.target.checked; persistOpt(); renderOpt(); };
   box.querySelectorAll('[data-setting]').forEach(x=>x.onclick=()=>{opt[x.dataset.setting]=x.dataset.value; persistOpt(); renderOpt();});
 }
