@@ -123,9 +123,10 @@ dbgClasses();
 
 /* ---------- options (the settings screen; kept apart from the save like the debug switches) ----------
    story: the conversations before and after an operation (off by default, user decision 2026-10-08). battle/hud.js reads window.WOS_OPT
-   playerName: the hero's name for {player} in the lines (empty = ミナセ, user decision 2026-11-29) */
+   playerName: the hero's name for {player} in the lines (empty = ミナセ, user decision 2026-11-29)
+   playerNameSet: the name was entered once on the boot screen before the first exercise (simBoot below) */
 const OKEY='wos.opt';
-const opt=window.WOS_OPT={story:false,playerName:'',markSet:'A',groundMarks:'A',unitFmt:'both',grid:'sq'};
+const opt=window.WOS_OPT={story:false,playerName:'',playerNameSet:false,markSet:'A',groundMarks:'A',unitFmt:'both',grid:'sq'};
 try{ Object.assign(opt,JSON.parse(localStorage.getItem(OKEY)||'{}')); }catch(e){}
 function persistOpt(){ try{ localStorage.setItem(OKEY,JSON.stringify(opt)); }catch(e){} }
 
@@ -221,6 +222,34 @@ function onEnd(opId,win,res={}){
   return `${gain?`　報酬：資金 +${gain}${first?'':'（再戦）'}。`:''}${aid?`　${o.aid.name}：資金 +${aid}。`:''}${opened.length?`　${opened.join('と')}が使えるようになった。`:''}`;
 }
 
+/* the boot screen before the first exercise (user decision 2026-11-29, sample OK'd the same day):
+   「戦闘シミュレーション開始」, rows load one by one with ✔, it stops at 名前 for the player's name
+   (empty = ミナセ), then the rest load and the exercise starts. Only until the name has been entered once;
+   later it can be changed in the options. */
+function simBoot(done){
+  if(opt.playerNameSet){ done(); return; }
+  const before=[['演習名','要塞カリュブディス攻略戦'],['課程','士官学校 卒業演習'],['所属','第一艦隊 演習部隊'],['階級','少尉']];
+  const after=[['副官','リコ軍曹'],['編成','打撃群 5'],['想定','要塞の攻略']];
+  const el=document.createElement('div'); el.id='simBoot';
+  el.innerHTML='<div class="sb-box"><div class="sb-head">BATTLE SIMULATION <span>A.E. 44</span></div><div class="sb-title">戦闘シミュレーション開始</div><div class="sb-sub">演習の詳細を、以下の形式で読み込みます。</div><div class="sb-rows"></div><div class="sb-start">── 演習を開始します ──</div></div>';
+  document.body.appendChild(el);
+  const rows=el.querySelector('.sb-rows'), wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const row=(k,html)=>{ const r=document.createElement('div'); r.className='sb-row'; r.innerHTML='<span class="k">'+esc(k)+'</span><span class="v">'+html+'</span><span class="c">✔</span>'; rows.appendChild(r); return r; };
+  const load=async([k,v])=>{ const r=row(k,'<span class="dots"></span>'); await wait(20); r.classList.add('on'); const d=r.querySelector('.dots'); for(let i=1;i<=6;i++){ d.textContent='.'.repeat(i); await wait(70); } r.querySelector('.v').textContent='……'+v; await wait(140); r.classList.add('done'); await wait(160); };
+  (async()=>{
+    await wait(300);
+    for(const x of before) await load(x);
+    const r=row('名前','<span class="sb-name"><input id="simBootName" type="text" maxlength="12" placeholder="ミナセ" aria-label="名前"><button type="button">入力</button></span>'); r.classList.add('on','wait');
+    const hint=document.createElement('div'); hint.className='sb-hint'; hint.textContent='名前を入れて「入力」。空のままならミナセ。あとでオプションから変えられます。'; rows.appendChild(hint);
+    const inp=r.querySelector('input'); inp.value=opt.playerName||''; inp.focus();
+    await new Promise(res=>{ const ok=()=>{ const n=inp.value.trim().slice(0,12); opt.playerName=n; opt.playerNameSet=true; persistOpt(); r.querySelector('.v').textContent='……'+(n||'ミナセ'); r.classList.remove('wait'); r.classList.add('done'); hint.remove(); res(); };
+      r.querySelector('button').onclick=ok; inp.onkeydown=e=>{ e.stopPropagation(); if(e.key==='Enter') ok(); }; });
+    await wait(260);
+    for(const x of after) await load(x);
+    await wait(200); el.querySelector('.sb-start').classList.add('on'); await wait(700);
+    el.remove(); done();
+  })();
+}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- army math ---------- */
@@ -689,7 +718,7 @@ function renderSortie(){
   const btn=document.getElementById('goBattle');
   btn.onclick=()=>{ if(op===TUT2){ running={op:TUT2_BASE.id,progress:TUT2.id};window.WOS.start({op:TUT2_BASE.id,tutorial:true}); }
     else if(usesGroundForces(op)){ groundSortieExcluded.clear(); show('forces'); }
-    else if(op.ground){ running={op:op.id};window.WOS.start({op:op.id}); } else if(op===TUT){ if(window.WOS){ running={op:'charybdis',tutorial:true}; window.WOS.start({op:'charybdis',tutorial:true}); } } else if(fixedOp){ if(window.WOS){ running={op:fixedOp.id}; window.WOS.start({op:fixedOp.id, flags:storyFlags()}); } } else { if(!sortieInitialized){ sortieGroups=save.groups[0]?[save.groups[0].id]:[]; sortieInitialized=true; } show('forces'); } };
+    else if(op.ground){ running={op:op.id};window.WOS.start({op:op.id}); } else if(op===TUT){ if(window.WOS) simBoot(()=>{ running={op:'charybdis',tutorial:true}; window.WOS.start({op:'charybdis',tutorial:true}); }); } else if(fixedOp){ if(window.WOS){ running={op:fixedOp.id}; window.WOS.start({op:fixedOp.id, flags:storyFlags()}); } } else { if(!sortieInitialized){ sortieGroups=save.groups[0]?[save.groups[0].id]:[]; sortieInitialized=true; } show('forces'); } };
 }
 function renderForces(){
   const op=OPS.find(o=>o.id===sortieOp), load=document.getElementById('sgLoad'); load.innerHTML='';
