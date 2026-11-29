@@ -9,6 +9,8 @@ function groundAARange(f,t){
   return f.groundKind==='sea'&&t?.groundKind==='drone'?Math.min(range,groundRuleSet().combat.drone.seaAAKm*GROUND_SCALE):range;
 }
 function groundAAHeightAllows(f,pos,target=null,from=f.pos){
+  // 撃ち下ろしてくる相手への応射は、通常の自動対空より上の低高度の段まで届く。
+  if(target?.band==='low'&&groundWasMixedOpponent(f)===target)return true;
   const limits=groundRuleSet().combat.aaMaxHeightKm;
   const airborneDuel=f.groundKind==='was'&&f.band==='low'&&['fighter','attack'].includes(target?.groundKind);
   const height=airborneDuel?Math.abs(groundAirPhysicalY(pos)-groundAirPhysicalY(from)):pos.y-groundSightHeight(pos.x,pos.z);
@@ -95,7 +97,7 @@ function groundInfraredStep(){
   }
 }
 function groundInfraredFire(f,targets,aa=false){
-  const rules=groundRuleSet(),weapon=rules.infrared,range=rules.unitTypes[f.groundKind].infraredRangeKm*GROUND_SCALE;
+  const rules=groundRuleSet(),unit=groundUnitRules(f,rules),weapon=rules.infrared,range=unit.infraredRangeKm*GROUND_SCALE;
   const ready=f.bodies.map((body,i)=>({body,i})).filter(({body})=>groundMissileReady(body));
   if(!ready.length)return;
   const candidates=targets.filter(t=>groundInfraredTarget(f,t)&&groundBodiesWithinReach(f,t,range));
@@ -118,12 +120,12 @@ function groundInfraredFire(f,targets,aa=false){
       }
     }
     if(!aim)continue;
-    body.missilesLeft--;body.missileReadyAt=gameSec+weapon.intervalSec*(rules.unitTypes[f.groundKind].infraredIntervalFactor??1);
+    body.missilesLeft--;body.missileReadyAt=gameSec+weapon.intervalSec*(unit.infraredIntervalFactor??1);
     if(aa)f.groundAATarget=aim.t;
     const {t,pos,j,body:targetBody}=aim;
     const duration=THREE.MathUtils.clamp(nearest/(GROUND_SCALE*weapon.flightKmPerSec),...weapon.flightSec);
     const at=groundVisualHitPoint(t,j,pos);
-    const defense=targetBody&&rules.unitTypes[t.groundKind]?.countermeasures;
+    const defense=targetBody&&groundUnitRules(t,rules)?.countermeasures;
     const arrivesAt=gameSec+duration;
     // 仮: 残り0.45秒、短距離では飛翔の最後の4割で妨害を始める。
     const defendsAt=arrivesAt-Math.min(.45,duration*.4);
@@ -172,7 +174,7 @@ function groundAACompanyFire(f,candidates){
     try{groundBodyDirectShot(f,i,aim.t,hit,true,weapon);}finally{f.groundAAResolving=null;}
   }
 }
-function groundAutoAAStep(dt){
+function groundAutoAAStep(dt,wasClocksAdvanced=false){
   if(typeof op==='undefined'||!op.ground||typeof fleets==='undefined'||!Array.isArray(fleets)||!Number.isFinite(dt)||dt<0)return;
   const air=fleets.filter(t=>t?.alive&&groundAATargetable(t));
   for(const f of fleets){
@@ -180,10 +182,14 @@ function groundAutoAAStep(dt){
     f.groundAATimer=Math.max(0,(Number.isFinite(f.groundAATimer)?f.groundAATimer:0)-dt);
     const previous=f.groundAATarget;f.groundAATarget=null;
     const melee=f.groundWasFlight?.dogfight?.group;
-    if(f.bodies)for(const b of f.bodies)b.aaT=Math.max(0,b.aaT-dt);
+    const was=f.groundKind==='was';
+    if(f.bodies){
+      if(was){if(!wasClocksAdvanced)groundBodyFireClocks(f,dt);}
+      else for(const b of f.bodies)b.aaT=Math.max(0,b.aaT-dt);
+    }
     if(!groundAutoAAReady(f)||groundAARange(f)<=0){if(f.bodies)groundBodyIdleClock(f,'aaT');continue;}
     if(f.groundKind==='mobileAA'&&f.bodies)groundInfraredFire(f,air,true);
-    const reloading=f.bodies?f.bodies.every(b=>!b.alive||b.aaT>1e-8):f.groundAATimer>1e-8;
+    const reloading=f.bodies?f.bodies.every(b=>!b.alive||(was?b.shotT>0&&b.parallelT>0:b.aaT>1e-8)):f.groundAATimer>1e-8;
     // 装填中は表示の目標を保持し、発射時に射線を確認する。
     if(reloading){
       if(previous?.alive&&previous.team!==f.team&&!previous.embarked&&!groundAbsent(previous)&&groundAATargetable(previous)&&groundSeenBy(f.team,previous)&&
@@ -204,7 +210,8 @@ function groundAutoAAStep(dt){
       if(!f.groundAATarget)groundBodyIdleClock(f,'aaT');
       continue;
     }
-    candidates.sort((a,b)=>groundAAPriority(f,a.t,b.t)||a.d-b.d);
+    const counter=groundWasMixedOpponent(f);
+    candidates.sort((a,b)=>Number(b.t===counter)-Number(a.t===counter)||groundAAPriority(f,a.t,b.t)||a.d-b.d);
     const target=candidates.find(({t})=>groundAASolution(f,t))?.t;
     f.groundAATarget=target||null;
     if(!target){if(f.bodies)groundBodyIdleClock(f,'aaT');continue;}

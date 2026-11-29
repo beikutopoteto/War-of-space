@@ -28,7 +28,7 @@ function nodeChecks(){
         return bodies.map(b=>({pos:b.position.clone().applyAxisAngle(axis,yaw).add(was.pos),yaw:yaw+b.rotation.y}));
       };
       const span=()=>Math.max(...bodies.flatMap(a=>bodies.map(b=>Math.hypot(a.position.x-b.position.x,a.position.z-b.position.z))))/GROUND_SCALE;
-      const speed=groundRuleSet().wasFlight.speed.cruise;
+      const speed=groundWasFlightRules(was).speed.cruise;
       let maximum=0;
       const advance=(moving=true,seconds=dt)=>{
         gameSec+=seconds;
@@ -154,8 +154,41 @@ function nodeChecks(){
       return {walked:walked&&takesOff&&lands&&was.band==='ground'&&walking(),compact:bodies.length===16&&maximum<=.4*multiplier+.005,maximum,
         movingDrift,idleDrift,follows:Math.abs(behind)<.13,reverse,bend,matchesFlight};
     });
+    const speeds=[0,1].map(team=>{
+      const f=makeFleet(team,{groundKind:'was',type:'cv',n:1,scale:.3,pos:[start.x,start.z],stance:'evade'});
+      groundInitUnit(f);fleets=[f];
+      return ['ground','cruise','low'].map(band=>{f.band=band;groundStep(dt);return f.speed;}).join(',');
+    });
     const growsWithSpacing=cases[3].movingDrift.meanRangeX>cases[0].movingDrift.meanRangeX&&cases[3].movingDrift.meanRangeZ>cases[0].movingDrift.meanRangeZ;
     const idleSmaller=cases.every(c=>c.idleDrift.ok&&c.idleDrift.meanRangeX<c.movingDrift.meanRangeX*.8&&c.idleDrift.meanRangeY<c.movingDrift.meanRangeY*.8);
+    groundHeight=groundSightHeight=()=>0;groundSeenBy=()=>true;groundSightReset();
+    const volleyChecks=[0,1].flatMap(team=>['ground','cruise','low'].map(band=>{
+      const spawn=(groundKind,side,x)=>{
+        const f=makeFleet(side,{groundKind,type:'cv',n:1,scale:.3,pos:[start.x+x,start.z],stance:'evade'});
+        groundInitUnit(f);f.groundDeployed=true;return f;
+      };
+      const f=spawn('was',team,0),ground=spawn('infantry',1-team,2),air=spawn('fighter',1-team,2);
+      fleets=[f,ground,air];f.band=band;f.pos.y=groundUnitHeight(f);
+      air.band='low';air.pos.y=f.pos.y+GROUND_SCALE;
+      for(const [i,b] of f.bodies.entries())b.shotT=b.parallelT=i?Infinity:0;
+      const fires=[],original=groundBodyDirectShot;
+      try{
+        groundBodyDirectShot=(source,i,target,hit,aa,weapon)=>{
+          if(source===f)fires.push({target,aa,weapon});
+        };
+        groundBodyFire(f,ground,0);
+        groundAutoAAStep(.5);
+        const stillReloading=fires.length===2;
+        groundAutoAAStep(.5);
+        groundAutoAAStep(.5);
+        const rules=groundUnitRules(f).weapons;
+        return check('陣営'+team+'・'+band+' は対地から対空に切り替えても腕1秒・肩1.5秒の間隔を引き継ぐ',
+          stillReloading&&fires.length===4&&fires.slice(0,2).every(s=>s.target===ground&&!s.aa)&&
+          fires.slice(2).every(s=>s.target===air&&s.aa)&&fires[2].weapon.fx==='gatling'&&
+          fires[2].weapon.power===rules.find(w=>w.parallel).power&&fires[3].weapon.wasCannon&&
+          fires[3].weapon.power===rules.find(w=>w.wasCannon).power);
+      }finally{groundBodyDirectShot=original;}
+    }));
     return [
       check('巡航移動の間隔は採用値 0.36（歩行の36%・旧値の3倍）',close(baseSpacing,.36)),
       check('離陸して巡航へ入り、着陸後は採用図の歩行間隔に戻る',cases.every(c=>c.walked)),
@@ -165,7 +198,10 @@ function nodeChecks(){
       check('直進中の各機は中隊の目印から遅れ続けず、自分の位置へ追いつく',cases.every(c=>c.follows)),
       check('反転では前衛が新しい先頭へ抜け、最後列の小隊が元の向き側を向いて撃つ姿勢で新しい最後尾へ下がる',cases.every(c=>c.reverse.ok)),
       check('浅い曲がり角（120°未満）では、時間差で弧を描いて崩れ、数秒後に矢印へ戻る',cases.every(c=>c.bend.motion&&c.bend.breakup)),
-      check('巡航移動中の射撃・被弾の位置は描画と同じ機体別の位置',cases.every(c=>c.matchesFlight))
+      check('巡航移動中の射撃・被弾の位置は描画と同じ機体別の位置',cases.every(c=>c.matchesFlight)),
+      check('歩行・巡航・低空の移動速度は地球連合4.2・10.7・14.6、共和国4.7・12・16.3',
+        speeds[0]==='4.2,10.7,14.6'&&speeds[1]==='4.7,12,16.3'),
+      ...volleyChecks
     ];
   })()`);
 }
@@ -247,9 +283,9 @@ async function checkWasFlight(page,check){
       const direct=[walking,cruising,cruisingFar];
       record('巡航には戦車の直射だけ、低高度には高度が届く自走対空砲だけが当たる',direct.every(hits=>hits.length>0&&hits.every(h=>!h.aa))&&lowVehicle.length===0&&lowAA.length>0&&lowAA.every(h=>h.aa),JSON.stringify([...direct,lowVehicle,lowAA].map(counts)));
       const expected=(hits,factor)=>hits.every(h=>close(h.scale,factor*scale*(h.reactive?.5:1)));
-      record('装甲を除く実被弾は地上0.7倍・飛行0.4倍・自走対空砲0.91倍、反応装甲はさらに半分',
+      record('装甲を除く実被弾は地上0.75倍・飛行0.5倍・自走対空砲0.925倍、反応装甲はさらに半分',
         direct.every(hits=>hits.length>0)&&lowAA.length>0&&direct.flat().some(h=>h.reactive)&&
-        expected(walking,.7)&&expected([...cruising,...cruisingFar],.4)&&expected(lowAA,.91));
+        expected(walking,.75)&&expected([...cruising,...cruisingFar],.5)&&expected(lowAA,.925));
     }finally{damage=originalDamage;}
 
     vehicle.stance='evade';vehicle.groundHoldFire=true;
@@ -260,7 +296,7 @@ async function checkWasFlight(page,check){
       return t==='沼地'&&groundPass(x,y,'was')&&groundFactor(p.x,p.z,'was')===.6;
     });
     const swamp=groundPoint((i%d.terrain.cols+.5)*cell,(Math.floor(i/d.terrain.cols)+.5)*cell);
-    // 行き先は0.1秒で着かない遠さにする（巡航は速さ12で0.1秒に1.2進む。2026-11-25）。
+    // 行き先は0.1秒で着かない遠さにする（地球連合の巡航は速さ10.7で0.1秒に1.07進む）。
     const travel=(far=.8)=>{
       was.pos.copy(swamp);
       const original=swamp.clone(),dest=original.clone().add(new THREE.Vector3(far,0,0));
@@ -272,7 +308,7 @@ async function checkWasFlight(page,check){
     };
     const ground=travel();toggle.click();settle();
     const flight=travel(3),sea=groundPoint(12,3);
-    record('巡航速度は wasFlight.speed.cruise（歩きと別の値）。沼地で減速せず、海上へ経路を引ける',i>=0&&close(flight.speed,groundRuleSet().wasFlight.speed.cruise)&&close(ground.speed,groundRuleSet().unitTypes.was.speed)&&close(ground.distance,.1*.6*ground.speed)&&close(flight.distance,.1*flight.speed)&&!!groundPath(was.pos,sea,groundMoveKind(was)),JSON.stringify({ground,flight}));
+    record('地球連合の巡航速度は10.7（歩行は4.2）。沼地で減速せず、海上へ経路を引ける',i>=0&&close(flight.speed,10.7)&&close(ground.speed,4.2)&&close(ground.distance,.1*.6*ground.speed)&&close(flight.distance,.1*flight.speed)&&!!groundPath(was.pos,sea,groundMoveKind(was)),JSON.stringify({ground,flight}));
     was.pos.copy(sea);groundHud();
     const waterNoLand=toggle.disabled&&!groundWasToggle(was);
     was.pos.copy(at);groundHud();toggle.click();

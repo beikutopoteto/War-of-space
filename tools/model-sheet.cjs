@@ -13,7 +13,7 @@ function validate(config){
     for(const image of g.images||[])if(!image||typeof image.src!=='string'||typeof image.caption!=='string')throw new Error('image needs src and caption strings');
     for(const i of g.items||[])if(!i||typeof i.key!=='string'||typeof i.label!=='string'||!['ground','ship','craft'].includes(i.table)||(i.form!=null&&typeof i.form!=='string')||(i.side!=null&&!['earth','mars'].includes(i.side)))throw new Error('item needs label, key, table (ground/ship/craft), form name and optional side (earth/mars)');}
 }
-/* This function is inlined as a classic script; it needs only THREE, the shape scripts and SHEET_CONFIG. */
+/* This function is inlined as a classic script; it uses THREE, the shape and effect scripts, and SHEET_CONFIG. */
 function sheetPage(){
   const config=SHEET_CONFIG,root=document.getElementById('groups'),cards=[],teams=['#4aa3ff','#ff5a4a'];let faction=0,raf=0,frozen=false,last=0;
   const text=(tag,value,parent,cls)=>{const e=document.createElement(tag);e.textContent=value||'';if(cls)e.className=cls;parent.appendChild(e);return e;};
@@ -28,6 +28,22 @@ function sheetPage(){
   }
   function schedule(){if(!raf)raf=requestAnimationFrame(draw);}
   function addView(parent,label,kind){const wrap=document.createElement('div');parent.appendChild(wrap);const canvas=document.createElement('canvas');canvas.className=kind==='large'?'large':'small';canvas.setAttribute('aria-label',label);wrap.appendChild(canvas);if(label)text('p',label,wrap,'caption');return {canvas,kind};}
+  function sampleFire(entry,geo,bodies){
+    if(!entry.plume)return groundFire(entry);
+    const group=new THREE.Group(), forward=new THREE.Vector3(0,0,1);
+    const {nozzles,wasEarth}=geo.userData;
+    const plumes=bodies.flatMap(body=>nozzles.map(nozzle=>{
+      const fx=GFX.plume(.52);
+      // Preview brakes and transition jets too, so both pairs of nozzles are visible.
+      const power=nozzle.k*(nozzle.calfSide?.55:.85), width=Math.sqrt(Math.min(1,power));
+      fx.group.position.fromArray(nozzle.p).add(body.position);
+      fx.group.quaternion.setFromUnitVectors(forward,new THREE.Vector3().fromArray(nozzle.d));
+      fx.group.scale.set(width,width,1);
+      group.add(fx.group);
+      return {fx,power};
+    }));
+    return {group,update(t){for(const {fx,power} of plumes)fx.update(t,power,1,true,wasEarth);}};
+  }
   config.groups.forEach((g,index)=>{
     const section=document.createElement('section');section.dataset.group=index;root.appendChild(section);text('h2',g.title,section);text('p',g.note,section,'note');
     if(g.images&&g.images.length){const images=document.createElement('div');images.className='images';section.appendChild(images);
@@ -44,7 +60,9 @@ function sheetPage(){
       const form=item.form??'one';
       if(!Object.prototype.hasOwnProperty.call(GROUND_FORMS,form))throw new Error('Unknown form: '+form);
       for(const [x,z] of GROUND_FORMS[form]){const body=new THREE.Mesh(geo,mat);body.position.set(x,0,z);group.add(body);}
-      const fx=item.table==='ground'&&typeof GROUND_FIRES!=='undefined'&&Object.prototype.hasOwnProperty.call(GROUND_FIRES,item.key)?groundFire(GROUND_FIRES[item.key]):null;if(fx){fx.update(1.7);group.add(fx.group);} // 炎: 光る別の網
+      const fire=item.table==='ground'&&Object.prototype.hasOwnProperty.call(GROUND_FIRES,item.key)?GROUND_FIRES[item.key]:null;
+      const fx=fire?sampleFire(fire,geo,group.children):null;
+      if(fx){fx.update(1.7);group.add(fx.group);}
       const bounds=new THREE.Box3().setFromObject(group),center=bounds.getCenter(new THREE.Vector3()),extent=bounds.getSize(new THREE.Vector3());
       group.position.sub(center);const radius=Math.max(.1,extent.length()/2);
       const plane=new THREE.Mesh(new THREE.PlaneGeometry(radius*100,radius*100),new THREE.MeshStandardMaterial({color:'#7f8758',roughness:1}));
@@ -123,7 +141,7 @@ function build(config,configDir=ROOT){
     return {...image,src:'data:'+mime+';base64,'+data.toString('base64')};
   })}))};
   const escape=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-  return `<title>${escape(config.pageTitle??'地上モデル見本')}</title>
+  return `<meta charset="utf-8"><title>${escape(config.pageTitle??'地上モデル見本')}</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 :root{color-scheme:light;--bg:#f4f5f2;--panel:#fff;--text:#222a31;--muted:#56616a;--border:#ccd2d3;--selected:#e1ebf4;--missing:#a52c27;--view:#172330;--blue:#4aa3ff;--red:#ff5a4a}
@@ -131,7 +149,7 @@ function build(config,configDir=ROOT){
 :root[data-theme="dark"]{color-scheme:dark;--bg:#11171b;--panel:#1b2329;--text:#e2e8ec;--muted:#aebac4;--border:#3c4851;--selected:#304654;--missing:#ff9b90}
 *{box-sizing:border-box}body{background:var(--bg);color:var(--text);font:14px/1.6 system-ui,sans-serif}main{max-width:1440px;margin:auto;padding-block:28px;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}h1{font-size:24px;margin:0}h2{font-size:20px;margin:0}h3{font-size:16px;margin:0}.side-tag{font-size:11px;font-weight:400;color:var(--muted);margin-left:8px}.note,#intro{color:var(--muted);white-space:pre-wrap;margin:6px 0 14px;overflow-wrap:anywhere}.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:20px 0 28px}button{font:inherit;font-size:13px;color:var(--text);background:var(--panel);border:1px solid var(--border);padding:4px 10px;cursor:pointer}button[aria-pressed="true"]{background:var(--selected);outline:1px solid var(--text)}button[data-faction="0"]{border-left:4px solid var(--blue)}button[data-faction="1"]{border-left:4px solid var(--red)}section{margin-bottom:36px}.images{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(420px,calc(50% - 8px))),1fr));gap:16px;margin-bottom:16px}.images figure{min-width:0;margin:0}.images img{max-width:100%;height:auto;display:block;border:1px solid var(--border)}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}article{min-width:0;border:1px solid var(--border);background:var(--panel);padding:12px}canvas{display:block;width:100%;background:var(--view)}canvas.large{aspect-ratio:1.5;touch-action:none;cursor:grab}canvas.small{aspect-ratio:1.15}.views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}.caption{font-size:12px;color:var(--muted);margin:3px 0 0}.reset-view{display:block;border:0;background:none;font-size:12px;padding:2px 0;color:var(--muted);text-decoration:underline}.strip-title{font-size:12px;margin:14px 0 0}.missing{padding:40px 8px;color:var(--missing);border:1px solid var(--border);overflow-wrap:anywhere}
 </style><main><h1 id="heading"></h1><p id="intro"></p><div class="controls"><span>陣営</span><button data-faction="0" aria-pressed="true">地球連合</button><button data-faction="1" aria-pressed="false">惑星共和国</button></div><div id="groups"></div></main>
-<script src="${CDN}"></script><script>${inline('battle/shapes.js')}</script><script>${inline('battle/ground-shapes.js')}</script>
+<script src="${CDN}"></script><script>${inline('battle/shapes.js')}</script><script>${inline('battle/ground-shapes.js')}</script><script>${inline('battle/ground-fx.js')}</script>
 <script>const SHEET_CONFIG=${JSON.stringify(embedded).replace(/</g,'\\u003c')};(${sheetPage.toString()})();</script>\n`;
 }
 async function shots(file,out,config){

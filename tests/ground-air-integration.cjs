@@ -492,13 +492,13 @@ function nodeChecks(){
   }
   return true;
  `);
- check('巡航W.A.S.は航空機が接近すると組の間隔を広げ、通過後に戻りながらバルカンを撃つ',`
+ check('巡航W.A.S.は航空機が接近すると組の間隔を広げ、通過後に戻りながら腕と肩を併射する',`
   op.groundStaticEnemies=false;
   const f=airSquad('fighter',-26,0,'high'),w=airSquad('was',0,1,'ground'),shots=[];
   w.band='cruise';
   groundVisualDirect=(src,i,target,j,from,to,aa,weapon)=>{
-   if(src===w&&target===f)shots.push(aa&&weapon.fx==='gatling'&&groundAAHeightAllows(w,to,f,from)&&
-     from.equals(groundBodyPosition(w,i))&&to.equals(groundBodyPosition(f,j)));
+   if(src===w&&target===f)shots.push({arm:weapon.fx==='gatling',cannon:!!weapon.wasCannon,
+     valid:aa&&groundAAHeightAllows(w,to,f,from)&&from.equals(groundBodyPosition(w,i))&&to.equals(groundBodyPosition(f,j))});
   };
   order(f,{type:'attack',target:w});
   const pairGap=bodies=>{
@@ -526,18 +526,19 @@ function nodeChecks(){
     }
    }
   }
-  if(!(shots.length&&shots.every(Boolean)&&staggered&&slide&&heightSpread&&returned))
+  if(!(shots.every(s=>s.valid&&(s.arm||s.cannon))&&shots.some(s=>s.arm)&&shots.some(s=>s.cannon)&&
+       staggered&&slide&&heightSpread&&returned))
    throw Error(JSON.stringify({shots,staggered,slide,heightSpread,start,peak,returned}));
   return true;
  `);
- check('低高度W.A.S.は戦闘機・攻撃機の直線進入を横へ外し、すれ違いからバルカンを撃つ',`
+ check('低高度W.A.S.は戦闘機・攻撃機の直線進入を横へ外し、すれ違いから腕と肩を併射する',`
   for(const kind of ['fighter','attack']){
    airSetup();op.groundStaticEnemies=false;
    const f=airSquad(kind,-26,0,'high'),w=airSquad('was',0,1,'low');
    const track=groundAirSquadTrack(f),lead=track.bodies[0],rules=groundRuleSet().airCombat;
    const cruise=rules.cruiseKmSec[kind]*GROUND_SCALE,shots=[];
    groundVisualDirect=(src,i,target,j,from,to,aa,weapon)=>{
-    if(src===w&&target===f)shots.push({j,phase:track.bodies[j].phase,valid:aa&&weapon.fx==='gatling'&&
+    if(src===w&&target===f)shots.push({j,phase:track.bodies[j].phase,arm:weapon.fx==='gatling',cannon:!!weapon.wasCannon,valid:aa&&
       groundAAHeightAllows(w,to,f,from)&&to.y>1.5*GROUND_SCALE&&
       from.equals(groundBodyPosition(w,i))&&to.equals(groundBodyPosition(f,j))});
    };
@@ -552,7 +553,7 @@ function nodeChecks(){
     }
     const flight=w.groundWasFlight;
     if(flight?.airEvasion){
-     if(flight.bodies.some(b=>b.vel.length()>groundRuleSet().wasFlight.speed.low+1e-8))return false;
+     if(flight.bodies.some(b=>b.vel.length()>groundWasFlightRules(w).speed.low+1e-8))return false;
      staggered||=flight.bodies.some((b,i)=>i%2===0&&b.slideBoost>0&&flight.bodies[i+1].slideBoost===0);
     }
     if(lead.pass>1){reentered=true;break;}
@@ -571,7 +572,8 @@ function nodeChecks(){
     climbed||=lead.phase==='climb'&&lead.velocity.y>0;
    }
    if(!(closest>=.35&&closest<=1.25&&side>=.5&&Math.abs(low-groundBandHeight('low')/GROUND_SCALE)<.55&&reentered&&climbed&&
-        staggered&&shots.every(s=>s.valid&&['dive','exit','climb'].includes(s.phase))&&shots.some(s=>s.j===0)))
+        staggered&&shots.every(s=>s.valid&&(s.arm||s.cannon)&&['dive','exit','climb'].includes(s.phase))&&
+        shots.some(s=>s.arm)&&shots.some(s=>s.cannon)&&shots.some(s=>s.j===0)))
     throw Error(JSON.stringify({kind,closest,side,low,reentered,climbed,staggered,shots}));
   }
   return true;

@@ -9,6 +9,7 @@ function nodeChecks(){
   const cases=run(`(() => {
     const rows=[],check=(name,ok)=>rows.push({name,ok:!!ok});
     const close=(a,b)=>Math.abs(a-b)<1e-7;
+    const hasBoth=shots=>shots.some(s=>s.weapon.fx==='gatling')&&shots.some(s=>s.weapon.wasCannon);
     const fresh=(supply=false)=>{
       op={ground:'exercise2',groundHQ:supply?{0:'A'}:null};
       fleets=[];groundSites=[];groundBridges=[];groundBuildings=[];groundForests=[];
@@ -44,16 +45,19 @@ function nodeChecks(){
     fresh();
     const squad=unit('was',0,-2),testTank=unit('vehicle',1,0);
     const tanksHp=testTank.hpPool,rocket=groundDirectWeapon(squad,testTank);
-    const expected=groundDamageAmount(testTank,rocket.power*groundFireFactor(squad,testTank),squad,null,rocket);
-    check('1小隊4機で耐久170、各機の耐久は42.5',squad.bodies.length===4&&squad.hpPool===170&&squad.bodies.every(b=>b.hp===42.5&&b.max===42.5));
+    const ctx=groundWeaponContext(squad,testTank);
+    const cannon=groundWeaponEvaluate(groundUnitRules(squad).weapons.find(w=>w.wasCannon),ctx);
+    const expected=[rocket,cannon].reduce((sum,w)=>sum+groundDamageAmount(testTank,
+      w.power*groundFireFactor(squad,testTank),squad,null,w),0);
+    check('地球連合は1小隊4機で耐久160、各機の耐久は40',squad.bodies.length===4&&squad.hpPool===160&&squad.bodies.every(b=>b.hp===40&&b.max===40));
     for(const b of squad.bodies)b.shotT=0;
     groundBodyFire(squad,testTank,0);
-    check('4機の全弾を合わせた直射は小隊1発ぶん',rocket.shaped&&squad.bodies.every(b=>b.groundRocket?.roundsLeft===2)&&close(tanksHp-testTank.hpPool,expected));
+    check('4機の直射は小隊のミサイルと肩の砲各1発ぶん',rocket.shaped&&rocket.power===20&&rocket.pen===2300&&squad.bodies.every(b=>b.groundRocket?.roundsLeft===1)&&close(tanksHp-testTank.hpPool,expected));
 
     fresh();
     const tank=unit('vehicle',0,-2),heavy=unit('heavyInfantry',0,-2),scout=unit('scout',0,-2);
     const was=unit('was',1,0,0,2),[first,second,third]=was.bodies;
-    check('2小隊の最大耐久は340、装甲は正面400・側面200・上面150',was.groundMaxHp===340&&
+    check('共和国の2小隊の最大耐久は340、装甲は正面400・側面200・上面150',was.groundMaxHp===340&&
       [tank,heavy].map(f=>groundDirectWeapon(f,was).plate).join(',')==='400,150'&&
       (tank.pos.set(0,0,2),groundDirectWeapon(tank,was).plate===200));
     tank.pos.set(-2,0,0);
@@ -77,21 +81,21 @@ function nodeChecks(){
       groundVisualDirect=(f,i,t,j,from,to,aa,w)=>{
         if(f===launcher)shots.push({i,time:gameSec,weapon:w});
       };
-      for(let i=0;i<151;i++)tick(.05);
+      for(let i=0;i<163;i++)tick(.05);
     }finally{groundVisualDirect=visual;}
     for(const [i,start] of [[0,.05],[1,.55]]){
       const fired=shots.filter(s=>s.i===i),rockets=fired.filter(s=>s.weapon.shaped);
-      const volleys=[0,1,2,7];
-      check('機体'+(i+1)+'のロケットは1秒おきに3発、3発目から5秒後に再開',
+      const volleys=[0,.5,4.5,5];
+      check('機体'+(i+1)+'のミサイルは0.5秒おきに2発、2発目から4秒後に再開',
         rockets.length===volleys.length&&rockets.every((s,k)=>close(s.time,start+volleys[k])));
-      const fallback=fired.filter(s=>!s.weapon.shaped&&s.weapon.fx!=='gatling');
-      check('機体'+(i+1)+'は再装填中に1.5秒おきで88 mm 砲を撃ち、戦車正面へバルカンは撃たない',
-        fallback.length===3&&fallback.every((s,k)=>s.weapon.power===8&&s.weapon.pen===900&&s.weapon.fireFactor===1.5&&close(s.time,start+3+k*1.5))&&
+      const cannons=fired.filter(s=>s.weapon.wasCannon);
+      check('機体'+(i+1)+'はミサイル発射中・再装填中も肩の砲を1.5秒おきに撃ち、戦車正面へチェーンガンは撃たない',
+        cannons.length===6&&cannons.every((s,k)=>s.weapon.power===7&&s.weapon.pen===850&&s.weapon.fireFactor===1.5&&close(s.time,start+k*1.5))&&
         fired.every(s=>s.weapon.fx!=='gatling'));
     }
-    check('バルカンの1連射は0.8秒・16発で射撃間隔1秒に収まる',
+    check('右前腕の武器の描画は0.8秒・16発で射撃間隔1秒に収まる',
       GFX.gatling.rounds===16&&GFX.gatling.burst===.8&&GFX.gatling.burst<groundRules().fireEvery);
-    check('強化歩兵・コマンド歩兵・機械化突撃兵には主武装に88 mm 砲、並行してバルカン（威力3・軟目標倍率なし）を使う',
+    check('強化歩兵・コマンド歩兵・機械化突撃兵には主武装に肩の砲、並行してチェーンガン（威力2・軟目標倍率なし）を使う',
       launcher.weapons.find(w=>w.shaped).soft===.1&&
       [infantry,unit('commando',1,0),unit('mechanicalAssault',1,0)].every(t=>
         [['ground',-2],['cruise',-2],['cruise',-5]].every(([band,x])=>{
@@ -99,10 +103,10 @@ function nodeChecks(){
           return [[-1,0],[0,1],[1,0]].every(([hx,hz])=>{
             t.heading.set(hx,0,hz);
             const p=groundParallelWeapons(launcher,t);
-            return p.length===1&&p[0].fx==='gatling'&&p[0].power===3&&p[0].pen===200&&p[0].air&&!p[0].top&&
+            return p.length===1&&p[0].fx==='gatling'&&p[0].power===2&&p[0].pen===250&&p[0].air&&!p[0].top&&
               launcher.bodies.every(b=>{
                 const w=groundDirectWeapon(launcher,t,false,b);
-                return w.power===8&&w.pen===900&&!w.shaped;
+                return w.power===7&&w.pen===850&&!w.shaped;
               });
           });
         })));
@@ -132,7 +136,7 @@ function nodeChecks(){
     const stopped=hit(slow);
     order(moving,{type:'move',dest:moving.pos.clone().add(new THREE.Vector3(0,0,8))});
     tick(.05);
-    check('巡航の回避0.6が耐久への打撃に効く',groundRuleSet().wasFlight.evasion===.6&&close(stopped,4*groundRuleSet().combat.damageScale));
+    check('地球連合の巡航の回避0.5が耐久への打撃に効く',close(stopped,5*groundRuleSet().combat.damageScale));
     check('回り込みの設定がなく、実際に横へ動いても被弾量は射手によらず同じ',
       !Object.hasOwn(groundRuleSet().wasCombat,'tracking')&&moving.pos.z>0&&close(hit(slow),stopped)&&close(hit(fast),stopped));
 
@@ -163,7 +167,7 @@ function nodeChecks(){
     if(part)part.b.alive=false;
     const next=groundBodyTarget(blue,0,red,groundTargetRange(blue,red));
     check('撃墜された機を外し、生存機へ射線を切り替える',!!next&&next.b!==part?.b&&next.b.alive);
-    check('巡航同士はバルカンを主に88 mm砲を併射し、対空との二重発射やロケットはない',
+    check('巡航同士は腕と肩を併射し、対空との二重発射やミサイル・ロケットはない',
       [blue,red].every(f=>{
         const shots=duelShots.filter(s=>s.f===f);
         return shots.some(s=>s.weapon.wasCannon)&&shots.filter(s=>s.weapon.fx==='gatling').length>shots.filter(s=>s.weapon.wasCannon).length&&
@@ -175,8 +179,14 @@ function nodeChecks(){
     const walkingBlue={...blue,band:'ground'};
     const normalHit=hitWith(walkingBlue,normal);
     const duelHit=hitWith(blue,normal);
-    check('88 mm砲は巴戦では回避なしを優先し、地上から撃つと飛行回避0.6を上限0.9に上げる',
-      duelHit>0&&close(hitWith(blue,evaluated),duelHit)&&normalHit>0&&close(hitWith(walkingBlue,evaluated),normalHit*.25));
+    check('巴戦では共和国の回避は0.4、地上からの砲の横槍に対しては回避の上限が0.9',
+      normalHit>0&&close(duelHit,normalHit*1.5)&&close(hitWith(blue,evaluated),duelHit)&&
+      close(hitWith(walkingBlue,evaluated),normalHit*.25));
+    const walkingRed={...red,band:'ground'};
+    const earthCannonHit=groundDamageAmount(blue,10,walkingRed,null,evaluated);
+    const earthNormalHit=groundDamageAmount(blue,10,walkingRed,null,normal);
+    check('地上から砲で地球連合の飛行機体を撃つと回避は上限0.8',
+      earthNormalHit>0&&close(earthCannonHit,earthNormalHit*.4));
     if(part)part.b.alive=true;
     let low=0,total=0,peak=0,slides=false,passes=false;
     let paired=false,split=false;
@@ -247,9 +257,10 @@ function nodeChecks(){
         if(Number.isFinite(enteredAt))maxRadius=Math.max(maxRadius,radius);
       }
     }finally{groundFireDirect=directFire;}
-    check('低高度の相互攻撃は10秒以内に双方がバルカンを撃ち、対空との二重発射がない',
-      lowUnits.every((f,k)=>f.order?.target===lowUnits[1-k]&&lowShots.some(s=>s.f===f&&s.t===f.order.target&&s.time<=10+1e-8))&&
-      lowShots.every(s=>!s.aa&&s.weapon.fx==='gatling'));
+    check('低高度の巴戦は10秒以内に双方が腕と肩を撃ち、対空との二重発射やミサイル・ロケットはない',
+      lowUnits.every((f,k)=>f.order?.target===lowUnits[1-k]&&
+        hasBoth(lowShots.filter(s=>s.f===f&&s.t===f.order.target&&s.time<=10+1e-8)))&&
+      lowShots.every(s=>!s.aa&&(s.weapon.fx==='gatling'||s.weapon.wasCannon)));
     const minExcursion=Math.min(...heights.flat().map(s=>s.max-s.min));
     check('低高度の巴戦は各機が高さの差600 m以上を使い、段の上下1 km・直径3 kmに収まる（最大高度差 '+
       maxHeight.toFixed(2)+' km、最大半径 '+maxRadius.toFixed(2)+' km、最小上下幅 '+minExcursion.toFixed(2)+' km）',
@@ -263,6 +274,99 @@ function nodeChecks(){
     const fallSec=lowWreck?.life-lowWreckCfg.smokeSec;
     check('低高度の撃墜機は別枠で5〜7秒の墜落を描く',!lowFell.alive&&fallSec>=5&&fallSec<=7);
 
+    for(const band of ['cruise','low']){
+      fresh();
+      const a=unit('was',0,-2),b=unit('was',1,2);
+      a.band=b.band=band;
+      order(a,{type:'attack',target:b});order(b,{type:'attack',target:a});
+      for(let i=0;i<16;i++)tick(.05);
+      // この一撃では、まだ巴戦に合流していない中隊から撃つ。
+      const third=unit('was',0,-3),gun=unit('mobileAA',0,-3),plane=unit('attack',0,-3);
+      third.band=band;third.fireTarget=b;
+      const full=10*groundRuleSet().combat.damageScale;
+      const hit=(src,weapon)=>groundDamageAmount(b,10,src,null,weapon);
+      check(band+' の巴戦は回避が地球0・共和国0.4。片側から狙う別中隊・対空砲・航空機には通常回避',
+        b.groundWasFlight.dogfight?.target===a&&close(hit(a),full*.6)&&close(groundDamageAmount(a,10,b),full)&&
+        [third,gun,plane].every(src=>close(hit(src),full*.4))&&close(hit(third,{wasCannon:true}),full*.1));
+    }
+
+    for(const band of ['ground','cruise'])for(const team of [0,1]){
+      fresh();
+      const upper=unit('was',team,-3),lower=unit('was',1-team,3),extra=unit('was',team,-5);
+      upper.band=extra.band='low';lower.band=band;
+      for(const f of fleets)f.el.classList.toggle=()=>{};
+      for(const f of [upper,lower]){
+        for(const b of f.bodies)b.hp=b.max=1000;
+        groundBodySync(f);
+      }
+      order(upper,{type:'attack',target:lower});
+      order(extra,{type:'attack',target:lower});
+      const shots=[],crossed=new Set(),minHeight=[],maxHeight=[];
+      let angled=false,staggered=false,slid=false,shield=false,shieldWalk=false,aimedUp=false;
+      const drawPlume=groundWasPlume,drawFx=groundFxDraw,drawPatrol=groundAirPatrolDraw;
+      try{
+        // 銃口や噴射に使う Canvas テクスチャを作らず、描画用の姿勢まで進める。
+        groundWasPlume=groundFxDraw=groundAirPatrolDraw=()=>{};
+        groundFireDirect=(f,t,share,aa,body,weapon)=>{
+          if(f===upper||f===lower)shots.push({f,t,aa,weapon,passing:upper.groundWasFlight?.bodies.some(b=>b.passFiring)});
+          return directFire(f,t,share,aa,body,weapon);
+        };
+        for(let step=0;step<140;step++){
+          tick(.05);
+          groundDraw();
+          const models=lower.groundModel.userData;
+          const air=upper.groundWasFlight.bodies;
+          air.forEach((b,i)=>{
+            if(b.pos.x>lower.pos.x)crossed.add(i);
+            if(b.passFiring&&upper.groundModel.userData.formation.bodies[i].rotation.x>.8)angled=true;
+          });
+          staggered||=air.some(b=>b.passFiring)&&air.some(b=>!b.passFiring);
+          if(band==='ground'){
+            shield||=models.pose.stand.some(b=>b.visible&&b.geometry===models.special.get('wasFire'));
+          }else{
+            lower.groundWasFlight.bodies.forEach((b,i)=>{
+              minHeight[i]=Math.min(minHeight[i]??Infinity,b.pos.y);
+              maxHeight[i]=Math.max(maxHeight[i]??-Infinity,b.pos.y);
+              slid||=b.slideBoost>.5;
+              aimedUp||=models.formation.bodies[i].rotation.x<-.8;
+            });
+          }
+        }
+        if(band==='ground'){
+          order(lower,{type:'move',dest:lower.pos.clone().add(new THREE.Vector3(0,0,4))});
+          for(let step=0;step<12;step++){
+            tick(.05);groundDraw();
+            const {pose,formation}=lower.groundModel.userData;
+            shieldWalk||=pose.move.some(moves=>moves.slice(formation.spec.cycle).some(b=>b.visible));
+          }
+        }
+      }finally{
+        groundFireDirect=directFire;
+        groundWasPlume=drawPlume;groundFxDraw=drawFx;groundAirPatrolDraw=drawPatrol;
+      }
+      const full=10*groundRuleSet().combat.damageScale;
+      const evadeUpper=team===0?.5:.6,evadeLower=band==='ground'?(team===0?.3:.25):(team===0?.6:.5);
+      const duelUpper=band==='ground'?.6:team===0?0:.4,duelLower=band==='cruise'&&team===0?.4:0;
+      const damage=(target,source,weapon)=>groundDamageAmount(target,10,source,null,weapon);
+      const label='低高度（陣営'+team+'）対 '+band;
+      check(label+' は回避の差の4倍を高い側だけに適用（上限0.6）、他中隊と砲の横槍は通常の回避',
+        groundWasMixedOpponent(upper)===lower&&groundWasMixedOpponent(lower)===upper&&extra.fireTarget===lower&&
+        close(damage(upper,lower),full*(1-duelUpper))&&close(damage(lower,upper),full*(1-duelLower))&&
+        close(damage(lower,extra),full*(1-evadeLower))&&
+        close(damage(lower,extra,{wasCannon:true}),full*(band==='ground'?1-evadeLower:team===0?.1:.2)));
+      check(label+' は機体別の射撃通過と、盾または横滑り・跳び上がりでの応射を描く',
+        crossed.size===upper.bodies.length&&angled&&staggered&&
+        shots.some(s=>s.f===upper&&s.t===lower&&!s.aa&&s.passing)&&
+        (band==='ground'?shield&&shieldWalk:slid&&aimedUp&&maxHeight.some((h,i)=>h-minHeight[i]>.07*GROUND_SCALE)));
+      const response=shots.filter(s=>s.f===lower&&s.t===upper);
+      check(label+' は撃ち下ろしと撃ち上げで腕と肩を併射する',
+        hasBoth(shots.filter(s=>s.f===upper&&s.t===lower&&!s.aa))&&hasBoth(response)&&
+        response.every(s=>s.aa&&(s.weapon.fx==='gatling'||s.weapon.wasCannon)));
+      upper.bandTo='cruise';
+      check(label+' は高度を切り替え始めたら交戦回避を解除',
+        close(damage(lower,upper),full*(1-evadeLower))&&close(damage(upper,lower),full*(1-evadeUpper)));
+    }
+
     fresh();
     const leadFlight=unit('was',0,0),enemyFlight=unit('was',1,2),aa=unit('mobileAA',1,0);
     leadFlight.band=enemyFlight.band='cruise';
@@ -274,8 +378,8 @@ function nodeChecks(){
     const walkingAgainstAA=groundDamageAmount(aa,10,leadFlight,null,null);
     leadFlight.band='low';
     const unscaledLoss=10*groundRuleSet().combat.damageScale;
-    check('飛行中のW.A.S.同士は倍率1・回避なし、歩行中のW.A.S.と自走対空砲の射撃は通常どおり',
-      close(airLoss,unscaledLoss)&&close(walkingLoss,unscaledLoss*.4)&&close(aaLoss,walkingLoss)&&
+    check('交戦相手を持たない飛行中のW.A.S.も、歩行中のW.A.S.・自走対空砲からと同じ通常の回避',
+      close(airLoss,unscaledLoss*.4)&&close(walkingLoss,airLoss)&&close(aaLoss,walkingLoss)&&
       close(groundDamageAmount(enemyFlight,10,leadFlight,null,null),airLoss)&&close(againstAA,walkingAgainstAA));
 
     leadFlight.band='cruise';
@@ -308,10 +412,10 @@ function nodeChecks(){
       };
       for(let i=0;i<60;i++)tick(.05);
     }finally{groundFireDirect=directFire;}
-    check('歩く側はバルカンで対空、巡航側は飛び交いからロケットと上面150を抜くバルカンを撃つ',
+    check('歩く側は腕と肩で対空、巡航側はミサイル・肩の砲・上面150を抜く腕の機関砲を撃つ',
       walkWas.band==='ground'&&airWas.groundWasFlight.swarm===walkWas&&!airWas.groundWasFlight.dogfight&&
-      mixedShots.some(s=>s.f===walkWas)&&mixedShots.filter(s=>s.f===walkWas).every(s=>s.aa&&s.weapon.fx==='gatling')&&
-      mixedShots.some(s=>s.f===airWas&&s.weapon.shaped)&&
+      hasBoth(mixedShots.filter(s=>s.f===walkWas))&&mixedShots.filter(s=>s.f===walkWas).every(s=>s.aa&&!s.weapon.shaped)&&
+      hasBoth(mixedShots.filter(s=>s.f===airWas))&&mixedShots.some(s=>s.f===airWas&&s.weapon.shaped)&&
       mixedShots.some(s=>s.f===airWas&&s.weapon.fx==='gatling'&&s.weapon.plate===150&&s.weapon.pen>s.weapon.plate));
 
     fresh();
@@ -328,7 +432,7 @@ function nodeChecks(){
       aaSpec.weapons.length===1&&aaSpec.directMorale==null&&aaSpec.armor.top===100&&aaSpec.weapons[0].groundFactor===.5&&
       aaGun.groundMaxHp===120&&aaGun.bodies.length===3&&aaGun.bodies.every(b=>b.max===40)&&
       groundFireRanges(aaGun).direct===2*GROUND_SCALE&&groundAARange(aaGun)===6*GROUND_SCALE&&
-      sharedWeapon(aaWeapon)&&sharedWeapon(groundWeapon)&&aaWeapon.plate===200&&groundWeapon.plate===400);
+      sharedWeapon(aaWeapon)&&sharedWeapon(groundWeapon)&&aaWeapon.plate===250&&groundWeapon.plate===450);
     const aaShots=[],origFire=groundFireDirect;
     try{
       groundFireDirect=(f,t,share,aa=false,body=null,w=groundDirectWeapon(f,t,aa))=>{
@@ -338,19 +442,19 @@ function nodeChecks(){
       for(const b of aaGun.bodies){b.shotT=0;b.aaT=0;}
       const hpBeforeAA=cruiseTarget.hpPool;
       tick(.05);
-      const expectedAA=aaWeapon.power*aaWeapon.armorFactor*groundRuleSet().combat.damageScale*(1-groundRuleSet().wasFlight.evasion*aaWeapon.evasionFactor);
+      const expectedAA=aaWeapon.power*aaWeapon.armorFactor*groundRuleSet().combat.damageScale*(1-.5*aaWeapon.evasionFactor);
       check('巡航 W.A.S. へ自走対空砲は二重発射せず対空武器だけで撃ち、カメラ照準で回避を下げ反応装甲は貫通不足で消費しない',
         aaShots.length===aaGun.bodies0&&aaShots.every(s=>s.aa&&s.weapon.air)&&!aaGun.fireTarget&&aaGun.groundAATarget===cruiseTarget&&
         close(hpBeforeAA-cruiseTarget.hpPool,expectedAA)&&cruiseTarget.bodies.every(b=>!b.groundWasArmorSpent));
-      const highPen={...aaWeapon,pen:400,armorFactor:1};
+      const highPen={...aaWeapon,pen:500,armorFactor:1};
       const reactiveHit=groundDamageAmount(cruiseTarget,10,aaGun,null,highPen,cruiseTarget.bodies[0]);
       check('対空武器でも貫通が装甲の2倍以上なら W.A.S. の反応装甲が効く',
-        cruiseTarget.bodies[0].groundWasArmorSpent&&close(reactiveHit,10*groundRuleSet().combat.damageScale*(1-groundRuleSet().wasFlight.evasion*aaWeapon.evasionFactor)*.5));
+        cruiseTarget.bodies[0].groundWasArmorSpent&&close(reactiveHit,10*groundRuleSet().combat.damageScale*(1-.5*aaWeapon.evasionFactor)*.5));
       cruiseTarget.band='ground';aaShots.length=0;
       for(const b of aaGun.bodies){b.shotT=0;b.aaT=0;}
       tick(.05);
       check('歩行 W.A.S. へ自走対空砲は同じ機関砲で直射だけ撃つ',
-        aaShots.length===aaGun.bodies0&&aaShots.every(s=>!s.aa&&s.weapon.air&&s.weapon.power===aaWeapon.power&&s.weapon.plate===400)&&aaGun.fireTarget===cruiseTarget&&!aaGun.groundAATarget);
+        aaShots.length===aaGun.bodies0&&aaShots.every(s=>!s.aa&&s.weapon.air&&s.weapon.power===aaWeapon.power&&s.weapon.plate===450)&&aaGun.fireTarget===cruiseTarget&&!aaGun.groundAATarget);
       // 戦車など air:true の武器を持たない兵科は巡航 W.A.S. へ射程内で直射の主砲だけを撃ち、弱い対空との二重発射もしない。
       const tankGun=unit('vehicle',1,0);tankGun.stance='engage';
       aaGun.alive=false;cruiseTarget.band='cruise';cruiseTarget.pos.x=-2;
@@ -529,18 +633,18 @@ function nodeChecks(){
       groundDirectWeapon(top,plate).plate===2200&&inRange.armorFactor>outOfRange.armorFactor);
 
     top.band='cruise';
-    check('上面を狙う全機が発射可能なら主武装にロケットを優先する',
-      top.bodies.every(b=>groundDirectWeapon(top,plate,false,b).rounds===3));
+    check('上面を狙う全機が発射可能なら主武装にミサイルを優先する',
+      top.bodies.every(b=>groundDirectWeapon(top,plate,false,b).rounds===2));
     for(const b of top.bodies){b.shotT=0;b.parallelT=0;b.groundRocket={roundsLeft:0,readyAt:5};}
     const topWeapons=top.bodies.map(b=>groundDirectWeapon(top,plate,false,b));
-    check('戦車の正面・側面には歩行中も上面攻撃の範囲外の巡航中も再装填中は全機が88 mm 砲を選び、バルカンは撃たない',
+    check('戦車の正面・側面には歩行中も上面攻撃の範囲外の巡航中も再装填中は全機が肩の砲を選び、チェーンガンは撃たない',
       [['ground',-4],['cruise',-4.01]].every(([band,x])=>{
         top.band=band;top.pos.x=x;
         return [[-1,0,1800],[0,1,500]].every(([hx,hz,armor])=>{
           plate.heading.set(hx,0,hz);
           return groundParallelWeapons(top,plate).length===0&&top.bodies.every(b=>{
             const w=groundDirectWeapon(top,plate,false,b);
-            return w.power===8&&w.pen===900&&w.plate===armor;
+            return w.power===7&&w.pen===850&&w.plate===armor;
           });
         });
       }));
@@ -552,13 +656,13 @@ function nodeChecks(){
       top.bodies.length*groundDamageAmount(plate,topParallel[0].power*groundFireFactor(top,plate)/groundBodiesPerPlatoon(top),top,null,topParallel[0]);
     groundFxReset();
     groundBodyFire(top,plate,0);
-    check('戦車の上面150へ全機が88 mm 砲と30 mm バルカンを同時に撃ち、全機がバルカン連射を描く',
-      topWeapons.every(w=>w.pen===900&&w.power===8&&w.plate===150)&&
-      topParallel.length===1&&topParallel[0].pen===200&&topParallel[0].power===3&&topParallel[0].plate===150&&
-      close(topParallel[0].armorFactor,groundArmorFactor(150,200,groundRuleSet().combat.penetration))&&
+    check('戦車の上面150へ全機が肩の砲とチェーンガンを同時に撃ち、全機が連射を描く',
+      topWeapons.every(w=>w.pen===850&&w.power===7&&w.plate===150)&&
+      topParallel.length===1&&topParallel[0].pen===250&&topParallel[0].power===2&&topParallel[0].plate===150&&
+      close(topParallel[0].armorFactor,groundArmorFactor(150,250,groundRuleSet().combat.penetration))&&
       close(hpBeforeTop-plate.hpPool,expectedTopLoss)&&
-      groundGatlingBursts.length===4&&groundGatlingBursts.every(b=>b.guns?.length===2));
-    check('重強化歩兵や軽車両などにはどの向きでも再装填中は88 mm 砲と30 mm バルカンを同時に使う',
+      groundGatlingBursts.length===4&&groundGatlingBursts.every(b=>b.guns?.length===1));
+    check('重強化歩兵や軽車両などにはどの向きでも再装填中は肩の砲とチェーンガンを同時に使う',
       ['heavyInfantry','scout','engineer','apc','supply','artillery','guidedRocket','mobileAA','was'].every(kind=>{
         const t=unit(kind,1,0);
         return [['ground',-4],['cruise',-4]].every(([band,x])=>{
@@ -566,8 +670,8 @@ function nodeChecks(){
           return [[-1,0],[0,1],[1,0]].every(([hx,hz])=>{
             t.heading.set(hx,0,hz);
             const p=groundParallelWeapons(top,t);
-            return p.length===1&&p[0].pen===200&&p[0].power===3&&
-              top.bodies.every(b=>groundDirectWeapon(top,t,false,b).pen===900);
+            return p.length===1&&p[0].pen===250&&p[0].power===2&&
+              top.bodies.every(b=>groundDirectWeapon(top,t,false,b).pen===850);
           });
         });
       }));
@@ -585,14 +689,22 @@ function nodeChecks(){
       groundVisualDirect=(f,i,t,j,from,to,aa,w)=>{if(f===twin&&i===0)twinShots.push({time:gameSec,weapon:w});};
       for(let i=0;i<145;i++)tick(.05);
     }finally{groundVisualDirect=origVis;}
-    const twinRockets=twinShots.filter(s=>s.weapon.shaped),twinCannons=twinShots.filter(s=>s.weapon.pen===900),twinVulcans=twinShots.filter(s=>s.weapon.fx==='gatling');
-    check('ロケットと88 mm 砲を撃つ間も、バルカンは独自の間隔（1秒ごと）で止まらず同時に撃ち続ける',
-      twinRockets.length===4&&twinCannons.length===3&&twinVulcans.length===8&&
+    const twinRockets=twinShots.filter(s=>s.weapon.shaped),twinCannons=twinShots.filter(s=>s.weapon.pen===850),twinVulcans=twinShots.filter(s=>s.weapon.fx==='gatling');
+    // 地球の2連装ミサイルは2発目から4秒で再装填される。
+    check('ミサイルと肩の砲を撃つ間も、チェーンガンは独自の間隔（1秒ごと）で同時に撃ち続ける',
+      twinRockets.length===4&&twinRockets.every((s,k)=>close(s.time,[.05,.55,4.55,5.05][k]))&&
+      twinCannons.length===5&&twinCannons.every((s,k)=>close(s.time,.05+k*1.5))&&twinVulcans.length===8&&
       twinVulcans.every((s,k)=>close(s.time,.25+k)));
 
+    for(const team of [0,1]){
     fresh();
-    const visualWas=unit('was',0,-2),visualTank=unit('vehicle',1,0,1);
+    const visualWas=unit('was',team,-2),visualTank=unit('vehicle',1-team,0,1);
     const visualModel=visualWas.groundModel,visualBody=visualModel.userData.formation.bodies[0];
+    const earth=team===0;
+    check('陣営'+team+'の待機・歩行・射撃・飛行の形を使う',
+      visualWas.groundBodySpec.key===(earth?'wasE':'was4')&&
+      [visualBody.geometry,...visualModel.userData.pose.move[0].map(mesh=>mesh.geometry),...visualModel.userData.special.values()]
+        .every(geo=>!!geo.userData.wasEarth===earth));
     const rocketFx=groundDirectWeapon(visualWas,visualTank),makeShot=GFX.shot;
     let projectile;
     GFX.shot=(path,duration,kind)=>{projectile={origin:path(0),duration,kind};};
@@ -607,12 +719,13 @@ function nodeChecks(){
         visualBody.geometry=visualModel.userData.special.get(pose);
         if(band==='ground')visualBody.rotation.y=Math.atan2(to.x-from.x,to.z-from.z)-heading;
         visualModel.updateMatrixWorld(true);
-        const expectedMuzzle=visualBody.localToWorld(new THREE.Vector3().fromArray(visualBody.geometry.userData.guns[0]));
+        const {guns,rockets}=visualBody.geometry.userData;
+        const expectedMuzzle=visualBody.localToWorld(new THREE.Vector3().fromArray(earth?rockets[0]:guns[0]));
         groundFxReset();projectile=null;
         groundVisualDirect(visualWas,0,visualTank,0,from,to,false,rocketFx);
         const flight=groundFxQueues.rocket[0];
         flight?.create();
-        check('対艦ロケットは右前腕の銃口から煙を引く（'+band+'）',
+        check((earth?'ミサイルは右肩の発射機':'対艦ロケットは右前腕の銃口')+'から煙を引く（'+band+'）',
           visualModel.userData.wasSwarming===(band==='cruise')&&projectile?.kind==='rocket'&&
           projectile.origin.distanceTo(expectedMuzzle)<1e-7&&flight.life>projectile.duration);
       }
@@ -637,7 +750,7 @@ function nodeChecks(){
         visualBody.position.copy(movedTo);visualBody.rotation.set(-.35,.9,-.45,'YXZ');
         gameSec+=.05;groundFxDraw(gameSec);
         visualModel.updateMatrixWorld(true);
-        const secondExpected=visualBody.localToWorld(new THREE.Vector3().fromArray(visualBody.geometry.userData.guns[1]));
+        const secondExpected=visualBody.localToWorld(new THREE.Vector3().fromArray(visualBody.geometry.userData.guns[earth?0:1]));
         const tracked=gatlingOrigins.length===2&&gatlingOrigins[0].distanceTo(firstExpected)<1e-6&&
           gatlingOrigins[1].distanceTo(secondExpected)<1e-6&&gatlingOrigins[0].distanceTo(gatlingOrigins[1])>2;
         visualWas.bodies[0].alive=false;
@@ -650,10 +763,11 @@ function nodeChecks(){
         visualModel.visible=false;
         gameSec+=.05;groundFxDraw(gameSec);
         const stoppedOnHidden=gatlingOrigins.length===3&&groundGatlingBursts.length===0;
-        check('バルカン連射は1発ごとに現在位置と姿勢 quaternion から撃ち、撃破・非表示で残りを止める',tracked&&stoppedOnDeath&&stoppedOnHidden);
+        check('陣営'+team+'の腕の連射は1発ごとに現在位置と姿勢から撃ち、撃破・非表示で残りを止める',tracked&&stoppedOnDeath&&stoppedOnHidden);
       }finally{GFX.muzzle=origMuzzle;}
     }finally{GFX.shot=makeShot;}
     groundFxReset();
+    }
 
     for(const team of [0,1]){
       fresh(true);
@@ -692,13 +806,13 @@ function nodeChecks(){
     cruising.band='cruise';order(cruising,{type:'attack',target:enemy});
     for(const b of cruising.bodies){b.shotT=0;b.parallelT=0;}
     tick(1);
-    check('上面攻撃の範囲外で追撃せず巡航直射した1秒は停止消費1.05と主武装射撃0.65',close(cruising.groundSupply,98.3)&&!cruising.groundMoved);
+    check('上面攻撃の範囲外は停止消費1.05とミサイル・肩の砲の射撃0.65×2',close(cruising.groundSupply,97.65)&&!cruising.groundMoved);
     fresh(true);
     const topSupply=unit('was',0,-3),topEnemy=unit('vehicle',1,0);
     topSupply.band='cruise';order(topSupply,{type:'attack',target:topEnemy});
     for(const b of topSupply.bodies){b.shotT=0;b.parallelT=0;}
     tick(1);
-    check('上面攻撃で主武装とバルカンを同時に撃った1秒は停止消費1.05と射撃0.65×2',close(topSupply.groundSupply,97.65)&&!topSupply.groundMoved);
+    check('上面攻撃で3つの武器を撃った1秒は停止消費1.05と射撃0.65×3',close(topSupply.groundSupply,97)&&!topSupply.groundMoved);
     fresh();
     const company=unit('mobileAA',0,0,0,2),aircraft=unit('was',1,5);
     const nearerFlight=unit('was',1,3);

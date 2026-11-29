@@ -1,0 +1,126 @@
+{
+  "title": "陸戦型 W.A.S. の姿勢比較",
+  "pageTitle": "地球連合 W.A.S. 案Fの姿勢見本",
+  "intro": "各段は左が地球連合の案F、右が惑星共和国機です。飛行では背中とふくらはぎの噴射を表示します。",
+  "groups": [
+    {
+      "title": "立ち姿",
+      "items": [
+        {"table": "ground", "key": "wasE", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "was4", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "行進 1",
+      "items": [
+        {"table": "ground", "key": "wasEMarch1", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasMarch1", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "行進 2",
+      "items": [
+        {"table": "ground", "key": "wasEMarch2", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasMarch2", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "行進 3",
+      "items": [
+        {"table": "ground", "key": "wasEMarch3", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasMarch3", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "行進 4",
+      "items": [
+        {"table": "ground", "key": "wasEMarch4", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasMarch4", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "盾を構えた歩行 1",
+      "items": [
+        {"table": "ground", "key": "wasEWalk1", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasWalk1", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "盾を構えた歩行 2",
+      "items": [
+        {"table": "ground", "key": "wasEWalk2", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasWalk2", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "盾を構えた歩行 3",
+      "items": [
+        {"table": "ground", "key": "wasEWalk3", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasWalk3", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "盾を構えた歩行 4",
+      "items": [
+        {"table": "ground", "key": "wasEWalk4", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasWalk4", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "地上射撃",
+      "items": [
+        {"table": "ground", "key": "wasEFire", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasFire", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "膝つき",
+      "items": [
+        {"table": "ground", "key": "wasEKneel", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasKneel", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "空中待機",
+      "items": [
+        {"table": "ground", "key": "wasEFly", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasFly", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "空中射撃",
+      "items": [
+        {"table": "ground", "key": "wasEFlyFire", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasFlyFire", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "飛行移動",
+      "items": [
+        {"table": "ground", "key": "wasEFlyMarch", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasFlyMarch", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "盾を構えた飛行移動",
+      "items": [
+        {"table": "ground", "key": "wasEFlyMove", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasFlyMove", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "上昇",
+      "items": [
+        {"table": "ground", "key": "wasEFlyUp", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasFlyUp", "label": "共和国機", "side": "mars"}
+      ]
+    },
+    {
+      "title": "下降",
+      "items": [
+        {"table": "ground", "key": "wasEFlyDown", "label": "案F", "side": "earth"},
+        {"table": "ground", "key": "wasFlyDown", "label": "共和国機", "side": "mars"}
+      ]
+    }
+  ]
+}

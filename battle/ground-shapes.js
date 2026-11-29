@@ -148,6 +148,11 @@ function tuftG(x,y,z,r){ const g=new THREE.IcosahedronGeometry(r,0), q=g.attribu
    rockets, fed from the pack; on the left arm a reactive shield against lasers, a long tiled slab drawn to a point whose tip
    throws plasma; round the waist two coiled sub-arms with three fingers; thrusters in the legs and the pack. Its right is -X.
    WAS_KIT builds those parts at the places a body gives */
+const WAS_SHIELD_REST=[[.1,-.176,.096],-.5,0,0];
+function wasShieldRotation(tilt,turn,roll){
+  return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),roll)
+    .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt,turn,Math.PI/2)));
+}
 const WAS_KIT=(()=>{ const dk=g=>tone(g,DK), J=(x,y,z,r,w=.08)=>tone(discG(x,y,z,r,w),.35);
   const rot=(x,y,z)=>[dk(at(tube(.05,.16,6),x,y,z+.2)), ...[0,2.1,4.2].map(a=>dk(at(tube(.016,.7,5),x+Math.cos(a)*.03,y+Math.sin(a)*.03,z+.59))), dk(at(tube(.045,.05,6),x,y,z+.56)), dk(at(tube(.047,.07,6),x,y,z+.92))];
   return { dk, J,
@@ -177,7 +182,7 @@ const WAS_KIT=(()=>{ const dk=g=>tone(g,DK), J=(x,y,z,r,w=.08)=>tone(discG(x,y,z
        drawn on to a dark point, with the emitter slit along it (user 2026-11-13). T: where the middle of the slab's chord goes,
        tilt: how far the top leans back, grips: points on the forearm, each joined to the inside of the shield by a bracket */
     shield2:(T,tilt,grips=[],turn=0,roll=0)=>{ const ca=.08, cl=.05, t=.025, R=[-.47,.42], body=[[-.3,.13],[-.14,.185],[.08,.2],[.28,.185],[.42,.13]], tip=[[-.47,.012],[-.4,.06],[-.3,.13]], all=[...tip,...body.slice(1)];
-      const Ms=new THREE.Matrix4().compose(new THREE.Vector3(...T),new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),roll).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt,turn,Math.PI/2))),new THREE.Vector3(1,1,1)), Mi=Ms.clone().invert(), SH=g=>{ g=g.index?g.toNonIndexed():g; g.applyMatrix4(Ms); return g; };
+      const Ms=new THREE.Matrix4().compose(new THREE.Vector3(...T),wasShieldRotation(tilt,turn,roll),new THREE.Vector3(1,1,1)), Mi=Ms.clone().invert(), SH=g=>{ g=g.index?g.toNonIndexed():g; g.applyMatrix4(Ms); return g; };
       const hw=u=>{ for(let i=0;i<all.length-1;i++) if(u<=all[i+1][0]) return all[i][1]+(all[i+1][1]-all[i][1])*Math.max(0,(u-all[i][0])/(all[i+1][0]-all[i][0])); return all[all.length-1][1]; };
       const bul=(u,z)=>{ const v=Math.max(-1,Math.min(1,z/hw(u))), uu=(u-(R[0]+R[1])/2)/((R[1]-R[0])/2); return -(ca*(1-v*v)+cl*(1-uu*uu)); };
       /* a small slab lying on the outer face at u, z */
@@ -334,7 +339,7 @@ function wasMix(P={}){ const K=WAS_KIT, p=[], U=[], NZ=[], th=(a,b,r=.028)=>segG
   for(const g of U) g.applyMatrix4(M);
   p.push(...U);
   /* arms */
-  const shR=W([-SX,1.22,-.02]), elR=add(shR,P.elR||[-.025,-.13,-.02]), wrR=add(elR,P.wrR||[0,0,.36]), shL=W([SX,1.22,-.02]), elL=add(shL,P.elL||[.025,-.13,-.02]), wrL=add(elL,P.wrL||[.03,-.2,.27]), SH=P.shield||[[.1,-.176,.096],-.5,0,0];
+  const shR=W([-SX,1.22,-.02]), elR=add(shR,P.elR||[-.025,-.13,-.02]), wrR=add(elR,P.wrR||[0,0,.36]), shL=W([SX,1.22,-.02]), elL=add(shL,P.elL||[.025,-.13,-.02]), wrL=add(elL,P.wrL||[.03,-.2,.27]), SH=P.shield||WAS_SHIELD_REST;
   for(const x of [.17,-.17]) NZ.push({p:new THREE.Vector3(x,.9,-.63).applyMatrix4(THR).applyMatrix4(M).toArray(), d:new THREE.Vector3(0,-.45,-.89).transformDirection(THR).transformDirection(M).toArray(), k:1});
   for(const [sh,el,wr] of [[shR,elR,wrR],[shL,elL,wrL]]){ const A=along(el,wr), hand=box(.09,.09,.1).toNonIndexed(); hand.translate(0,0,new THREE.Vector3(...wr).distanceTo(new THREE.Vector3(...el))+.035); hand.applyMatrix4(A);
     p.push(segG(sh,el,.07,.08,4), K.J(...el,.06,.11), segG(el,wr,.06,.085,4), hand); }
@@ -369,6 +374,500 @@ const WAS_POSE=(()=>{
     wasFlyMove:{...flyMove, ...G}, wasFlyMarch:flyMove,
     wasFlyUp:{lean:.12,lean0:0,ank:[[.16,.04,-.06],[-.16,.04,-.06]],foot:[1.1,1.1], wrL:[.03,-.27,.17]},
     wasFlyDown:{lean:.05,lean0:-.1,ank:[[.22,.25,.3],[-.22,.25,.3]],foot:[.25,.25], wrL:[.05,-.16,.3]} }; })();
+function wasEarthPart(target,part,...pieces){
+  for(const g of pieces) g.userData.wasPart=part;
+  target.push(...pieces);
+}
+/* Earth W.A.S. (approved model F, docs/models.md 18), built around the same pose data as wasMix. */
+function wasEarth(P={}){
+  const {dk,J}=WAS_KIT, parts=[], NZ=[];
+  const add=(a,d)=>[a[0]+d[0],a[1]+d[1],a[2]+d[2]];
+  const ni=g=>{ if(!g.index) return g; const n=g.toNonIndexed(); n.userData=g.userData; return n; };
+  const put=(parts,M)=>parts.map(g=>{ g=ni(g); g.applyMatrix4(M); return g; });
+  const vLoft=(secs,prof)=>{ const g=loft(secs,prof); g.rotateX(-Math.PI/2); g.rotateY(Math.PI); return g; };
+  const frame=(a,b,ref)=>{ const A=new THREE.Vector3(...a), Z=new THREE.Vector3(...b).sub(A).normalize();
+    const X=new THREE.Vector3(...ref).cross(Z).normalize(), Y=new THREE.Vector3().crossVectors(Z,X);
+    return new THREE.Matrix4().makeBasis(X,Y,Z).setPosition(A); };
+  const place=(part,a,b,upHint,makeParts)=>{
+    const M=frame(a,b,upHint), len=new THREE.Vector3(...b).distanceTo(new THREE.Vector3(...a));
+    wasEarthPart(parts,part,...put(makeParts(len),M));
+  };
+  const legKnee=(hip,ank,T,L,sx)=>{
+    const h=new THREE.Vector3(...hip), d=new THREE.Vector3(...ank).sub(h), dd=Math.min(d.length(),T+L-.004), dn=d.clone().normalize();
+    const a=(T*T-L*L+dd*dd)/(2*dd), f=new THREE.Vector3(sx*.1,0,1); f.addScaledVector(dn,-f.dot(dn)).normalize();
+    return h.addScaledVector(dn,a).addScaledVector(f,Math.sqrt(Math.max(0,T*T-a*a))).toArray();
+  };
+  /* Shield stations [z, yLo, yHi], from crown to tip. The central face is flat;
+     each outer wing folds back in two facets. */
+  const fold=.084, flatHW=.132, edgeW=.078;
+  const curvedShield=(st,xMid,t)=>{
+    const Q=[], V=(x,y,z)=>new THREE.Vector3(x,y,z);
+    const k1=flatHW, k2=flatHW+edgeW*.5, k3=flatHW+edgeW;
+    const knots=[-k3,-k2,-k1,k1,k2,k3], m=knots.length-1;
+    const drop=y=>{ const a=Math.abs(y); if(a<=k1) return 0; if(a<=k2) return fold*.32*(a-k1)/(k2-k1); return fold*(.32+.68*(a-k2)/(k3-k2)); };
+    const slope=y=>{ const a=Math.abs(y); if(a<=k1) return 0; const s=a<=k2?fold*.32/(k2-k1):fold*.68/(k3-k2); return Math.sign(y)*s; };
+    const ys=st.map(([,yl,yh])=>knots.map(k=>Math.max(yl,Math.min(yh,k))));
+    const pt=(i,j,side)=>{ const y=ys[i][j]; return V(xMid-drop(y)+side*t/2,y,st[i][0]); };
+    const tri=(a,b,c,out)=>{ const n=V(0,0,0).subVectors(b,a).cross(V(0,0,0).subVectors(c,a)); if(n.lengthSq()<1e-12) return; if(n.dot(out)<0) Q.push(a,c,b); else Q.push(a,b,c); };
+    for(let i=0;i<st.length-1;i++) for(let j=0;j<m;j++){
+      if(Math.abs(ys[i][j+1]-ys[i][j])<1e-5&&Math.abs(ys[i+1][j+1]-ys[i+1][j])<1e-5) continue;
+      for(const side of [1,-1]){
+        const a=pt(i,j,side), b=pt(i+1,j,side), c=pt(i+1,j+1,side), d=pt(i,j+1,side);
+        const ym=(ys[i][j]+ys[i][j+1]+ys[i+1][j]+ys[i+1][j+1])/4, o=V(side,side*slope(ym),0);
+        tri(a,b,c,o); tri(a,c,d,o);
+      }
+    }
+    const rim=(p0,p1,o)=>{ const A=pt(...p0,1), B=pt(...p1,1), C=pt(...p1,-1), D=pt(...p0,-1); tri(A,B,C,o); tri(A,C,D,o); };
+    for(let i=0;i<st.length-1;i++){
+      const dz=st[i+1][0]-st[i][0], dyl=st[i+1][1]-st[i][1], dyh=st[i+1][2]-st[i][2];
+      rim([i,0],[i+1,0],V(0,-dz,dyl));
+      rim([i,m],[i+1,m],V(0,dz,-dyh));
+    }
+    for(let j=0;j<m;j++){
+      if(Math.abs(ys[0][j+1]-ys[0][j])>1e-5) rim([0,j],[0,j+1],V(0,0,-1));
+      if(Math.abs(ys[st.length-1][j+1]-ys[st.length-1][j])>1e-5) rim([st.length-1,j],[st.length-1,j+1],V(0,0,1));
+    }
+    const g=new THREE.BufferGeometry(); g.setFromPoints(Q); g.computeVertexNormals(); return g;
+  };
+
+  /* ---- 1. Lower body (refined to match slimmed V-taper torso, enhanced tank hip skirts, C's twin rear thigh hydraulics) ---- */
+  const drop=P.hy??0, HY=.72+drop, HZ=-.02, PY=.76;
+  const pivot=(y,z,angle,dy=0)=>new THREE.Matrix4().makeTranslation(0,y+dy,z)
+    .multiply(new THREE.Matrix4().makeRotationX(angle)).multiply(new THREE.Matrix4().makeTranslation(0,-y,-z));
+  // The armor has its own standing lean. Move its upper hull and waist separately.
+  const M=pivot(PY,HZ,.14+((P.lean??.3)-.3)*.75,drop);
+  const M0=pivot(HY,HZ,(P.lean0??.12)-.12);
+  const W=v=>new THREE.Vector3(...v).applyMatrix4(M).toArray();
+  const waist=[];
+
+  wasEarthPart(waist,'legs',
+    /* compact armored pelvis core & sloped center groin codpiece */
+    tone(at(loft([[-.122,.106,.064],[-.035,.134,.076],[.08,.128,.070],[.145,.084,.044]],SKIRT),0,HY,HZ),.56),
+    tone(at(loft([[-.025,.068,.042],[.072,.082,.054],[.175,.060,.038,-.014],[.212,.032,.018,-.032]],TRAP),0,HY-.010,HZ+.036),.88),
+    dk(at(box(.274,.068,.108),0,HY+.020,HZ)),
+    /* substantial center rear bustle armor plate (high enough to keep rear thigh hydraulic cylinders clearly visible) */
+    tone(at(loft([[-.03,.098,.052],[.02,.104,.056],[.055,.086,.042]],TRAP),0,HY+.002,HZ-.132,-.16,0,0),.78),
+    dk(at(box(.168,.024,.032),0,HY+.046,HZ-.128))
+  );
+  for(const s of [-1,1]){
+    wasEarthPart(waist,'legs',
+      /* substantial layered front tank hip skirt flaps + dark hinge mounts + bolted ERA reactive tiles */
+      dk(at(box(.064,.028,.034),s*.100,HY+.050,HZ+.120,0,s*.16,0)),
+      tone(at(loft([[-.018,.062,.018],[.085,.068,.022],[.190,.050,.015,-.008]],TRAP),s*.104,HY+.040,HZ+.140,1.02,s*.18,0),.86),
+      tone(at(box(.078,.056,.020),s*.108,HY-.014,HZ+.170,-.48,s*.18,0),.72),
+      /* heavy layered tank side hip skirts + inner structural frame + bolted reserve armor packs */
+      tone(at(loft([[-.132,.024,.090],[.01,.028,.102],[.132,.022,.080,-.010]],TRAP),s*.216,HY+.012,HZ+.008,0,0,-s*.24),.86),
+      dk(at(box(.020,.078,.150),s*.194,HY+.022,HZ+.008,0,0,-s*.24)),
+      tone(at(box(.026,.060,.092),s*.236,HY+.008,HZ-.030,0,0,-s*.24),.56),
+      /* angled rear-quarter hip skirt flaps (completing 360-degree waist armor without hiding thigh hydraulics) */
+      tone(at(loft([[-.132,.044,.014,-.006],[-.064,.058,.018],[.018,.054,.016]],TRAP),s*.122,HY+.032,HZ-.128,-1.24,-s*.28,0),.80)
+    );
+  }
+
+  const T=.345, L=.338, ankleHeight=.125;
+  for(const s of [-1,1]){
+    const side=s>0?0:1, hip=[s*.150,HY,HZ];
+    const ank=P.ank?add(P.ank[side],[0,ankleHeight-.13,P.thr?-.12:0]):[s*.252,ankleHeight,s>0?.05:-.05];
+    const pitch=P.foot?.[side]??0, toeYaw=s>0?.14:-.16;
+    /* wide grounded tank-boot foot: flat sole strictly at y = 0 */
+    const foot=[
+      dk(loft([[-.162,.090,.015,.015],[-.102,.128,.015,.015],[.172,.138,.015,.015],[.242,.098,.015,.015]],SLAB)),
+      tone(loft([[-.148,.084,.034,.056],[-.088,.116,.048,.07],[.06,.126,.056,.078],[.172,.128,.038,.06],[.236,.094,.018,.04]],CREASE),.76),
+      at(loft([[.03,.092,.026,.1],[.13,.102,.026,.082],[.218,.078,.015,.052]],TRAP)),
+      tone(loft([[-.172,.068,.024,.042],[-.108,.084,.036,.055],[-.05,.084,.04,.06]],SLAB),.56),
+      ...[-1,1].map(f=>tone(at(box(.032,.042,.216),f*.128,.046,.035),.46))
+    ];
+    for(const g of foot){ g.translate(0,-ankleHeight,0); g.rotateX(pitch); g.rotateY(toeYaw); }
+    // A planted foot can roll onto its toe. Lift the ankle with the boot so the sole cannot sink.
+    if(!P.airborne){
+      for(const g of foot){ g.computeBoundingBox(); ank[1]=Math.max(ank[1],-g.boundingBox.min.y); }
+    }
+    for(const g of foot) g.translate(...ank);
+    const knee=legKnee(hip,ank,T,L,s);
+    wasEarthPart(parts,'legs',J(...hip,.066,.110), J(...knee,.070,.160), J(...ank,.055,.128));
+
+    /* thigh: C's slim exo core + PRESERVED twin rear hydraulic cylinders (dark barrel, mid collar, bright piston rod) */
+    place('legs',hip,knee,[0,0,1],len=>[
+      dk(at(box(.062,.070,len*.94),0,0,len*.48)),
+      ...[-1,1].flatMap(f=>[
+        tone(segG([f*.054,-.054,.03],[f*.054,-.054,len*.58],.024,.024,6),.32),
+        tone(segG([f*.054,-.054,len*.51],[f*.054,-.054,len*.60],.030,.030,6),.62),
+        tone(segG([f*.054,-.054,len*.58],[f*.054,-.054,len-.03],.014,.014,5),.88)
+      ]),
+      tone(at(loft([[-.02,.078,.062],[.07,.090,.072],[len-.07,.076,.060],[len+.01,.050,.040]],FACET),s*.010,.016,0),.74),
+      at(loft([[.02,.066,.025],[.1,.080,.033],[len-.06,.062,.024],[len+.005,.040,.017]],TRAP),s*.020,.076,0),
+      tone(at(box(.022,.070,len*.46),s*.094,.014,len*.46),.66)
+    ]);
+
+    /* forward angular wedge knee guard */
+    wasEarthPart(parts,'legs',
+      at(loft([[-.06,.056,.031],[.025,.082,.056],[.095,.070,.048,-.012],[.15,.033,.021,-.029]],TRAP),knee[0],knee[1]+.026,knee[2]+.070,.35,s*.1,0),
+      dk(at(box(.118,.050,.060),knee[0],knee[1]+.005,knee[2]+.050))
+    );
+
+    /* shin: flared 1G heavy greave + exposed damper rod + compact calf jump-thruster */
+    const SF=frame(ank,knee,[0,0,1]);
+    const SL=new THREE.Vector3(...knee).distanceTo(new THREE.Vector3(...ank));
+    wasEarthPart(parts,'legs',...put([
+      dk(at(box(.078,.082,SL*.92),0,0,SL*.48)),
+      tone(segG([s*.062,-.060,.03],[s*.062,-.054,SL*.52],.02,.02,6),.36),
+      tone(segG([s*.062,-.054,SL*.48],[s*.056,-.046,SL*.88],.012,.012,5),.8),
+      tone(loft([[-.015,.116,.090],[.08,.118,.092],[SL-.08,.088,.070],[SL+.015,.064,.050]],FACET),.74),
+      at(loft([[.01,.088,.027],[.09,.092,.033],[SL-.05,.072,.027],[SL+.015,.048,.017]],TRAP),0,.084,0),
+      tone(at(loft([[-.01,.026,.064],[.1,.030,.072],[.21,.017,.044]],TRAP),s*.114,-.005,0,0,0,-s*.16),.88),
+      tone(at(loft([[.06,.046,.039],[.15,.058,.050],[SL-.08,.042,.033]],FACET),0,-.094,0),.52),
+      dk(at(taper(.031,.045,.076,6),0,-.112,.042,.48))
+    ],SF));
+    NZ.push({p:new THREE.Vector3(0,-.130,.015).applyMatrix4(SF).toArray(), d:new THREE.Vector3(0,-.46,-.89).transformDirection(SF).toArray(), k:.65, calfSide:s});
+    wasEarthPart(parts,'legs',...foot);
+  }
+
+  /* ---- 2. Armored waist belt, Earth-style heavy-equipment waist sub-arms ('torso'), & V-taper Upper Body ---- */
+  wasEarthPart(waist,'torso',
+    /* cinched gimbal spine wrapped in segmented tank-hull waist belt armor (preserves V-taper while armoring the waist) */
+    dk(segG([0,HY+.02,HZ],[0,HY+.18,HZ],.078,.084,8)),
+    tone(at(vLoft([[HY+.042,.112,.098,.006],[HY+.086,.118,.102,.008],[HY+.124,.106,.094,.004]],FACET),0,0,HZ),.62),
+    /* stepped front armored abdominal glacis + dark flexion rib */
+    tone(at(loft([[.02,.088,.026],[.08,.096,.032],[.124,.074,.022,-.008]],TRAP),0,HY+.096,HZ+.014),.84),
+    dk(at(box(.154,.016,.048),0,HY+.064,HZ+.098)),
+    /* armored rear lumbar spine column & heat-vent block */
+    tone(at(box(.108,.148,.078),0,HY+.112,HZ-.096),.54),
+    dk(at(box(.078,.076,.024),0,HY+.114,HZ-.134)),
+    ...[-1,1].flatMap(s=>[
+      /* angled waist flank armor cheek plates + visible stabilizer hydraulic pistons */
+      tone(at(box(.028,.076,.122),s*.114,HY+.102,HZ+.002,0,0,-s*.14),.76),
+      tone(segG([s*.078,HY+.046,HZ+.052],[s*.088,HY+.128,HZ+.036],.018,.018,6),.38),
+      tone(segG([s*.086,HY+.114,HZ+.038],[s*.094,HY+.178,HZ+.024],.011,.011,5),.82),
+
+      /* ---- Earth-style mechanical waist sub-arms (excavator/ARV-derived hydraulic manipulator booms + 3-claw grapples) ---- */
+      /* rear-waist clevis mount & rotary pin joint bolted onto armored waist belt (clear above hip skirts & below chest) */
+      dk(at(box(.044,.042,.046),s*.110,HY+.124,HZ-.078)),
+      J(s*.118,HY+.124,HZ-.072,.025,.042),
+      /* rear-to-side box-section excavator boom + external hydraulic actuator piston */
+      tone(barG([s*.122,HY+.122,HZ-.068],[s*.170,HY+.110,HZ+.036],.030,.032),.64),
+      tone(segG([s*.142,HY+.136,HZ-.046],[s*.166,HY+.128,HZ+.004],.012,.012,5),.34),
+      tone(segG([s*.164,HY+.129,HZ-.002],[s*.180,HY+.120,HZ+.034],.007,.007,5),.88),
+      /* heavy industrial elbow drum joint */
+      J(s*.170,HY+.110,HZ+.036,.024,.042),
+      /* forward-sweeping forearm boom wrapping neatly around the waist corner */
+      tone(barG([s*.170,HY+.110,HZ+.036],[s*.122,HY+.104,HZ+.140],.026,.028),.72),
+      dk(barG([s*.158,HY+.124,HZ+.052],[s*.128,HY+.118,HZ+.126],.012,.012)),
+      /* boxy wrist actuator & rugged 3-claw heavy-equipment manipulator (2 upper/outer pincers + 1 lower opposing claw) */
+      tone(at(box(.050,.040,.048),s*.116,HY+.102,HZ+.150,0,-s*.24,0),.54),
+      J(s*.118,HY+.102,HZ+.144,.018,.044),
+      ...[-.016,.016].flatMap(dx=>[
+        dk(barG([s*.114+dx,HY+.112,HZ+.168],[s*.106+dx*1.45,HY+.106,HZ+.204],.011,.013)),
+        tone(barG([s*.106+dx*1.45,HY+.106,HZ+.204],[s*.100+dx*1.3,HY+.084,HZ+.224],.009,.011),.44)
+      ]),
+      dk(barG([s*.114,HY+.088,HZ+.168],[s*.106,HY+.078,HZ+.200],.012,.013)),
+      tone(barG([s*.106,HY+.078,HZ+.200],[s*.102,HY+.088,HZ+.220],.010,.011),.44)
+    ])
+  );
+
+  parts.push(...put(waist,M0));
+
+  const U=[];
+  wasEarthPart(U,'torso',
+    /* C's V-tapered core hull: cinched waist flaring cleanly up into a broad, thick armoured MBT chest */
+    tone(vLoft([[.84,.096,.092,-.01],[.93,.128,.118,.012],[1.03,.196,.158,.032],[1.12,.212,.152,.008],[1.16,.182,.125,-.016]],FACET),.54),
+    /* flush rear upper-back bulkhead seating cleanly into D's backpack */
+    tone(at(box(.31,.155,.046),0,1.055,-.155),.56),
+    /* armored lower abdominal bridge into waist armor */
+    tone(at(loft([[.02,.082,.024],[.095,.090,.028],[.15,.068,.020,-.008]],TRAP),0,.908,.024),.76),
+    /* hero thick, broad MBT-turret wedge upper chest prow */
+    at(loft([[-.165,.176,.042],[.02,.224,.060],[.175,.196,.046,-.016],[.315,.098,.020,-.056]],TRAP),0,1.102,.01),
+    tone(at(loft([[-.11,.078,.018],[.05,.102,.024],[.21,.064,.014,-.022]],TRAP),0,1.150,.01),.84),
+    dk(at(box(.148,.018,.145),0,1.158,-.065)),
+    /* sharp angled lower-chest breastplate + 3 compact MBT ERA reactive bricks */
+    tone(at(loft([[.04,.124,.028],[.145,.156,.038],[.278,.092,.022,.022]],TRAP),0,.99,.015),.74),
+    ...[-.066,0,.066].map(x=>tone(at(box(.056,.040,.024),x,.99,.246,-.40),.82)),
+    /* chest front armored visor brow & recessed optical periscope strip */
+    dk(at(box(.208,.028,.044),0,1.046,.272)),
+    tone(at(box(.152,.018,.024),0,1.044,.288),GL),
+    /* high-set V-tapered chest flank cheeks & smoke dischargers */
+    ...[-1,1].flatMap(s=>[
+      dk(at(box(.036,.072,.135),s*.198,1.058,.005,0,0,-s*.24)),
+      tone(at(loft([[-.125,.022,.052],[.03,.028,.062],[.15,.018,.042]],TRAP),s*.214,1.068,.012,0,s*.18,-s*.26),.78),
+      tone(at(loft([[.06,.050,.020],[.17,.056,.024],[.26,.034,.014,-.016]],TRAP),s*.108,1.076,.032,0,-s*.18,s*.16),.92),
+      dk(at(tube(.013,.060,5),s*.196,1.136,.115,-.42,s*.28,0)),
+      dk(at(tube(.013,.054,5),s*.180,1.148,.102,-.48,s*.24,0))
+    ]),
+    /* high armored tank-commander collar framing the recessed head */
+    tone(at(loft([[-.16,.154,.042],[-.075,.172,.05],[.03,.150,.04]],TRAP),0,1.18,-.028),.68),
+    ...[-1,1].map(s=>tone(at(loft([[-.115,.024,.04],[.02,.028,.044],[.115,.018,.028,-.012]],TRAP),s*.124,1.208,-.008,0,s*.14,-s*.2),.82))
+  );
+
+  /* Head (C): low-profile optical sensor turret-head + offset tank CITV sight + whip aerial (crown ~1.30 world, matching was4) */
+  wasEarthPart(U,'head',
+    dk(at(new THREE.CylinderGeometry(.05,.06,.05,6),0,1.186,.018)),
+    tone(at(loft([[-.084,.058,.025],[.04,.074,.031],[.112,.052,.021]],SLAB),0,1.216,.03),.56),
+    tone(at(loft([[.032,.064,.018],[.096,.068,.018],[.128,.052,.012]],SKIRT),0,1.242,.03),GL),
+    tone(at(loft([[-.112,.052,.024],[-.01,.082,.036],[.07,.076,.032],[.132,.05,.015,-.014]],FACET),0,1.272,.026),.96),
+    ...[-1,1].map(s=>tone(at(box(.022,.038,.08),s*.078,1.236,.004),.48)),
+    tone(at(box(.04,.032,.052),.056,1.312,-.005),.62),
+    tone(at(box(.03,.02,.014),.056,1.312,.022),GL),
+    dk(at(box(.01,.095,.012),-.074,1.32,-.06,-.32))
+  );
+
+  /* Backpack (D): twin hover thrusters + large conformal armored fuel tanks + lower drum, seated flush into C's rear bulkhead */
+  const pyD=.008, pzD=-.020;
+  const THR=pivot(.885+pyD,-.248+pzD,(P.thr??0)*.8);
+  wasEarthPart(U,'pack',
+    tone(at(loft([[-.11,.146,.106],[-.035,.166,.12],[.08,.166,.118],[.115,.14,.098]],FACET),0,1.036+pyD,-.238+pzD),.82),
+    tone(at(loft([[-.09,.146,.024],[.06,.16,.03]],TRAP),0,1.158+pyD,-.232+pzD,.1,0,0),.74),
+    dk(at(box(.128,.144,.028),0,1.036+pyD,-.352+pzD)),
+    ...[-.044,0,.044].map(dy=>tone(at(box(.138,.015,.036),0,1.036+pyD+dy,-.356+pzD),.58)),
+    tone(at(tube(.058,.24,8),0,.885+pyD,-.248+pzD,0,Math.PI/2,0),.52),
+    dk(at(box(.22,.022,.064),0,.834+pyD,-.25+pzD)),
+    ...[-1,1].flatMap(s=>[
+      dk(at(tube(.064,.02,8),s*.124,.885+pyD,-.248+pzD,0,Math.PI/2,0)),
+      tone(at(loft([[-.095,.05,.088],[.01,.058,.098],[.09,.046,.082]],FACET),s*.166,1.096+pyD,-.254+pzD),.9),
+      dk(at(box(.108,.018,.172),s*.166,1.096+pyD,-.254+pzD)),
+      dk(at(box(.036,.024,.036),s*.166,1.196+pyD,-.244+pzD)),
+      dk(at(box(.02,.056,.06),s*.114,.882+pyD,-.272+pzD))
+    ])
+  );
+  // Set the two articulated nozzles and their exhaust vectors with the same rotation.
+  for(const s of [1,-1]){
+    wasEarthPart(U,'pack',...put([
+      tone(at(loft([[-.095,.054,.08],[.01,.064,.088],[.085,.048,.07]],FACET),s*.198,.964+pyD,-.314+pzD,-.24,s*.16,0),.72),
+      tone(at(box(.08,.024,.108),s*.21,.92+pyD,-.368+pzD,.36,s*.16,0),.86),
+      dk(at(taper(.036,.054,.088,8),s*.208,.872+pyD,-.348+pzD,.44,s*.16,0))
+    ],THR));
+    NZ.push({
+      p:new THREE.Vector3(s*.214,.836+pyD,-.374+pzD).applyMatrix4(THR).applyMatrix4(M).toArray(),
+      d:new THREE.Vector3(s*.15,-.84,-.52).transformDirection(THR).transformDirection(M).toArray(),
+      k:.95
+    });
+  }
+
+  /* Shoulder yoke (C: armBeam twin was4-lineage truss struts + axle) & sloped tank-turret pauldrons */
+  const SX=.348, SY=1.080, SZ=-.02;
+  wasEarthPart(U,'armBeam',
+    tone(at(box(.58,.064,.084),0,SY,SZ),.42),
+    ...[-1,1].flatMap(s=>[
+      tone(segG([s*.198,1.032,.072],[s*(SX-.036),SY,SZ+.025],.022,.020,5),.66),
+      tone(segG([s*.198,1.032,-.102],[s*(SX-.036),SY,SZ-.03],.022,.020,5),.66),
+      J(s*.202,1.032,.072,.030,.042),
+      J(s*.202,1.032,-.102,.030,.042)
+    ])
+  );
+  for(const sx of [1,-1]){
+    wasEarthPart(U,sx<0?'armR':'armL',
+      J(sx*SX,SY,SZ,.076,.104),
+      at(loft([[-.148,.088,.086],[0,.104,.098],[.148,.084,.078,-.008]],TRAP),sx*(SX+.026),SY+.016,SZ+.004,0,0,sx*.1),
+      tone(at(loft([[-.118,.022,.072],[.02,.026,.082],[.118,.02,.064]],SLAB),sx*(SX+.128),SY-.002,SZ+.004,0,0,sx*.24),.84),
+      dk(at(box(.022,.044,.165),sx*(SX+.102),SY+.028,SZ+.004)),
+      tone(at(box(.144,.024,.215),sx*(SX+.008),SY+.110,SZ-.004),.5)
+    );
+  }
+  parts.push(...put(U,M));
+
+  /* ---- 3. Left shoulder cannon and paired right missile pods ---- */
+  /* LEFT SHOULDER (+X): A's tank-derived low-recoil HEAT cannon seated solidly on C's weapon deck & braced to D's pack */
+  const deckL=W([SX+.008,SY+.122,SZ-.004]), packL=W([.166,1.135+pyD,-.215+pzD]);
+  const cPiv=[deckL[0]-.010,deckL[1]+.072,deckL[2]-.046], C=[cPiv[0],cPiv[1]+.068,cPiv[2]+.030];
+  wasEarthPart(parts,'shoulderL',
+    tone(at(loft([[-.11,.068,.062],[.02,.076,.068],[.09,.064,.055]],TRAP),C[0],C[1]-.095,C[2]-.03),.52),
+    J(...cPiv,.052,.145),
+    tone(segG(packL,[C[0]-.035,C[1]-.068,C[2]-.065],.036,.032,6),.46),
+    ...[-1,1].map(s=>tone(at(box(.028,.105,.13),C[0]+s*.074,C[1]-.035,C[2]-.03),.78)),
+    at(loft([[-.33,.056,.054],[-.22,.076,.072],[.07,.078,.072],[.17,.062,.058,-.005]],TRAP),...C),
+    dk(at(box(.105,.085,.072),C[0],C[1]-.004,C[2]-.34)),
+    tone(at(box(.078,.02,.32),C[0],C[1]+.078,C[2]-.07),.72),
+    tone(at(box(.054,.052,.13),C[0]-.076,C[1]+.068,C[2]+.06),.58),
+    tone(at(box(.04,.034,.016),C[0]-.076,C[1]+.068,C[2]+.126),GL),
+    tone(at(brl(.046,.15,.36,8),...C),.48),
+    dk(at(brl(.032,.35,.92,8),...C)),
+    tone(at(brl(.045,.5,.66,8),...C),.58),
+    tone(at(loft([[.9,.042,.038],[.93,.058,.046],[1.03,.058,.046],[1.05,.046,.038]],FACET),...C),.44),
+    ...[-1,1].map(s=>dk(at(box(.015,.036,.064),C[0]+s*.058,C[1],C[2]+.98)))
+  );
+
+  /* RIGHT SHOULDER (-X): dual-arm revolving turret on upper backpack carrying two independent twin-tube missile pods:
+     Pod 1 aimed horizontally forward behind/above right shoulder; Pod 2 stowed upright (+Y) on back for reload/swap */
+  const packSocket=[-.165,1.120+pyD,-.290+pzD], packR=W(packSocket);
+  const restSocket=new THREE.Vector3(...packSocket).applyMatrix4(pivot(PY,HZ,.14));
+  const slide=v=>add(v,packR.map((x,i)=>x-restSocket.getComponent(i)));
+  const tur=slide([-.175,1.242,-.285]);
+  const hub1=slide([-.222,1.262,-.264]), el1=slide([-.278,1.304,-.242]);
+  const rPiv=slide([-.326,1.298,-.200]), R1=slide([-.326,1.348,-.176]);
+  const hub2=slide([-.128,1.278,-.306]), R2=slide([-.088,1.190,-.495]);
+  const pPiv2=add(R2,[0,.008,.068]);
+  const RM1=new THREE.Matrix4().makeTranslation(...R1).multiply(new THREE.Matrix4().makeRotationZ(Math.PI/2)); // 1基目（狙う方）: 水平・前向き。2本の筒は横並び（ユーザー 2026-11-29: 90°回す）
+  const RM2=new THREE.Matrix4().makeTranslation(...R2).multiply(new THREE.Matrix4().makeRotationX(-Math.PI/2)).multiply(new THREE.Matrix4().makeRotationZ(Math.PI/2)); // 2基目（控え）: 発射口を真上（+Y）。筒の並びも90°回す
+  const makePod=()=>[
+    dk(at(box(.044,.040,.084),0,-.046,-.024)),
+    at(loft([[-.218,.032,.048],[-.175,.037,.055],[.175,.037,.055],[.218,.034,.051]],FACET),0,0,0),
+    tone(at(box(.044,.015,.366),0,.059,-.004),.90),
+    ...[-.105,.095].map(z=>dk(at(box(.080,.116,.026),0,0,z))),
+    dk(at(box(.060,.094,.018),0,0,.212)),
+    dk(at(box(.058,.088,.024),0,0,-.224)),
+    tone(at(box(.070,.016,.042),0,.050,-.226),.72),
+    ...[-.025,.025].flatMap(ty=>[
+      tone(at(brl(.020,.206,.240,6),0,ty,0),.70),
+      dk(at(brl(.014,.228,.246,6),0,ty,0)),
+      tone(at(brl(.009,.220,.240,6),0,ty,0),.90)
+    ])
+  ];
+  wasEarthPart(parts,'shoulderR',
+    /* shared rotary turret base mounted on upper-right backpack (vertical swivel axis allows the two pods to swap) */
+    dk(at(box(.074,.064,.074),...packR)),
+    tone(segG(packR,[tur[0],tur[1]-.022,tur[2]],.036,.034,8),.46),
+    tone(at(new THREE.CylinderGeometry(.050,.058,.034,8),tur[0],tur[1],tur[2]),.52),
+    dk(at(new THREE.CylinderGeometry(.062,.062,.014,8),tur[0],tur[1]+.012,tur[2])),
+    tone(at(new THREE.CylinderGeometry(.044,.048,.012,8),tur[0],tur[1]+.022,tur[2]),.76),
+    dk(at(box(.118,.026,.040),tur[0],tur[1]+.020,tur[2],0,.42,0)),
+    /* Arm 1: independent articulated arm from turret front-outer clevis -> Pod 1 (active horizontal launcher) */
+    J(...hub1,.024,.044),
+    tone(segG(hub1,el1,.026,.024,6),.50),
+    dk(segG([hub1[0]-.008,hub1[1]-.020,hub1[2]+.012],[el1[0]-.006,el1[1]-.020,el1[2]+.012],.012,.012,5)),
+    tone(segG([el1[0]-.006,el1[1]-.020,el1[2]+.012],[rPiv[0]+.012,rPiv[1]-.014,rPiv[2]-.006],.008,.008,5),.84),
+    J(...el1,.030,.056),
+    tone(segG(el1,rPiv,.026,.024,6),.54),
+    J(...rPiv,.032,.064),
+    /* Arm 2: short rear link to the bracket on the forward face of the upright pod. */
+    J(...hub2,.024,.044),
+    tone(segG(hub2,pPiv2,.020,.018,6),.54),
+    J(...pPiv2,.026,.052),
+    ...put(makePod(),RM1),
+    ...put(makePod(),RM2)
+  );
+
+  /* ---- 4. Arms (C), right forearm B-style heavy autocannon, left forearm curved riot shield + inner pile bunker ---- */
+  // Use the Republic's arm swing relative to its resting joints, starting from Earth's proportions.
+  const swing=(pose,rest,earth)=>pose?earth.map((x,i)=>x+pose[i]-rest[i]):earth;
+  const shR=W([-SX,SY,SZ]), shL=W([SX,SY,SZ]);
+  const elR=add(shR,swing(P.elR,[-.025,-.13,-.02],[-.056,-.235,-.04]));
+  const wrR=add(elR,swing(P.wrR,[0,0,.36],[.015,.01,.31]));
+  const guard=!!P.shield;
+  const elL=add(shL,swing(P.elL,[.025,-.13,-.02],guard?[.056,-.100,.239]:[.074,-.252,.028]));
+  const wrL=add(elL,guard?add(P.wrL,[-.068,.031,-.234]):swing(P.wrL,[.03,-.2,.27],[-.02,-.105,.285]));
+  const FFR=frame(elR,wrR,[0,1,0]), FFL=frame(elL,wrL,[0,1,0]);
+  // The forearm crosses behind the shield in guard. In carry it follows the elbow swing.
+  const shieldOrigin=guard?add(shL,[-.247,-.142,.438]):add(elL,[.044,.022,.230+(wrL[2]-elL[2]-.285)*.6]);
+  const [,tilt,turn,roll]=P.shield??WAS_SHIELD_REST;
+  const shieldRotation=wasShieldRotation(tilt,turn,roll);
+  // Map Earth's local face, width and tip axes to the Republic shield's axes.
+  const shieldNormal=new THREE.Vector3(0,-1,0).applyQuaternion(shieldRotation);
+  const shieldPosition=new THREE.Vector3(...add(shieldOrigin,P.shieldOffset??[0,0,0]));
+  if(guard)shieldPosition.addScaledVector(shieldNormal,.03); // Clear the forearm behind the face.
+  const shieldFrame=new THREE.Matrix4().makeBasis(
+    shieldNormal,
+    new THREE.Vector3(0,0,1).applyQuaternion(shieldRotation),
+    new THREE.Vector3(-1,0,0).applyQuaternion(shieldRotation)
+  ).setPosition(shieldPosition);
+  const toShield=shieldFrame.clone().invert();
+  const mounts=[.24,.77].map(t=>{
+    const a=new THREE.Vector3(...elL).lerp(new THREE.Vector3(...wrL),t).applyMatrix4(toShield);
+    const b=[.146,THREE.MathUtils.clamp(a.y,-.122,.122),THREE.MathUtils.clamp(a.z,-.06,.42)];
+    return tone(segG(a.toArray(),b,.028,.023,6),.44);
+  });
+
+  for(const [part,sh,el,wr,FF] of [['armR',shR,elR,wrR,FFR],['armL',shL,elL,wrL,FFL]]){
+    const UL=new THREE.Vector3(...el).distanceTo(new THREE.Vector3(...sh));
+    const FL=new THREE.Vector3(...wr).distanceTo(new THREE.Vector3(...el));
+    const UF=frame(sh,el,[0,0,1]);
+    wasEarthPart(parts,part,
+      tone(segG(sh,el,.05,.046,6),.42), J(...el,.058,.102), tone(segG(el,wr,.048,.042,6),.42),
+      ...put([
+        tone(loft([[.04,.072,.066],[.12,.076,.072],[UL-.03,.066,.062]],FACET),.9),
+        tone(segG([0,-.054,.04],[0,-.054,UL-.04],.012,.012,5),.78)
+      ],UF),
+      ...put([
+        loft([[.02,.066,.06],[.11,.076,.068],[FL-.04,.066,.058],[FL,.054,.048]],SLAB),
+        tone(at(box(.092,.072,.062),0,-.044,-.02),.82),
+        tone(at(box(.088,.084,.098),0,0,FL+.042),.46)
+      ],FF)
+    );
+  }
+
+  /* Right forearm (-X): B's level heavy single autocannon with ribbed cooling jacket, angled box magazine & flared muzzle brake */
+  const gx=-.114, gy=-.018, gz=.010;
+  wasEarthPart(parts,'gun',...put([
+    ...[.06+gz,.23+gz].map(z=>tone(at(box(.160,.114,.038),gx*.46,gy*.4,z),.46)),
+    tone(at(loft([[-.06+gz,.044,.05],[.03+gz,.058,.066],[.30+gz,.056,.062],[.36+gz,.042,.046]],FACET),gx,gy,0),.6),
+    dk(at(box(.022,.04,.095),gx-.052,gy+.01,.16+gz)),
+    tone(at(box(.038,.026,.26),gx,gy+.072,.15+gz),.46),
+    tone(at(box(.092,.135,.15),gx+.02,gy-.112,.155+gz,0,0,.18),.38),
+    tone(at(loft([[.35+gz,.046,.046],[.59+gz,.044,.044],[.63+gz,.036,.036]],FACET),gx,gy,0),.5),
+    ...[.42+gz,.49+gz,.56+gz].map(z=>dk(at(box(.096,.024,.022),gx,gy,z))),
+    dk(at(brl(.026,.35+gz,.90+gz),gx,gy,0)),
+    tone(at(brl(.036,.72+gz,.77+gz),gx,gy,0),.6),
+    tone(at(taper(.035,.046,.082,6),gx,gy,.92+gz),.46),
+    dk(at(brl(.02,.94+gz,.97+gz),gx,gy,0))
+  ],FFR));
+
+  /* Rounded crown, tapered sides and diagonal toe. The folded rim surrounds
+     a raised face with a recessed viewport and a transverse reinforcing band. */
+  const shMain=[
+    [-.220,-.153, .153],
+    [-.207,-.186, .186],
+    [-.181,-.210, .210],
+    [-.040,-.210, .210],
+    [ .490,-.160, .146],
+    [ .640,-.146,-.114]
+  ];
+  const shFace=[
+    [-.193,-.143, .143],
+    [-.169,-.184, .184],
+    [-.046,-.185, .185],
+    [ .480,-.138, .122],
+    [ .601,-.125,-.089]
+  ];
+  wasEarthPart(parts,'shield',...put([
+    ...mounts,
+    tone(curvedShield(shMain,.128,.034),.56),
+    tone(curvedShield(shFace,.145,.016),.96),
+    tone(curvedShield([[-.165,-.126,.126],[-.146,-.114,.114]],.156,.025),.78),
+    dk(at(box(.018,.184,.065),.151,0,-.104)),
+    tone(at(box(.015,.150,.036),.156,0,-.104),GL),
+    tone(curvedShield([[.101,-.176,.175],[.146,-.168,.168]],.154,.025),.68),
+    tone(curvedShield([[.110,-.149,.148],[.132,-.145,.145]],.168,.012),.88)
+  ],shieldFrame));
+
+  /* The existing pile assembly mounts behind the face, beneath the forearm. */
+  const px=.062, py=-.116;
+  const pileFrame=shieldFrame.clone().multiply(new THREE.Matrix4().makeTranslation(.025,0,0));
+  wasEarthPart(parts,'shield',...put([
+    /* twin inner guide rails + 3 structural mounting clamps anchoring mechanism to curved inner shield backing */
+    ...[-.030,.028].map(dy=>dk(at(box(.014,.014,.56),.096,py+dy,.25))),
+    ...[.04,.26,.47].map(z=>dk(at(box(.062,.040,.042),.088,py,z))),
+    tone(at(box(.024,.078,.040),.102,-.064,.080),.48),
+    /* rear explosive/pneumatic breech chamber + pressure end-cap + side propellant cartridge canister & gas feed pipe */
+    dk(at(box(.058,.058,.128),px,py,.006)),
+    tone(at(taper(.022,.032,.032,8),px,py,-.074),.54),
+    tone(at(brl(.020,-.048,.066,6),px-.038,py+.004,0),.70),
+    dk(at(brl(.023,.004,.028,6),px-.038,py+.004,0)),
+    tone(segG([px-.038,py+.004,.066],[px-.008,py+.008,.090],.009,.009,5),.82),
+    /* main pneumatic drive cylinder with twin dark reinforcing rings & front muzzle guide block */
+    tone(at(brl(.029,.070,.455,8),px,py,0),.66),
+    dk(at(brl(.037,.148,.190,8),px,py,0)),
+    dk(at(brl(.037,.315,.358,8),px,py,0)),
+    tone(at(brl(.034,.455,.555,8),px,py,0),.44),
+    /* twin flanking hydraulic return-stroke actuators (dark cylinder, collar, bright chrome rod) + sliding crosshead yoke */
+    ...[[-.028,-.018],[.024,.022]].flatMap(([dx,dy])=>[
+      dk(at(brl(.011,.075,.330,6),px+dx,py+dy,0)),
+      tone(at(brl(.015,.312,.342,6),px+dx,py+dy,0),.62),
+      tone(at(brl(.007,.330,.488,5),px+dx,py+dy,0),.92)
+    ]),
+    tone(at(box(.064,.068,.030),px+.004,py,.488),.54),
+    /* The spike protrudes slightly beyond the diagonal toe. */
+    tone(at(brl(.019,.450,.635,6),px,py,0),.92),
+    tone(at(taper(.019,.009,.052,6),px,py,.661),.98)
+  ],pileFrame));
+
+  parts.nozzles=NZ;
+  parts.muzzle=[C[0],C[1],C[2]+1.05];
+  parts.guns=[new THREE.Vector3(gx,gy,.97+gz).applyMatrix4(FFR).toArray()];
+  // ミサイルは狙う方の発射機（右肩の後ろ上）の2本の筒の口から出る（2026-11-29）。
+  parts.rockets=[-.025,.025].map(ty=>new THREE.Vector3(0,ty,.246).applyMatrix4(RM1).toArray());
+  parts.wasEarth=true;
+  return parts;
+}
+
+/* The game can keep using the Republic's pose names when the Earth standing key is selected. */
+const WAS_EARTH_KEYS={was4:'wasE',...Object.fromEntries(Object.keys(WAS_POSE).map(key=>[key,'wasE'+key.slice(3)]))};
 /* the assault machine: step 1 or -1 says which foot is ahead */
 function mechParts(step,pitch=0){ const p=[], T=.4;
   for(const sx of [1,-1]){ const hip=[sx*.13,.82,-.05], ank=[sx*.13,.1,sx*step>0?.2:-.16], dy=ank[1]-hip[1], dz=ank[2]-hip[2], dd=Math.hypot(dy,dz), k=Math.sqrt(Math.max(0,T*T-dd*dd/4));
@@ -757,6 +1256,16 @@ const GROUND_SHAPES={
   was4:()=>wasMix(),
   /* W.A.S. の動き（ユーザー 2026-11-17）: 歩行4こま（手も少し動く）、射撃（盾を前に構え、背の砲で撃つ）、飛行の待機・移動・上昇・下降 */
   ...Object.fromEntries(Object.keys(WAS_POSE).map(k=>[k,()=>wasMix(WAS_POSE[k])])),
+  wasE:()=>wasEarth(),
+  ...Object.fromEntries(Object.entries(WAS_POSE).map(([key,pose])=>{
+    const earthPose={...pose,airborne:key.startsWith('wasFly')};
+    if(key==='wasKneel'){
+      earthPose.elL=[.025,-.07,-.02];
+      earthPose.wrL=[.06,-.20,.23];
+      earthPose.shieldOffset=[.035,.16,0]; // Clear the elbow and the ground.
+    }
+    return [WAS_EARTH_KEYS[key],()=>wasEarth(earthPose)];
+  })),
   /* --- 地球連合の航空機 (docs/models.md 2.1): a century more of flying on wings. Crewed, so each has a dark canopy --- */
   /* 戦闘機（地球連合）: kin to the carrier fighter. A chined body blended into a swept wing with a sawtooth trailing edge, dark
      intakes beside the canopy, canted twin tails; thick enough to read from the side */
@@ -1268,6 +1777,7 @@ const GROUND_FORMS={
    表の size のまま変えず、描く体だけを小さくする。木と建物は今のまま（ユーザー決定）。海の艦は変えない。動くときの列の間隔は描く体の
    大きさから決めるので、列は短くなる */
 const GROUND_BODY_SCALE=2/3;
+const GROUND_WAS_MODEL={key:'was4',size:.5,form:'wasArrow',move:['wasMarch1','wasMarch2','wasMarch3','wasMarch4','wasWalk1','wasWalk2','wasWalk3','wasWalk4'],cycle:4,step:.6};
 const GROUND_MODELS={
   vehicle:{earth:{key:'tankE',size:.5,form:'wedge4'},mars:{key:'tankM',size:.45,form:'wedge4'}},
   apc:{earth:{key:'apcE',size:.5,form:'box4'},mars:{key:'apcM',size:.5,form:'box4'}},
@@ -1285,7 +1795,7 @@ const GROUND_MODELS={
   /* W.A.S. の歩く形（ユーザー 2026-11-19）: 地上で動く体は左右の足を交互に出して歩く（空では歩かない）。前の4こまは盾を下ろした歩き、
      後の4こまは追撃・進撃の盾を構えた歩き（cycle: 1巡のこまの数）。step: 1歩の間隔は歩兵の 0.6 倍（仮）。
      ユーザー決定 2026-11-28: 戦車に比べて大きすぎたため size を 0.75 → 0.5 に縮小 */
-  was:{key:'was4',size:.5,form:'wasArrow',move:['wasMarch1','wasMarch2','wasMarch3','wasMarch4','wasWalk1','wasWalk2','wasWalk3','wasWalk4'],cycle:4,step:.6},
+  was:{earth:{...GROUND_WAS_MODEL,key:'wasE'},mars:GROUND_WAS_MODEL},
   /* ユーザー決定 2026-11-29: 戦闘機・攻撃機の模型は1.0倍に描く（draw）。並びの間隔（size）は0.6のまま */
   fighter:{earth:{key:'ftrE',size:.6,draw:1,form:'flight4'},mars:{key:'ftrM',size:.6,draw:1,form:'flight4'}},
   attack:{earth:{key:'atkE',size:.6,draw:1,form:'flight4'},mars:{key:'atkM',size:.6,draw:1,form:'flight4'}},
@@ -1324,10 +1834,13 @@ function groundModelFor(kind,side='earth'){
 /* ---- 炎と煙（効果。2026-11-16、docs/models.md 16.6）----
    建物の形（灰色の1つの網）とは別の、光らせて時間で動かす網。groundFire(points) が {group, update(t)} を返す。
    points は [x, y, z, 大きさ, 煙(0で無し)]。炎は外・中・芯の3色の舌と脇の小さな舌、煙は上って薄れる塊。
-   GROUND_FIRES: 見本の鍵 → 炎を置く点（見本の道具が読む）。ゲームにはまだ入れていない。 */
+   GROUND_FIRES: 見本の鍵 → 炎を置く点、または噴射口を使う {plume:true}（見本の道具が読む）。 */
 const GROUND_FIRES={ obFireS:[[0,0,0,.45]], obFireL:[[0,0,0,.8],[.5,0,.25,.6],[-.45,0,-.3,.55],[-.1,0,.45,.45,0]],
   obFireHouse:[[0,.3,-.26,.42],[-.3,.2,.18,.26,0]], obFireTank:[[0,.3,-.1,.4]], obFireTanks:[[0,.3,.26,.8],[-.28,.3,-.2,.5,0]],
-  obFireForest:[[-.6,.45,0,.55],[.1,.45,-.6,.45],[.7,.4,.5,.5,0],[-1.2,.3,.6,.3,0]] };
+  obFireForest:[[-.6,.45,0,.55],[.1,.45,-.6,.45],[.7,.4,.5,.5,0],[-1.2,.3,.6,.3,0]],
+  ...Object.fromEntries(Object.keys(WAS_POSE).filter(key=>key.startsWith('wasFly'))
+    .flatMap(key=>[[key,{plume:true}],[WAS_EARTH_KEYS[key],{plume:true}]]))
+};
 /* 壊れた町に置く炎: 町の中に n か所（盤目は四角 half、ほかは半径 R の中）。大きさと煙の有無は乱数 */
 const obFirePts=(seed,n,R,sq)=>{ const r=obRnd(seed), P=[]; while(P.length<n){ const x=(r()*2-1)*R, z=(r()*2-1)*R; if(!sq&&Math.hypot(x,z)>R) continue; P.push([x,.15,z,.6+r()*.7,r()<.75?1:0]); } return P; };
 Object.assign(GROUND_FIRES,{ obCityEA2D1F:obFirePts(101,7,4.6,true), obCityEA2D2F:obFirePts(102,12,4.6,true), obOrgEA2D1F:[[0,2.3,0,.7],...obFirePts(103,6,5)], obOrgEA2D2F:[[0,2.3,0,.7],...obFirePts(104,11,5)], obSuperRuinF:[[0,1.9,0,.5],[.7,.3,-.5,.35,0]] });
@@ -1386,6 +1899,8 @@ function groundShapeGeo(key,mono=false){
   const parts=GROUND_SHAPES[key](),geo=groundJoin(parts,mono);
   if(parts.muzzle)geo.userData.muzzle=parts.muzzle;
   if(parts.guns)geo.userData.guns=parts.guns;
+  if(parts.rockets)geo.userData.rockets=parts.rockets;
   if(parts.nozzles)geo.userData.nozzles=parts.nozzles;
+  if(parts.wasEarth)geo.userData.wasEarth=true;
   return geo;
 }

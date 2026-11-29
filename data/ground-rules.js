@@ -49,7 +49,7 @@ window.WOS_GROUND_RULES = {
       back:{idlePower:.4,maxPower:1.35,maxLength:2.4,accelKmSec2:6,yawDegSec:240,maneuver:.65,
         burstSec:.22,reburstSec:1.35,minPixels:.65,detailPixels:3},
       calf:{yawDegSec:[35,180],sideAccelKmSec2:[.7,4],brakeKmSec2:[1.5,5],
-        maxPower:.65,transitionPower:.42,transitionSec:.24,minPixels:5}},
+        maxPower:.65,transitionPower:.42,transitionSec:.24,flightPower:.25,minPixels:1.5 /* 飛行中の弱い噴射と描く下限（ユーザー決定 2026-11-29 案1。前は飛行中0・下限5） */}},
     reactiveArmor:{penetrationRatio:2,refillCost:2,fixedDamageFactor:.5}, // fixedDamageFactor: 爆弾・赤外線ミサイル（決まった打撃の武器）の初撃の倍率（ユーザー決定 2026-11-29）
     topAttackKm:1,
     shotSupplyFactor:1.3, // ユーザー決定 2026-11-28。射撃・対艦ロケットなど撃つときの補給消費倍率（wasFlight の移動・停止消費は変えない）。
@@ -87,7 +87,7 @@ window.WOS_GROUND_RULES = {
     swarmLayout:{frontRadiusKm:.2*2/.7,middleKm:.3*2/.7,rearKm:.45*2/.7,allMiddleRadiusKm:.27*2/.7,allRearRadiusKm:1,maxSpanKm:2},
     // 巡航 W.A.S. 同士の巴戦（仮）。距離は km、時間はゲーム秒、角度はラジアン。
     dogfight:{
-      damageScale:1,noEvasion:true, // ユーザー決定 2026-11-28: 飛行中の W.A.S. 同士は回避なし（損害4倍はやめた）。
+      damageScale:1,duelEvasionGapFactor:4,duelEvasionMax:.6, // ユーザー決定 2026-11-30: W.A.S. 同士の交戦の相手からは、その場面の回避の差の4倍を高い側だけが持つ（上限0.6）。前は同じ帯は回避なし・違う帯は半分。
       cannonEvasionFactor:2,cannonMaxEvasion:.9,
       radiusKm:[.63,.78,.91],heightKm:[.054,.05,.064],periodSec:[5.8,7,9.2],
       periodVariationSec:.85,crossWidth:.53,phaseLag:.44,
@@ -242,7 +242,7 @@ window.WOS_GROUND_RULES = {
     // 35 mm 連装機関砲1つで空も地上も撃つ（カメラによる自動計算照準。ユーザー決定 2026-11-28、耐久・直射士気軽減・威力・貫通・士気・発射間隔・回避軽減は仮）。
     // infraredIntervalFactor: 赤外線ミサイルの発射間隔の倍率。自走対空砲は1.6倍の4.8ゲーム秒（ユーザー決定 2026-11-29: 2倍にしたあと、その0.8倍）
     mobileAA:{name:'自走対空砲',infraredIntervalFactor:1.6,airMoraleFactor:.1 /* 空からの攻撃で受ける士気の減りは0.1倍（ユーザー決定 2026-11-29） */,speed:2.5,range:25,hp:120,dmg:4,armor:{front:100,side:50,top:100},blastMorale:.7 /* 直射で受ける士気の減りは他の兵科と同じ1倍（ユーザー決定 2026-11-29。前は仮の0.08） */,weapons:[{power:8,groundFactor:.5,pen:220,morale:.4,fireFactor:.2,burst:1.5,air:true,evasionFactor:.15,barrels:2}] /* 35 mm 連装: 1門4×2門で威力8（ユーザー決定 2026-11-29。barrels は見た目だけで打撃に掛けない）。前は、1回の射撃を長く（power 8、間隔0.2。上面装甲150＝対空なので上を厚く。ユーザー 2026-11-28）。耐久は1両40（小隊120）（ユーザー決定 2026-11-29。前は1両60） */,fireRangesKm:{direct:2,aa:6},infraredRangeKm:6},
-    vehicle:{name:'主力戦車',speed:3,range:20,hp:250,dmg:5,armor:{front:1800,side:500,top:150,shapedFront:2200},blastMorale:.4,weapons:[{power:5,pen:100,soft:1.6,morale:1.2},{power:6,pen:1800,soft:.2,morale:1.2}],fireRangesKm:{direct:3,aa:1}},
+    vehicle:{name:'主力戦車',speed:3,range:20,hp:250,dmg:5,armor:{front:1800,side:500,top:150,shapedFront:2200},blastMorale:.4,weapons:[{power:5,pen:100,soft:1.6,morale:1.56},{power:12,pen:1800,soft:.25,morale:1.56 /* 士気への効き1.3倍（ユーザー決定 2026-11-30。前は1.2） */,fireFactor:2 /* 主砲: 威力12・連射の速さ0.5倍（撃つ間隔2倍）・軟目標0.25（ユーザー決定 2026-11-30。前は6・1倍・0.2） */}],fireRangesKm:{direct:3,aa:1}},
     scout:{name:'斥候',speed:3.5,range:7,hp:80,dmg:1,armor:{front:200,side:60,top:40},blastMorale:.7,weapons:[{power:1,pen:20,morale:1}],fireRangesKm:{direct:0.6}},
     // ユーザー決定 2026-11-29。対戦車ミサイルは1両4発、間隔2.4ゲーム秒（仮）。主砲は対空時だけ打撃0.3倍。
     apc:{name:'装甲兵員輸送車',speed:3,range:8,hp:225,dmg:1,armor:{front:200,side:60,top:40},blastMorale:.7,missilesPerBody:4,weapons:[
@@ -264,7 +264,7 @@ window.WOS_GROUND_RULES = {
       countermeasures:{flaresPerAircraft:9,flareDecoyChance:.7,dircmDamageFactor:.5,initial:{flaresPerAircraft:3}}}, // ユーザー決定 2026-11-29: フレアは最大強化で9（研究の前3。initial は将来の研究用）
     // directFirst: 直接射撃を主とする。間接射撃は地点攻撃の命令のときだけ撃ち（自動交戦・攻撃の命令・敵の自動の地点攻撃では撃たない）、
     // 攻撃の命令と NPC の助攻では直接射撃の距離まで近づく（ユーザー決定 2026-11-19）
-    // 装甲と耐久はユーザー決定 2026-11-27。
+    // 共和国（ユーザー決定 2026-11-29）。装甲と耐久は 2026-11-27 の値。
     // フレア（ユーザー決定 2026-11-29）: 戦闘機5・攻撃機5・W.A.S. 3（飛んでいる時に使い、歩いている時に補給で戻る）。そらす割合0.7
     // W.A.S. の武器の士気の倍率は3つとも0.5（ユーザー決定 2026-11-29。一度1にしてから0.5。前は88 mm 砲2・バルカン1.5・対艦ロケット1.5）
     was:{name:'陸戦型 W.A.S.',countermeasures:{flaresPerAircraft:3,flareDecoyChance:.7},speed:4.7,range:12,hp:170,dmg:2,directFirst:true,armor:{front:400,side:200,top:150},blastMorale:.7,weapons:[
@@ -320,6 +320,22 @@ window.WOS_GROUND_RULES = {
     marsh: { vehicle: 0.3, wheel: 0.3, infantry: 0.6, was: 0.6, scout: 0.3, apc: 0.3, engineer: 0.6 }, river: { vehicle: 0, wheel: 0, infantry: 0.2, was: 0.5, scout: 0.5, apc: 0.5, engineer: 0.5, air: 1 } }, // 仮の通行速度倍率
 };
 
+// 地球連合の研究完了時の最大値（ユーザー決定 2026-11-29）。
+// 射程・フレアと武器の共通項目は共和国の値を引き継ぐ。
+const republicGroundWas=window.WOS_GROUND_RULES.unitTypes.was;
+const [wasVulcan,wasCannon,wasRocket]=republicGroundWas.weapons;
+window.WOS_GROUND_RULES.earthWas={
+  ...republicGroundWas,
+  hp:160,armor:{front:450,side:250,top:200},evasion:.25,speed:4.2,
+  flight:{speed:{cruise:10.7,low:14.6},evasion:.5}, // 速さは 4.2/4.7、回避は 0.25/0.3 を掛けて小数第1位に丸める。
+  cannonMaxEvasion:.8, // 砲に対する回避の上限も 0.9 × 0.25/0.3 を小数第1位に丸める。
+  weapons:[
+    {...wasVulcan,name:'右前腕のチェーンガン',power:2,pen:250},
+    {...wasCannon,name:'左肩の砲（口径は未定）',power:7,pen:850 /* ユーザー決定 2026-11-29: 10・1000から下げる */},
+    {...wasRocket,name:'右肩の2連装ミサイル',power:20 /* ユーザー決定 2026-11-29: 25から下げる */,pen:2300,rounds:2,roundInterval:.5,reloadSec:4 /* ユーザー決定 2026-11-29: 3から4 */}
+  ]
+};
+
 /* 既定の6中隊。従来の地上演習と同じ名前・兵科・順番・仮配置。 */
 window.WOS_GROUND_DEFAULT_COMPANIES = [
   {name:'第1 戦車中隊',groundKind:'vehicle',band:'ground'},
@@ -338,6 +354,15 @@ function groundRuleSet(){
   const terrain=window.WOS_TERRAIN?.[id],overrides=operation?.groundRuleOverrides;
   if(!groundRuleCache||groundRuleCache.terrain!==terrain||groundRuleCache.id!==id||groundRuleCache.overrides!==overrides)return rebuildGroundRuleSet();
   return groundRuleCache.rules;
+}
+function groundUnitRules(f,rules=groundRuleSet()){
+  const kind=f?.groundKind;
+  if(kind==='was'&&(f.side??(f.team===1?'mars':'earth'))==='earth')return rules.earthWas;
+  return rules.unitTypes[kind];
+}
+// 陣営で変わる飛行性能。高度・遷移時間・消費などは共通の wasFlight を使う。
+function groundWasFlightRules(f,rules=groundRuleSet()){
+  return groundUnitRules(f,rules).flight??rules.wasFlight;
 }
 // 開始・やり直しは引数なし。天候等の変化時は、その時点の変更一式を渡す。
 // オブジェクトは深く重ね、配列とnullは置換する。入力の規則・上書きは変更しない。

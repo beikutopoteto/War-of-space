@@ -42,7 +42,20 @@ function nodeChecks(){
  check('丘の陰の1体は撃たず、ほかの体だけ撃つ',`const f=bodyUnit(),t=bodyUnit('vehicle',1,0,8,false);bodyLayout(f,[[-1,0],[1,0],[2,0],[3,0]]);groundSightHeight=(x,z)=>x<-.1&&z>2&&z<6?2:0;f.dmg=.001;bodyReady(f);groundBodyFire(f,t,0);return bodyShots.length===3&&!bodyShots.some(s=>s.from.x<0)&&groundCanFire(f,t);`);
  check('体が1つ減ると直射の量も4分の3',`const f=bodyUnit(),t=bodyUnit('vehicle',1,0,8);groundBodyHit(f,f.bodies[0],1e6);const w=groundDirectWeapon(f,t),hp=t.hpPool;bodyReady(f);groundBodyFire(f,t,0);return bodyShots.length===3&&bodyClose(hp-t.hpPool,w.power*w.armorFactor*groundRuleSet().combat.damageScale*.75);`);
  check('1体1発の補給は隊1発の4分の1',`op.groundHQ={0:'A',1:'F'};const f=bodyUnit(),t=bodyUnit('vehicle',1,0,8);f.dmg=.001;const supply=f.groundSupply;bodyReady(f);groundBodyFire(f,t,0);return bodyClose(supply-f.groundSupply,groundSupplyRules().shot);`);
- check('再射撃は各体のfireEvery、死んだ体は発射しない',`const f=bodyUnit(),t=bodyUnit('vehicle',1,0,8);f.dmg=.001;bodyReady(f);groundBodyFire(f,t,0);groundBodyFire(f,t,.4);if(bodyShots.length!==4)return false;groundBodyHit(f,f.bodies[0],1e6);groundBodyFire(f,t,.61);return bodyShots.length===7;`);
+ check('戦車の主砲は各体が2ゲーム秒で再射撃し、死んだ体は発射しない',`
+  const f=bodyUnit(),t=bodyUnit('vehicle',1,0,8);
+  const w=groundDirectWeapon(f,t);
+  if(w.power!==12||w.fireFactor!==2||w.soft!==.25||f.weapons.some(w=>w.morale!==1.56))return false;
+  bodyReady(f);groundBodyFire(f,t,0);
+  if(bodyShots.length!==4||!f.bodies.every(b=>b.shotT===2))return false;
+  groundBodyFire(f,t,1);
+  if(bodyShots.length!==4)return false;
+  groundBodyHit(f,f.bodies[0],1e6);
+  groundBodyFire(f,t,.75);
+  if(bodyShots.length!==4)return false;
+  groundBodyFire(f,t,.25);
+  return bodyShots.length===7&&bodyShots.slice(4).every(s=>!s.from.equals(bodyShots[0].from));
+ `);
  check('敵のいない間も初期位相を保ち接敵時に全員が同時射撃しない',`const f=bodyUnit();f.dmg=.001;for(let i=0;i<40;i++){gameSec+=.05;groundStep(.05);}const t=bodyUnit('vehicle',1,0,8);f.stance='engage';const counts=[];for(let i=0;i<20;i++){gameSec+=.05;groundStep(.05);counts.push(bodyShots.length);}return bodyShots.length===4&&new Set(counts.filter(n=>n>0)).size>1;`);
  check('対空機関砲も各体が射撃し、戦闘機の回避は0.15倍で効く',`
   const f=bodyUnit('mobileAA'),t=bodyUnit('fighter',1,0,8);

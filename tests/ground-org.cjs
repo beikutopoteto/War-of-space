@@ -55,6 +55,24 @@ function nodeChecks(){
   check(`(()=>{groundSelectUnit('brigades','gr1');return orderTargets().length===6;})()`);
   check(`(()=>{fleets[0].alive=false;groundSelectUnit('battalions','gb1');groupOrder({type:'move',dest:groundPoint(11,30)});return orderTargets().length===2&&fleets.slice(1,3).every(f=>f.order?.type==='move');})()`);
   check(`(()=>{fleets[1].order=null;fleets[2].order=null;groundSelectUnit('companies','gc2');groupOrder({type:'move',dest:groundPoint(10,28)});return orderTargets().length===1&&fleets[1].order?.type==='move'&&!fleets[2].order;})()`);
+  const prep=read('prep.js');
+  ctx.WOS_GROUND_RULES=ctx.window.WOS_GROUND_RULES;
+  load('battle/ground-shapes.js');
+  run(prep.split('\n').find(line=>line.startsWith('const esc=')));
+  run("const groundMark=()=>'';");
+  run(prep.slice(prep.indexOf('function groundArms('),prep.indexOf('function renderGroundOrg(')));
+  run(prep.slice(prep.indexOf('const DATA_GROUND='),prep.indexOf('const dataEntries=')));
+  run(prep.slice(prep.indexOf('const dataNum='),prep.indexOf('function spaceDataInfo(')));
+  check(`(()=>{const html=groundArms(G.defaults().companies);return html.includes('小隊耐久 160・装甲 450/250/200・地上回避 25%・歩行 63 km/h');})()`);
+  check(`(()=>{const info=(side,height)=>groundDataInfo('was',{height,motion:'stop'},side);
+    const stats=info=>info.move.map(s=>s.value).join(',');
+    const weapons=info=>info.weapons.map(w=>w.slice(0,2).join('/')).join(',');
+    const earth=info('earth','walk'),mars=info('mars','walk');
+    return stats(earth)==='4.2,160,450,250,200,0.25'&&stats(mars)==='4.7,170,400,200,150,0.3'&&
+      stats(info('earth','cruise'))==='10.7,160,450,250,200,0.5'&&stats(info('earth','low'))==='14.6,160,450,250,200,0.5'&&
+      weapons(earth)==='2/250,7/850,20/2300'&&weapons(mars)==='3/200,8/900,30/2500'&&
+      earth.desc.includes('チェーンガン')&&earth.desc.includes('肩の砲（口径は未定）')&&earth.desc.includes('2連装ミサイル');
+  })()`);
   console.log(`| 地上編成（ブラウザ不要） | ${count}/${count} 成功 |`);
 }
 async function checkGroundOrg(page,check){

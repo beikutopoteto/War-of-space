@@ -279,7 +279,7 @@ function groundWasRestockArmor(f){
     restored=true;
   }
   // フレアは歩いている時に補給で戻す（ユーザー決定 2026-11-29）
-  const flares=groundRuleSet().unitTypes.was.countermeasures?.flaresPerAircraft;
+  const flares=groundUnitRules(f).countermeasures?.flaresPerAircraft;
   if(flares!=null&&!groundWasFlying(f))for(const body of f.bodies)if(body.alive&&(body.flaresLeft??flares)<flares){body.flaresLeft=flares;restored=true;}
   return restored;
 }
@@ -589,12 +589,12 @@ function groundAirStep(f,dt){
     if(f.groundAirLeft<=1e-8){
       f.groundSupply=groundSupplyUnitMax(f);
       const rules=groundRuleSet();
-      const flares=rules.unitTypes[f.groundKind]?.countermeasures?.flaresPerAircraft;
+      const unit=groundUnitRules(f,rules),flares=unit?.countermeasures?.flaresPerAircraft;
       for(const body of f.bodies||[]){
         if(!body.alive)continue;
         // 基地で修理も受ける: 落とされずに戻った機体は、受けた打撃の半分だけ耐久が戻る（ユーザー決定 2026-11-29）。落とされた機体は戻らない
         body.hp+=(body.max-body.hp)*(rules.supply.airRepairShare??.5);
-        if(f.groundKind==='attack')body.bombsLeft=rules.unitTypes.attack.bombs.perAircraft;
+        if(f.groundKind==='attack')body.bombsLeft=unit.bombs.perAircraft;
         if(f.groundKind==='fighter'){body.missilesLeft=rules.infrared.perBody;body.missileReadyAt=0;}
         if(flares!=null)body.flaresLeft=flares;
       }
@@ -703,7 +703,7 @@ function groundSupplyReadings(list){
 function groundSupplyOrdnanceRows(f){
   const {bodies,groundKind}=f;
   if(!bodies)return [];
-  const unit=groundRuleSet().unitTypes[groundKind],missiles=groundMissileCapacity(f);
+  const unit=groundUnitRules(f),missiles=groundMissileCapacity(f);
   const flares=unit?.countermeasures;
   const ammo=groundKind==='attack'?['爆弾','bombsLeft',unit.bombs.perAircraft]:
     missiles?['ミサイル','missilesLeft',missiles]:null;
