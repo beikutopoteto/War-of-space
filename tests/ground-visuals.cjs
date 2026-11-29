@@ -66,13 +66,13 @@ async function checkGroundVisuals(page,check){
         for(let k=1;k<=18;k++){gameSec=start+k*.05+.001;groundDraw();}
       }finally{groundFxAdd=add;}
       const tracers=calls.shot.slice(before.shot),flashes=calls.muzzle.slice(before.muzzle),hits=calls.hit.slice(before.hit);
-      return initial===3&&entries.length===40&&entries.every(e=>e.type==='direct')&&guns.length===2&&guns[0].distanceTo(guns[1])>0&&
+      return initial===3&&entries.length===40&&entries.every(e=>e.type==='direct')&&guns.length===1&&
         tracers.length===16&&flashes.length===16&&hits.length===8&&
         tracers.every(({args:[path,duration,kind,size]},k)=>{
           const muzzle=path(0),offset=path(1).sub(hitPoint);
-          return muzzle.distanceTo(guns[k%2])<1e-6&&muzzle.distanceTo(shoulder)>.1&&duration===.14&&kind==='tracer'&&size===.03&&
+          return muzzle.distanceTo(guns[0])<1e-6&&muzzle.distanceTo(shoulder)>.1&&duration===.14&&kind==='tracer'&&size===.03&&
             Math.abs(offset.x)<=.18&&Math.abs(offset.z)<=.18&&offset.y>=-.054&&offset.y<=.126;
-        })&&flashes.every(({args:[size,options],fx},k)=>size>=.09*.8&&size<=.09*1.2&&options.life===.06&&fx.group.position.distanceTo(guns[k%2])<1e-6)&&
+        })&&flashes.every(({args:[size,options],fx})=>size>=.09*.8&&size<=.09*1.2&&options.life===.06&&fx.group.position.distanceTo(guns[0])<1e-6)&&
         hits.every(({args:[size],fx},k)=>size===.12&&fx.group.position.distanceTo(tracers[k*2].args[0](1))<1e-6)&&
         entries.filter(e=>e.life===.14).every((e,k)=>Math.abs(e.start-start-k*.05)<1e-6)&&
         entries.filter(e=>e.life===.5).every((e,k)=>Math.abs(e.start-start-.14-k*.1)<1e-6);
@@ -128,9 +128,9 @@ async function checkGroundVisuals(page,check){
 
       ({f,t}=scene('was','infantry'));
       const special=f.groundModel.userData.special;
-      record('W.A.S. の地上・飛行射撃の形に右腕の銃口が2つある',
-        ['wasFire','wasFlyFire'].every(key=>special.get(key)?.userData.guns?.length===2));
-      record('W.A.S. の対歩兵射撃は右腕の2本から交互に16発、着弾は8回',gatlingBurst(f,t));
+      record('地球 W.A.S. の地上・飛行射撃の形に右腕の銃口が1つある',
+        ['wasFire','wasFlyFire'].every(key=>special.get(key)?.userData.guns?.length===1));
+      record('地球 W.A.S. の対歩兵射撃は右腕から16発、着弾は8回',gatlingBurst(f,t));
       record('W.A.S. の地上射撃姿勢',pose(f,'wasFire'));
       advance(1.1);
       const climbs=groundWasToggle(f);groundDraw();
@@ -241,6 +241,7 @@ function nodeChecks(){
     frame(0,0);frame(.05,.05);
     const cruise=frame(.12,.12);
     const nozzles=body.geometry.userData.nozzles,nozzle=nozzles.find(n=>!n.calfSide),flame=groundFxPlumes[0].group;
+    const idlePower=config.back.idlePower*.95;
     const calfAt=(draws,side)=>draws.find(d=>d.at.distanceTo(new THREE.Vector3().fromArray(nozzles.find(n=>n.calfSide===side).p))<1e-7)?.power??0;
     const direction=()=>new THREE.Vector3(0,0,1).applyQuaternion(flame.getWorldQuaternion(new THREE.Quaternion()));
     const straight=direction();
@@ -250,7 +251,7 @@ function nodeChecks(){
     const nozzleDirection=new THREE.Vector3().fromArray(nozzle.d)
       .applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion()));
     record('等速巡航では背中2口だけが小さく点く',
-      cruise.length===2&&cruise.every(d=>d.power>0&&near(d.power,config.back.idlePower)&&near(d.length,1)));
+      cruise.length===2&&cruise.every(d=>d.power>0&&near(d.power,idlePower)&&near(d.length,1)));
     record('急加速で背中の噴射が強く長くなり、左への横加速では右脚が強い',
       boost[0].power>cruise[0].power&&boost[0].length>cruise[0].length&&calfAt(boost,-1)>calfAt(boost,1));
     record('横加速に向けてロールし、ヨーを保ったまま背中の噴射口も傾く',
@@ -262,14 +263,14 @@ function nodeChecks(){
       const dt=i/10;
       sustained=frame(.22+dt,.30+1.8*dt+5*dt*(dt+.1));
     }
-    record('強い加速が続いても背中は短い噴射で通常出力へ戻る',near(sustained[0].power,config.back.idlePower));
+    record('強い加速が続いても背中は短い噴射で通常出力へ戻る',near(sustained[0].power,idlePower));
     delete body.userData.wasThrust;
     frame(3,0,-Math.PI+.05);
     const right=frame(3.1,0,Math.PI-.15);
     const left=frame(3.2,0,-Math.PI+.05);
     record('ヨーで反対側の脚が強く噴く。±πをまたぐ旋回でも背中は通常出力',
       calfAt(right,1)>calfAt(right,-1)&&calfAt(left,-1)>calfAt(left,1)&&
-      near(right[0].power,config.back.idlePower)&&near(left[0].power,config.back.idlePower));
+      near(right[0].power,idlePower)&&near(left[0].power,idlePower));
     delete body.userData.wasThrust;
     frame(4,0,Math.PI);frame(4.1,.1,Math.PI);
     const braking=frame(4.2,.16,Math.PI);
@@ -278,7 +279,7 @@ function nodeChecks(){
     delete body.userData.wasThrust;
     frame(5,0);track.bodies[0].boost=1;
     const leap=frame(5.1,0);
-    record('跳躍やブースト横滑りの合図で背中が強く噴く',leap[0].power>config.back.idlePower);
+    record('跳躍やブースト横滑りの合図で背中が強く噴く',leap[0].power>idlePower);
     const company=Array.from({length:16},()=>new THREE.Mesh(body.geometry));
     groundFxPlumesUsed=draws.length=0;
     for(const b of company)groundWasPlume(b,6,config);
@@ -317,7 +318,7 @@ function nodeChecks(){
     const walkingWreck=queue[0],fallen=walkingWreck.fx.group.children[0];
     const startsStanding=fallen.geometry===source.geometry&&fallen.material!==source.material;
     drawWrecks(rules.walkingWas.collapseSec);
-    const collapsed=fallen.geometry===groundWreckKneel&&Math.hypot(fallen.rotation.x,fallen.rotation.z)>1;
+    const collapsed=fallen.geometry===groundWreckEarthKneel&&Math.hypot(fallen.rotation.x,fallen.rotation.z)>1;
     drawWrecks(rules.walkingWas.lifeSec-rules.walkingWas.fadeSec/2);
     const faded=near(fallen.material.opacity,.5);
     drawWrecks(rules.walkingWas.lifeSec);

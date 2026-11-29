@@ -2377,6 +2377,7 @@ function groundBodyFire(f,primary,dt,aa=false){
       }
       if(weapon&&b[timer]<=0){
         b[timer]=groundWeaponInterval(weapon);
+        if(was&&weapon.wasCannon)f.groundWasPreferAA=true;
         groundBodyDirectShot(f,i,t,hit,aa,weapon);
       }
     }
@@ -2384,10 +2385,11 @@ function groundBodyFire(f,primary,dt,aa=false){
       const shot=hit.b&&!hit.b.alive?groundBodyTarget(f,i,t,reach,aa,assignedPair):hit;
       if(!shot)continue;
       const weapons=perHit?groundParallelWeapons(f,t,aa,shot):parallel;
-      if(!weapons.length)b[extraTimer]=groundRules().fireEvery;
+      if(!weapons.length&&!was)b[extraTimer]=groundRules().fireEvery;
       for(const weapon of weapons){
         if(!t.alive||shot.b&&!shot.b.alive)break;
         b[extraTimer]=groundWeaponInterval(weapon);
+        if(was&&weapon.wasCannon)f.groundWasPreferAA=false;
         groundBodyDirectShot(f,i,t,shot,aa,weapon);
       }
     }
@@ -2407,7 +2409,7 @@ function groundInitUnit(f){
   const one=modelSpec&&['fighter','attack'].includes(f.groundKind)&&modelSpec.offsets.length!==4?
     {...modelSpec,form:'flight4',offsets:GROUND_FORMS.flight4}:modelSpec;
   const bodySpec=one&&f.groundPlatoons>1?{...one,platoon:one.offsets,platoons:f.groundPlatoons,offsets:groundPlatoonOffsets({...one,platoon:one.offsets,platoons:f.groundPlatoons},f.groundPlatoons)}:one;
-  f.groundBodyGeometry=null;f.groundBodyLayouts=null;f.groundBodyTargets=null;f.groundTrack=null;f.groundWasFlight=null;f.groundWasGuarded=null;f.groundAirSquad=null;
+  f.groundBodyGeometry=null;f.groundBodyLayouts=null;f.groundBodyTargets=null;f.groundTrack=null;f.groundWasFlight=null;f.groundWasGuarded=null;f.groundWasPreferAA=false;f.groundAirSquad=null;
   f.groundWasAutoCruiseAt=null;f.groundWasStayGround=false;f.groundWasMixed=null;
   f.groundBodySpec=bodySpec;f.bodies0=f.groundKind==='sea'?1:(bodySpec?.offsets.length||1);
   const cruise=groundRuleSet().airCombat.cruiseKmSec[f.groundKind];
@@ -2714,6 +2716,7 @@ function groundStep(dt){
     f.fireTarget=ready?groundDirectTarget(f):null;
   }
   groundWasMixedContacts();
+  const wasGroundAfterAA=[];
   for(const f of fleets){
     if(!f.alive||f.groundDrone||f.embarked||groundAbsent(f)||groundScriptDescending(f)) continue;
     if(f.bodies)groundBodyFireClocks(f,dt);
@@ -2730,7 +2733,15 @@ function groundStep(dt){
     f.groundShotT=Math.max(0,(f.groundShotT||0)-dt);
     // 敵の自動の地点攻撃。W.A.S. は自分からは撃たない（groundAutoIndirect。ユーザー決定 2026-11-19）
     if(f.team===1&&(!op.npc||!npcGroundFires(f))&&!f.groundRout&&!f.groundRecover&&['artillery','guidedRocket','sea'].includes(f.groundKind)&&f.stance!=='evade') groundStrikeAI(f);
-    if(f.bodies){if(f.fireTarget&&groundFireMode(f,f.fireTarget)==='direct'){groundBodyFire(f,f.fireTarget,0);continue;}groundBodyIdleClock(f,'shotT');groundBodyIdleClock(f,'parallelT');}
+    if(f.bodies){
+      if(f.fireTarget&&groundFireMode(f,f.fireTarget)==='direct'){
+        // 直前に肩の砲で対地射撃した隊は、次の装填を自動対空にも使えるよう先に迎撃を試す。
+        if(f.groundWasPreferAA&&groundAutoAAReady(f)&&!groundAATargetable(f.fireTarget))wasGroundAfterAA.push(f);
+        else groundBodyFire(f,f.fireTarget,0);
+        continue;
+      }
+      groundBodyIdleClock(f,'shotT');groundBodyIdleClock(f,'parallelT');
+    }
     if(f.fireTarget&&f.groundShotT===0){
       if(groundFireMode(f,f.fireTarget)==='indirect'){if(!op.npc||!npcGroundFires(f))groundVolleyStart(f,{point:f.fireTarget.pos,target:f.fireTarget});continue;}
       const target=f.fireTarget;
@@ -2743,6 +2754,7 @@ function groundStep(dt){
     }
   }
   groundAutoAAStep(dt,true);
+  for(const f of wasGroundAfterAA)if(f.alive&&f.fireTarget?.alive)groundBodyFire(f,f.fireTarget,0);
   if(typeof groundDroneCleanup==='function')groundDroneCleanup();
   groundCaptureStep(dt);
   groundSupplyAfter(dt);
@@ -2914,7 +2926,8 @@ function groundDamageAmount(t,raw,src,impact,weapon,body=null){
   if(t.groundKind==='was'){
     // W.A.S. 同士の交戦の相手からの攻撃（ユーザー決定 2026-11-30）。帯が同じでも違っても、その場面の回避の差の4倍を
     // 回避の高い側だけが持つ（上限0.6）。低い側は0。横槍は今まで通り。前の「同じ帯は回避なし・違う帯は互いに半分」はやめた。
-    const engaged=duel||!impact&&src&&src.groundKind==='was'&&(groundWasMixedOpponent(t)===src||groundWasMixedOpponent(src)===t||src.fireTarget===t||src.order?.target===t);
+    const engaged=duel||!impact&&src?.groundKind==='was'&&!t.bandTo&&!src.bandTo&&
+      (groundWasMixedOpponent(t)===src||groundWasMixedOpponent(src)===t||src.fireTarget===t&&t.fireTarget===src);
     if(engaged)evasion=Math.min(d.duelEvasionMax??.6,Math.max(0,(evasion-groundTargetEvasion(src,rules))*(d.duelEvasionGapFactor??0)));
     else if(groundWasFlying(t)&&weapon?.wasCannon){
       evasion=Math.min(evasion*d.cannonEvasionFactor,unit.cannonMaxEvasion??d.cannonMaxEvasion);

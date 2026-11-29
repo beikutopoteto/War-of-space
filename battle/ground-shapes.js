@@ -1777,6 +1777,7 @@ const GROUND_FORMS={
    表の size のまま変えず、描く体だけを小さくする。木と建物は今のまま（ユーザー決定）。海の艦は変えない。動くときの列の間隔は描く体の
    大きさから決めるので、列は短くなる */
 const GROUND_BODY_SCALE=2/3;
+const GROUND_WAS_MODEL={key:'was4',size:.5,form:'wasArrow',move:['wasMarch1','wasMarch2','wasMarch3','wasMarch4','wasWalk1','wasWalk2','wasWalk3','wasWalk4'],cycle:4,step:.6};
 const GROUND_MODELS={
   vehicle:{earth:{key:'tankE',size:.5,form:'wedge4'},mars:{key:'tankM',size:.45,form:'wedge4'}},
   apc:{earth:{key:'apcE',size:.5,form:'box4'},mars:{key:'apcM',size:.5,form:'box4'}},
@@ -1794,7 +1795,7 @@ const GROUND_MODELS={
   /* W.A.S. の歩く形（ユーザー 2026-11-19）: 地上で動く体は左右の足を交互に出して歩く（空では歩かない）。前の4こまは盾を下ろした歩き、
      後の4こまは追撃・進撃の盾を構えた歩き（cycle: 1巡のこまの数）。step: 1歩の間隔は歩兵の 0.6 倍（仮）。
      ユーザー決定 2026-11-28: 戦車に比べて大きすぎたため size を 0.75 → 0.5 に縮小 */
-  was:{key:'was4',size:.5,form:'wasArrow',move:['wasMarch1','wasMarch2','wasMarch3','wasMarch4','wasWalk1','wasWalk2','wasWalk3','wasWalk4'],cycle:4,step:.6},
+  was:{earth:{...GROUND_WAS_MODEL,key:'wasE'},mars:GROUND_WAS_MODEL},
   /* ユーザー決定 2026-11-29: 戦闘機・攻撃機の模型は1.0倍に描く（draw）。並びの間隔（size）は0.6のまま */
   fighter:{earth:{key:'ftrE',size:.6,draw:1,form:'flight4'},mars:{key:'ftrM',size:.6,draw:1,form:'flight4'}},
   attack:{earth:{key:'atkE',size:.6,draw:1,form:'flight4'},mars:{key:'atkM',size:.6,draw:1,form:'flight4'}},

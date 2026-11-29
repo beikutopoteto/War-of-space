@@ -195,7 +195,11 @@ function check(ok, label, detail = '') {
       attack.band='low';attack.pos.y=groundUnitHeight(attack);attack.locked=true;
       attack.order={type:'attack',target:victim};
       const originalDamage=damage,hits=[];
-      damage=(t,n,f,...rest)=>{hits.push({kind:f.groundKind,band:f.band,target:t.band,n}); originalDamage(t,n,f,...rest);};
+      damage=(t,n,f,...rest)=>{
+        hits.push({kind:f.groundKind,band:f.band,target:t.band,n,arm:rest[2]?.fx==='gatling',cannon:!!rest[2]?.wasCannon});
+        originalDamage(t,n,f,...rest);
+      };
+      const wasAirVolley=()=>hits.some(h=>h.target==='low'&&h.n>0&&h.arm)&&hits.some(h=>h.target==='low'&&h.n>0&&h.cannon);
       let delayed,arrived,repeat,groundToAir,lowWas;
       try{
         select(attack); document.querySelector('#groundCommand [data-band="high"]').click();
@@ -207,7 +211,7 @@ function check(ok, label, detail = '') {
         for(let i=0;i<20;i++)tick(.05);
         const n=hits.length;for(let i=0;i<25;i++)tick(.05);
         arrived=attack.band==='high'&&!attack.bandTo&&hits.length===n&&attack.fireTarget===null;
-        // W.A.S. は攻撃命令を維持し、巡航中も低高度へ上昇中も独立して自動迎撃する。
+        // W.A.S. は地上への攻撃命令を維持し、同じ装填間隔で自動迎撃にも両武器を使う。
         op={...op,groundStaticEnemies:false}; // デバッグの固定敵処理が標的を低高度の基準の高さに戻さないようにする。
         attack.order=null; fighter.team=1; fighter.pos.copy(at); fighter.pos.y=groundSurfaceHeight(at.x,at.z)+GROUND_SCALE; fighter.band='low'; fighter.locked=true;
         // 検証用の仮耐久を置き、高度切替まで対空目標を維持する。
@@ -219,11 +223,13 @@ function check(ok, label, detail = '') {
         const lowAllowed=!groundSetBand([was],'high')&&groundSetBand([was],'low');
         hits.length=0;
         for(let i=0;i<80;i++)tick(.05);
-        groundToAir=lowAllowed&&was.band==='cruise'&&hits.some(h=>h.target==='ground')&&hits.some(h=>h.target==='low')&&hits.every(h=>h.kind==='was'&&h.band==='cruise')&&was.groundAATarget===fighter&&was.order?.target===target;
+        groundToAir=lowAllowed&&was.band==='cruise'&&hits.some(h=>h.target==='ground')&&wasAirVolley()&&hits.every(h=>h.kind==='was'&&h.band==='cruise')&&was.groundAATarget===fighter&&was.order?.target===target;
         for(let i=0;i<20;i++)tick(.05);
         fighter.pos.y=groundUnitHeight(fighter);
-        was.groundShotT=was.groundAATimer=0;for(const b of was.bodies){b.shotT=0;b.aaT=0;}hits.length=0;tick(.05);
-        lowWas=was.band==='low'&&hits.some(h=>h.kind==='was'&&h.band==='low'&&h.target==='low')&&was.groundAATarget===fighter&&was.fireTarget===target&&was.order?.target===target;
+        for(const b of was.bodies)b.shotT=b.parallelT=0;
+        hits.length=0;
+        for(let i=0;i<31&&!wasAirVolley();i++)tick(.05);
+        lowWas=was.band==='low'&&wasAirVolley()&&hits.every(h=>h.kind==='was'&&h.band==='low')&&was.groundAATarget===fighter&&was.fireTarget===target&&was.order?.target===target;
       }finally{damage=originalDamage;}
       reset({op:'groundExercise2'});setSpeed(0);
       // 高度上限と交戦機動の検証は別の場面で行う。ここでは射撃表だけを全段で比べる。
@@ -243,26 +249,31 @@ function check(ok, label, detail = '') {
         fleets=[f,t];t.locked=t.groundHoldFire=true;
         for(const b of t.bodies)b.hp=b.max=1000;
         groundBodySync(t);
-        f.dmg=2;f.weapons=[];f.order={type:'attack',target:t};
+        if(kind!=='was'||targetBand==='ground'){f.dmg=2;f.weapons=[];}
+        f.order={type:'attack',target:t};
         if(groundAirSquad(f)){f.locked=true;aimAir(f,t);}
-        for(const b of f.bodies)b.shotT=b.aaT=0;
+        for(const b of f.bodies)b.shotT=b.parallelT=b.aaT=0;
         return {f,t};
       };
       const original=damage;
       try{
-        // 各段の減衰を検証用火力2の斉射で比較し、攻撃機の対地は爆弾とバルカンの通過を調べる。
+        // 各段の減衰を検証用火力2で比較する。攻撃機の対地と W.A.S. の対空は実際の武器を調べる。
         for(const [kind,band,expected] of rows)for(const [i,targetBand] of ['ground','low','high'].entries()){
           const {f,t}=fixture(kind,band,targetBand);
-          let calls=0;const hp=t.hpPool;damage=(u,n,src,...rest)=>{if(src===f)calls++;original(u,n,src,...rest);};
+          const shots=[],hp=t.hpPool;
+          damage=(u,n,src,impact,body,weapon)=>{if(src===f)shots.push(weapon);original(u,n,src,impact,body,weapon);};
           groundStep(0);damage=original;
-          const factor=expected[i],delta=hp-t.hpPool,autoAA=groundAutoAASource(f)&&targetBand!=='ground';
+          const calls=shots.length,factor=expected[i],delta=hp-t.hpPool,autoAA=groundAutoAASource(f)&&targetBand!=='ground';
+          const wasAA=kind==='was'&&autoAA;
           const pass=kind==='attack'&&band==='low'&&targetBand==='ground';
           const scale=groundRuleSet().combat.damageScale,armor=.03+.97/(1+(40/80)**4);
-          const expectedCalls=pass?4*(2+4):factor>0?f.bodies0:0;
-          const expectedDamage=pass?4*2*30+4*80*armor*scale:2*factor*scale*(targetBand==='ground'?1:1-.65);
+          const expectedCalls=pass?4*(2+4):factor>0?f.bodies0*(wasAA?2:1):0;
+          const expectedDamage=pass?4*2*30+4*80*armor*scale:(wasAA?2+7:2)*factor*scale*(targetBand==='ground'?1:1-.65);
           cases++;
           if(calls!==expectedCalls||Math.abs(delta-expectedDamage)>1e-6)
             failures.push({kind,band,targetBand,calls,delta,expectedCalls,expectedDamage});
+          if(wasAA&&(shots.filter(w=>w?.fx==='gatling'&&w.power===2).length!==f.bodies0||
+            shots.filter(w=>w?.wasCannon&&w.power===7).length!==f.bodies0))failures.push({kind,band,targetBand,weapons:true});
           if(factor)allowedDamage+=delta;else blockedDamage+=delta;
           if((f.groundAATarget===t)!==!!(factor&&autoAA)||(f.fireTarget===t)!==!!(factor&&!autoAA))
             failures.push({kind,band,targetBand,target:true});
@@ -580,12 +591,13 @@ function check(ok, label, detail = '') {
       check(await lastUnit() === 'bonus' && !await unitButton('id', 'drone').count() && await unitButton('research', 'max').isDisabled(),
         '兵種別データ: 地上の一覧は編成ボーナスが最後、ドローンの別行なし、研究の最大は無効');
       await unitButton('id', 'was').click();
+      await unitButton('team', '0').click();
       const walkSpeed = await unitStat('SPD');
       const walkRings = await unitData.locator('.ud-plot').last().textContent();
       await unitButton('height', 'low').click();
       const lowSpeed = await unitStat('SPD');
       const lowRings = await unitData.locator('.ud-plot').last().textContent();
-      check(walkSpeed === '71 km/h' && lowSpeed === '245 km/h' && walkRings.includes('直接 3 km') && lowRings.includes('対空 15 km'),
+      check(walkSpeed === '63 km/h' && lowSpeed === '219 km/h' && walkRings.includes('直接 3 km') && lowRings.includes('対空 15 km'),
         '兵種別データ: W.A.S. の低高度で速さ・射程図が変わる', `${walkSpeed} → ${lowSpeed}`);
       await unitButton('id', 'scout').click();
       check((await unitData.locator('.ud-pairs').innerText()).includes('3両')
