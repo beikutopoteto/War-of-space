@@ -32,6 +32,106 @@ function groundAASolution(f,t){
 }
 // damage側の専用入口。通常射撃の許可や残ったfireTargetからは迎撃を偽装できない。
 function groundAutoAAHit(f,t){return !!f&&f.groundAAResolving===t&&groundAASolution(f,t);}
+function groundInfraredTarget(f,t){
+  return t?.alive&&t.team!==f.team&&!t.embarked&&!groundAbsent(t)&&
+    // 自走対空砲のミサイルは地上の的に撃たない（ユーザー決定 2026-11-29）: W.A.S. は巡航・低空・高空にいるときだけ。歩いている・上がり始めの W.A.S. は除く。ドローンは撃つ
+    (groundFlyingAircraft(t)&&groundAirTarget(t)||(f.groundKind==='mobileAA'?t.groundKind==='was'&&(t.band==='cruise'||groundAirTarget(t)):groundWasFlying(t))||t.groundKind==='drone')&&
+    (typeof groundDrillAATargetAvailable!=='function'||groundDrillAATargetAvailable(t))&&groundSeenBy(f.team,t);
+}
+function groundInfraredTargetPresent({t,body,j}){
+  return t.alive&&!t.embarked&&!groundAbsent(t)&&(!body||body.alive&&t.bodies?.[j]===body);
+}
+function groundInfraredHit(f,t,body,weapon){
+  const launch=f?.groundInfraredResolving;
+  return !!launch&&launch.t===t&&launch.body===body&&launch.weapon===weapon&&groundInfraredTargetPresent(launch);
+}
+function groundInfraredCountermeasure(flight){
+  const {body,defense}=flight;
+  const left=body.flaresLeft??defense.flaresPerAircraft;
+  if(left<=0){
+    // レーザーの妨害装置は広域支援機だけ。ほかはフレアを使い切ったらそのまま当たり判定へ
+    if(defense.dircmDamageFactor==null){flight.countermeasure={kind:'none',factor:1};return;}
+    flight.countermeasure={kind:'dircm',factor:defense.dircmDamageFactor};
+  }
+  else{
+    body.flaresLeft=left-1;
+    flight.countermeasure={kind:'flare',factor:Math.random()<defense.flareDecoyChance?0:1};
+  }
+  groundVisualInfraredCountermeasure(flight);
+}
+function groundInfraredResolve({f,t,j,body,aa,weapon,countermeasure}){
+  const factor=countermeasure?.factor??1;
+  if(!(factor>0))return false;
+  if(factor!==1)weapon={...weapon,damagePerBody:weapon.damagePerBody*factor};
+  const before=body?.hp??t.hpPool;
+  f.groundInfraredResolving={t,j,body,weapon};
+  try{groundFireDirect(f,t,1,aa,body,weapon);}finally{f.groundInfraredResolving=null;}
+  return (body?.hp??t.hpPool)<before;
+}
+function groundInfraredStep(){
+  if(!groundInfraredFlights.length)return;
+  const events=[];
+  let kept=0;
+  // 同じ更新で複数発が届くときも、撃墜前の位置をすべての弾に記録する。
+  for(const flight of groundInfraredFlights){
+    const {t,j,at,arrivesAt}=flight;
+    const present=groundInfraredTargetPresent(flight);
+    if(present){
+      at.copy(groundVisualHitPoint(t,j,groundBodyPosition(t,j)));
+      flight.atVisible=groundFxSeen(t);
+    }
+    if(present&&flight.defense&&!flight.countermeasure&&gameSec>=flight.defendsAt){
+      events.push({time:flight.defendsAt,flight,defend:true});
+    }
+    if(gameSec>=arrivesAt)events.push({time:arrivesAt,flight,defend:false});
+    else groundInfraredFlights[kept++]=flight;
+  }
+  groundInfraredFlights.length=kept;
+  for(const {flight,defend} of events.sort((a,b)=>a.time-b.time)){
+    const present=groundInfraredTargetPresent(flight);
+    if(defend){if(present)groundInfraredCountermeasure(flight);continue;}
+    const missed=present&&!groundInfraredResolve(flight);
+    groundVisualInfraredImpact(flight,missed);
+  }
+}
+function groundInfraredFire(f,targets,aa=false){
+  const rules=groundRuleSet(),weapon=rules.infrared,range=rules.unitTypes[f.groundKind].infraredRangeKm*GROUND_SCALE;
+  const ready=f.bodies.map((body,i)=>({body,i})).filter(({body})=>groundMissileReady(body));
+  if(!ready.length)return;
+  const candidates=targets.filter(t=>groundInfraredTarget(f,t)&&groundBodiesWithinReach(f,t,range));
+  if(!candidates.length)return;
+  const source=groundBodyPositions(f);
+  for(const {body,i} of ready){
+    const from=source.positions[i];
+    const eye=aa?{x:from.x,z:from.z,y:groundEye({...f,pos:from}).y}:from;
+    const height=groundAirPhysicalY(eye);
+    let aim=null,nearest=range;
+    for(const t of candidates){
+      if(!t.alive)continue;
+      const target=groundBodyPositions(t);
+      for(const [j,pos] of target.positions.entries()){
+        if(t.bodies&&!t.bodies[j].alive)continue;
+        const distance=Math.hypot(eye.x-pos.x,height-groundAirPhysicalY(pos),eye.z-pos.z);
+        if(distance>nearest)continue;
+        if(aa?!groundClearLine(eye,pos):!groundBodyShot(f,i,t,j,range,source,target))continue;
+        aim={t,pos,j,body:t.bodies?.[j]??null};nearest=distance;
+      }
+    }
+    if(!aim)continue;
+    body.missilesLeft--;body.missileReadyAt=gameSec+weapon.intervalSec*(rules.unitTypes[f.groundKind].infraredIntervalFactor??1);
+    if(aa)f.groundAATarget=aim.t;
+    const {t,pos,j,body:targetBody}=aim;
+    const duration=THREE.MathUtils.clamp(nearest/(GROUND_SCALE*weapon.flightKmPerSec),...weapon.flightSec);
+    const at=groundVisualHitPoint(t,j,pos);
+    const defense=targetBody&&rules.unitTypes[t.groundKind]?.countermeasures;
+    const arrivesAt=gameSec+duration;
+    // 仮: 残り0.45秒、短距離では飛翔の最後の4割で妨害を始める。
+    const defendsAt=arrivesAt-Math.min(.45,duration*.4);
+    const flight={f,t,j,body:targetBody,aa,weapon,at,atVisible:groundFxSeen(t),duration,arrivesAt,defense,defendsAt};
+    groundInfraredFlights.push(flight);
+    groundVisualInfraredLaunch(flight,i,from);
+  }
+}
 function groundAutoAAReset(){
   if(typeof fleets==='undefined'||!Array.isArray(fleets))return;
   for(const f of fleets)if(f){f.groundAATimer=0;f.groundAATarget=null;f.groundAAResolving=null;}
@@ -82,14 +182,15 @@ function groundAutoAAStep(dt){
     const melee=f.groundWasFlight?.dogfight?.group;
     if(f.bodies)for(const b of f.bodies)b.aaT=Math.max(0,b.aaT-dt);
     if(!groundAutoAAReady(f)||groundAARange(f)<=0){if(f.bodies)groundBodyIdleClock(f,'aaT');continue;}
+    if(f.groundKind==='mobileAA'&&f.bodies)groundInfraredFire(f,air,true);
     const reloading=f.bodies?f.bodies.every(b=>!b.alive||b.aaT>1e-8):f.groundAATimer>1e-8;
     // 装填中は表示の目標を保持し、発射時に射線を確認する。
     if(reloading){
       if(previous?.alive&&previous.team!==f.team&&!previous.embarked&&!groundAbsent(previous)&&groundAATargetable(previous)&&groundSeenBy(f.team,previous)&&
         !(melee?.multi&&previous.groundWasFlight?.dogfight?.group===melee)){
         const range=groundAARange(f,previous);
-        if(groundUsesFlightBodies(f,previous)?groundBodiesWithinReach(f,previous,range):
-          groundDistanceTo(f,previous)<=range&&groundAAHeightAllows(f,previous.pos,previous))f.groundAATarget=previous;
+        if(!f.groundAATarget&&(groundUsesFlightBodies(f,previous)?groundBodiesWithinReach(f,previous,range):
+          groundDistanceTo(f,previous)<=range&&groundAAHeightAllows(f,previous.pos,previous)))f.groundAATarget=previous;
       }
       continue;
     }

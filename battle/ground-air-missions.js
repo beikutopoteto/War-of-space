@@ -236,7 +236,7 @@ function groundCopyAirTask(f){return {order:f.order?.groundFrontId?null:groundAi
  salvo:f.groundAreaSalvo?{...f.groundAreaSalvo}:null,volley:groundCopyVolley(f.groundVolley),bomb:groundCopyBombRun(f.groundBombRun)};}
 function groundRestoreAirTask(f,task){
  if(!task)return;
- if(task.order&&(task.order.type!=='attack'||task.order.target?.alive&&groundSeenBy(f.team,task.order.target)))order(f,groundAirCopyOrder(task.order));
+ if(task.order&&(task.order.type!=='attack'||task.order.target?.alive))order(f,groundAirCopyOrder(task.order));
  f.queue=task.queue.filter(o=>o&&(o.type!=='attack'||o.target?.alive)).map(groundAirCopyOrder);f.strike=task.strike;
  f.groundAreaSalvo=groundRestoreSalvo(f,task.salvo);f.groundVolley=groundRestoreVolley(f,task.volley);f.groundBombRun=groundRestoreBombRun(f,task.bomb);
  if(!f.order&&!f.groundAreaSalvo&&!f.groundBombRun)nextOrder(f);

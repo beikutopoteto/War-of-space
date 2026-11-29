@@ -99,7 +99,7 @@ function nodeChecks(){
           return [[-1,0],[0,1],[1,0]].every(([hx,hz])=>{
             t.heading.set(hx,0,hz);
             const p=groundParallelWeapons(launcher,t);
-            return p.length===1&&p[0].fx==='gatling'&&p[0].power===3&&p[0].pen===280&&p[0].air&&!p[0].top&&
+            return p.length===1&&p[0].fx==='gatling'&&p[0].power===3&&p[0].pen===200&&p[0].air&&!p[0].top&&
               launcher.bodies.every(b=>{
                 const w=groundDirectWeapon(launcher,t,false,b);
                 return w.power===8&&w.pen===900&&!w.shaped;
@@ -324,8 +324,9 @@ function nodeChecks(){
     const aaSpec=groundRuleSet().unitTypes.mobileAA;
     const sharedWeapon=w=>w.power===8&&w.pen===220&&w.morale===.4&&w.fireFactor===.2&&w.burst===1.5&&w.air&&!w.airOnly&&w.evasionFactor===.15&&w.barrels===2;
     check('自走対空砲の武器は35 mm 連装機関砲1つで空・地上共通（カメラ照準の回避軽減あり）',
-      aaSpec.weapons.length===1&&aaSpec.directMorale===.08&&aaSpec.armor.top===150&&
-      aaGun.groundMaxHp===180&&aaGun.bodies.length===3&&aaGun.bodies.every(b=>b.max===60)&&
+      // ユーザー決定 2026-11-29: 直射の士気の減りは他と同じ（directMorale なし）、上面100、1両40（小隊120）、地上の的に0.5倍
+      aaSpec.weapons.length===1&&aaSpec.directMorale==null&&aaSpec.armor.top===100&&aaSpec.weapons[0].groundFactor===.5&&
+      aaGun.groundMaxHp===120&&aaGun.bodies.length===3&&aaGun.bodies.every(b=>b.max===40)&&
       groundFireRanges(aaGun).direct===2*GROUND_SCALE&&groundAARange(aaGun)===6*GROUND_SCALE&&
       sharedWeapon(aaWeapon)&&sharedWeapon(groundWeapon)&&aaWeapon.plate===200&&groundWeapon.plate===400);
     const aaShots=[],origFire=groundFireDirect;
@@ -553,9 +554,9 @@ function nodeChecks(){
     groundBodyFire(top,plate,0);
     check('戦車の上面150へ全機が88 mm 砲と30 mm バルカンを同時に撃ち、全機がバルカン連射を描く',
       topWeapons.every(w=>w.pen===900&&w.power===8&&w.plate===150)&&
-      topParallel.length===1&&topParallel[0].pen===280&&topParallel[0].power===3&&topParallel[0].plate===150&&
-      close(topParallel[0].armorFactor,groundArmorFactor(150,280,groundRuleSet().combat.penetration))&&
-      topParallel[0].armorFactor>.9&&close(hpBeforeTop-plate.hpPool,expectedTopLoss)&&
+      topParallel.length===1&&topParallel[0].pen===200&&topParallel[0].power===3&&topParallel[0].plate===150&&
+      close(topParallel[0].armorFactor,groundArmorFactor(150,200,groundRuleSet().combat.penetration))&&
+      close(hpBeforeTop-plate.hpPool,expectedTopLoss)&&
       groundGatlingBursts.length===4&&groundGatlingBursts.every(b=>b.guns?.length===2));
     check('重強化歩兵や軽車両などにはどの向きでも再装填中は88 mm 砲と30 mm バルカンを同時に使う',
       ['heavyInfantry','scout','engineer','apc','supply','artillery','guidedRocket','mobileAA','was'].every(kind=>{
@@ -565,7 +566,7 @@ function nodeChecks(){
           return [[-1,0],[0,1],[1,0]].every(([hx,hz])=>{
             t.heading.set(hx,0,hz);
             const p=groundParallelWeapons(top,t);
-            return p.length===1&&p[0].pen===280&&p[0].power===3&&
+            return p.length===1&&p[0].pen===200&&p[0].power===3&&
               top.bodies.every(b=>groundDirectWeapon(top,t,false,b).pen===900);
           });
         });

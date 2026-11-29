@@ -41,14 +41,19 @@ function seaCases(){
         target.hpPool<hp&&(band==='sea'?ship.fireTarget===target:ship.groundAATarget===target&&!ship.fireTarget);
       check('艦の通常射撃と高度上限付き自動対空 '+band,ok);
     }
-    ship.stance='evade';ship.order=null;const plane=unit('attack',1,13,5);plane.band='low';fleets=[ship,plane];order(plane,{type:'attack',target:ship});let hp=ship.hpPool;groundStep(.05);
-    check('低空の攻撃機が艦を実際に射撃',ship.hpPool<hp&&plane.fireTarget===ship);
-    plane.band='high';plane.groundShotT=0;hp=ship.hpPool;groundStep(.05);check('高空の攻撃機は艦を撃てない',ship.hpPool===hp&&!plane.fireTarget);
+    const airTarget=unit('sea',0,12,5),plane=unit('attack',1,13,5);
+    // 同じ標的を低・高高度で比較できるよう、低高度の1射で沈まない耐久を与える。
+    airTarget.hp=airTarget.hpPool=1000;
+    plane.band='low';fleets=[airTarget,plane];order(plane,{type:'attack',target:airTarget});let hp=airTarget.hpPool;groundStep(.05);
+    check('低空の攻撃機が艦を実際に射撃',airTarget.alive&&airTarget.hpPool<hp&&plane.fireTarget===airTarget);
+    plane.band='high';plane.groundShotT=0;hp=airTarget.hpPool;groundStep(.05);
+    check('高空の攻撃機は艦を撃てない',airTarget.alive&&airTarget.hpPool===hp&&!plane.fireTarget);
     ship.pos.copy(groundPoint(12,5));ship.groundStrikeCooldown=0;
     const target=unit('infantry',1,12,8.6),friend=unit('infantry',0,12,8.8),seaTarget=unit('sea',1,12,6.5),air=unit('fighter',1,12,8.6);air.band='low';
     fleets=[ship,target,friend,seaTarget,air];groundUpdateSight();
     const seaShot=groundStrikeLaunch(ship,groundPoint(13,5));check('艦砲は海の地点にも間接照準できる',!!seaShot&&seaShot.kind==='sea');groundStrikeReset();ship.groundStrikeCooldown=0;
     const random=Math.random;let s;try{Math.random=()=>0;s=groundStrikeLaunch(ship,target.pos);}finally{op=saved.op;Math.random=random;}
+    if(!s)throw new Error('艦砲を発射できない '+JSON.stringify({alive:ship.alive,cooldown:ship.groundStrikeCooldown,ballistic:groundBallisticPoint(ship,target.pos).reason}));
     check('艦砲は弾道から求めた飛翔時間・半径0.48',s&&s.left>0&&s.left===groundBallisticSolution(ship,target.pos).duration&&s.radius===.48&&s.kind==='sea');
     check('艦砲は再装填中に連射不可',!groundStrikeLaunch(ship,target.pos));
     // 陸上、海上、航空を同じ耐久の尺度で比較する。
@@ -85,7 +90,10 @@ async function checkGroundSea(page,check){
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   const pos=await page.evaluate(()=>{
     const f=fleets.find(f=>f.team===0&&f.groundKind==='sea'),p=proj(f.pos),hit=document.elementFromPoint(p.x,p.y);
-    if(pick(p.x,p.y).best!==f||!(hit===renderer.domElement||f.el.contains(hit)))throw new Error('艦のクリック位置にほかの名札が重なっている');return p;
+    const picked=pick(p.x,p.y).best;
+    if(picked!==f||!(hit===renderer.domElement||f.el.contains(hit)))
+      throw new Error('艦のクリック先 '+JSON.stringify({wanted:f.name,picked:picked?.name,element:hit?.outerHTML.slice(0,180)}));
+    return p;
   });
   await page.mouse.click(pos.x,pos.y);
   check(await page.evaluate(()=>selected?.groundKind==='sea'&&document.getElementById('groundBandStatus').textContent==='海面'&&[...document.querySelectorAll('#groundCommand button')].every(b=>b.disabled)&&!document.getElementById('groundStrike').disabled),'海の艦: 実クリックで選択・海面表示・艦砲ボタン');
@@ -103,7 +111,7 @@ async function checkGroundSea(page,check){
   check(clean,'海の艦: 再初期化で予告を消し宇宙戦へ復帰');
 }
 function nodeChecks(){
-  const label=()=>({style:{},remove(){},classList:{add(){}},querySelector:()=>({addEventListener(){}}),matches:()=>false,insertAdjacentHTML(){}});
+  const label=()=>({style:{},remove(){},classList:{add(){},toggle(){}},querySelector:()=>({addEventListener(){}}),matches:()=>false,insertAdjacentHTML(){}});
   const ctx=vm.createContext({performance:require('node:perf_hooks').performance,THREE:require('three'),window:{},document:{getElementById:()=>({addEventListener(){}}),querySelectorAll:()=>[]},op:{ground:'exercise2'},fleets:[],gameSec:0,over:false,TEAM_COL:['blue','red'].map(c=>new (require('three').Color)(c)),fid:1,HP_K:7,SPEED_K:9,CARRIERS:new Set(),makeHangars:()=>[],mkUnitLabel:label,dropArrow:()=>{},makeArrow:()=>null,speedOf:f=>f.speed,orderTargets:()=>[],end:()=>{},shoot:()=>{},burst:()=>{},tutorialProtected:()=>false,tutorialDamage:()=>{},patrolHunting:()=>false,umbrellaPack:()=>false,engaged:new Map(),fortress:{defend:false},phaseName:'交戦',logEvent:()=>{},destroyFleet:t=>t.alive=false});
   ctx.WOS_DATA=ctx.window.WOS_DATA={};
   const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8'),run=s=>vm.runInContext(s,ctx);
@@ -120,7 +128,10 @@ function nodeChecks(){
   results.push(...run(`(${seaCases.toString()})()`).map(c=>({...c,name:'本営あり：'+c.name})));
   ctx.TEAM_COL=['blue','red'].map(c=>new ctx.THREE.Color(c));
   Object.assign(ctx,{labelsEl:{appendChild(){}},proj:p=>({x:p.x,y:p.z,z:0}),SHIP_SIZE:Object.fromEntries(ctx.WOS_DATA.ships.map(s=>[s.id,s.scale*1.2]))});
-  ctx.document.createElement=()=>({style:{},remove(){this.removed=true;}});
+  ctx.document.createElement=tag=>tag==='canvas'?{getContext:()=>({
+    translate(){},scale(){},fillRect(){},save(){},restore(){},
+    createRadialGradient:()=>({addColorStop(){}}),createLinearGradient:()=>({addColorStop(){}})
+  })}:{style:{},remove(){this.removed=true;}};
   results.push(...run(`(()=>{
     const results=[],check=(name,ok)=>results.push({name,ok});
     groundHud=groundCaptureInit=groundSightInit=()=>{};groundBoard=new THREE.Group();
@@ -133,7 +144,13 @@ function nodeChecks(){
     groundInitOrg(org);groundInit();
     const ships=fleets.filter(f=>f.groundKind==='sea');
     check('艦は固定配備、編成の保存データは変えず独立選択できる',JSON.stringify(org)===before&&groundOrg.companies.length===4&&groundMembers('companies',ships[0].companyId)[0]===ships[0]);
-    check('海の5隻とも実モデルの頂点と大きさを流用',ships.length===5&&ships.every(f=>{const mesh=f.groundModel.children[0],src=shipMeshes[f.team][groundNavalModel(f)||f.type];return mesh.geometry!==src.geometry&&mesh.geometry.attributes.position.count===src.geometry.attributes.position.count&&[...mesh.geometry.attributes.position.array].every(Number.isFinite)&&mesh.scale.x===SHIP_SIZE[groundNavalModel(f)||f.type]&&f.pos.y===0;}));
+    check('海の5隻とも地上戦用の実モデルの頂点と大きさを使う',ships.length===5&&ships.every(f=>{
+      const mesh=f.groundModel.children[0],spec=groundModelFor('sea:'+(groundNavalModel(f)||f.type),f.team===0?'earth':'mars');
+      const geo=groundShapeGeo(spec.key),vertices=mesh.geometry.attributes.position;
+      const matches=vertices.count===geo.attributes.position.count&&[...vertices.array].every(Number.isFinite);
+      geo.dispose();
+      return f.groundModel.userData.groundShape&&matches&&mesh.scale.x===(spec.body??spec.size)&&f.pos.y===0;
+    }));
     groundView='high';groundDraw();check('海面表示も高度ビューの濃淡に従い論理的な段は維持',ships.filter(f=>f.team===0).every(f=>f.band==='sea'&&f.groundModel.position.y===0&&+f.el.style.opacity===groundRules().dimOpacity));
     groundView='all';const f=ships[0],target=groundPoint(12,8.6),s=groundStrikeLaunch(f,target);groundDraw();
     check('艦砲の円・計算した残り秒を実描画',s&&s.visual.ring.parent===groundVisuals&&[...s.visual.ring.geometry.attributes.position.array].every(Number.isFinite)&&s.visual.el.textContent.includes('艦砲 '+s.left.toFixed(1)+'秒'));
@@ -146,4 +163,17 @@ function nodeChecks(){
   if(failed.length){console.error(failed);process.exitCode=1;}
 }
 module.exports={checkGroundSea,seaCases};
-if(require.main===module)nodeChecks();
+if(require.main===module)(async()=>{
+  nodeChecks();
+  if(!process.argv.includes('--browser'))return;
+  const {openGame,ROOT}=require('../tools/browser.cjs');
+  const {browser,page,errors}=await openGame();
+  try{
+    await page.goto('file://'+path.join(ROOT,'index.html')+'?ground=exercise2');
+    await checkGroundSea(page,(ok,name)=>{
+      console.log((ok?'✓ ':'✗ ')+name);
+      if(!ok)process.exitCode=1;
+    });
+    require('node:assert/strict').deepEqual(errors,[]);
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

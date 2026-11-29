@@ -175,11 +175,15 @@ async function checkGroundVisuals(page,check){
       ({f,t}=scene('heavyInfantry','vehicle'));
       single(f,t);
       record('重強化歩兵は対戦車射撃で発射機を起こす',pose(f,'hinfMsl')&&calls.shot.at(-1)?.args[2]==='rocket');
-      t.groundKind='infantry';single(f,t);
+      ({f,t}=scene('heavyInfantry','infantry'));
+      const heavyShots=calls.shot.length;
+      f.bodies[0].parallelT=0;single(f,t);
       const rifle=f.groundModel.userData.pose.stand[0];
       rifle.updateWorldMatrix(true,false);
       const rifleMuzzle=groundVisuals.worldToLocal(rifle.localToWorld(new THREE.Vector3().fromArray(rifle.geometry.userData.muzzle)));
-      record('重強化歩兵は対歩兵射撃で小銃を使う',currentPose(f)===f.groundModel.userData.pose.rest&&calls.shot.at(-1)?.args[2]==='tracer'&&rifleMuzzle.distanceTo(calls.muzzle.at(-1)?.fx.group.position)<1e-6);
+      record('重強化歩兵は対歩兵射撃でミサイルとライフルを併射する',
+        calls.shot.slice(heavyShots).map(s=>s.args[2]).sort().join()==='rocket,tracer'&&
+        currentPose(f)===f.groundModel.userData.pose.rest&&rifleMuzzle.distanceTo(calls.muzzle.at(-1)?.fx.group.position)<1e-6);
       t.alive=false;t=addTarget('fighter','low');single(f,t,true);
       record('重強化歩兵は対空射撃でも発射機を起こす',pose(f,'hinfMsl')&&calls.shot.at(-1)?.args[2]==='rocket');
       // ユーザーの指示 2026-11-22: 撃った直後だけ向いて一瞬で戻らない
@@ -395,8 +399,8 @@ function nodeChecks(){
         if(band==='cruise'){u.band='cruise';u.pos.y=groundUnitHeight(u);}
         return u;
       };
-      const origHud=groundHud,origPlanDraw=groundPlanDraw,origAreaDraw=groundAreaDraw;
-      groundHud=groundPlanDraw=groundAreaDraw=()=>{};
+      const origHud=groundHud,origPlanDraw=groundPlanDraw,origAreaDraw=groundAreaDraw,origPatrolDraw=groundAirPatrolDraw;
+      groundHud=groundPlanDraw=groundAreaDraw=groundAirPatrolDraw=()=>{};
       try{
       fleets=[];
       const inf=mkUnit(0,'infantry',0,0,1,'ground');
@@ -464,7 +468,7 @@ function nodeChecks(){
           allKindsOk=false;
       }
       record('歩兵系4種は急に向きが飛ばず上向き姿勢を取り、保持切れで元の向き・姿勢へ戻る',allKindsOk);
-      }finally{groundHud=origHud;groundPlanDraw=origPlanDraw;groundAreaDraw=origAreaDraw;}
+      }finally{groundHud=origHud;groundPlanDraw=origPlanDraw;groundAreaDraw=origAreaDraw;groundAirPatrolDraw=origPatrolDraw;}
       groundFxReset();
     }
     return rows;
@@ -472,8 +476,15 @@ function nodeChecks(){
 }
 
 module.exports={checkGroundVisuals,nodeChecks};
-if(require.main===module){
+if(require.main===module)(async()=>{
   const rows=nodeChecks();
+  if(process.argv.includes('--browser')){
+    const {browser,page,errors}=await require('../tools/browser.cjs').openGame();
+    try{
+      await checkGroundVisuals(page,(ok,name)=>rows.push({name,ok}));
+      require('node:assert/strict').deepEqual(errors,[]);
+    }finally{await browser.close();}
+  }
   for(const row of rows)console.log((row.ok?'✓ ':'✗ ')+row.name);
   process.exitCode=Number(rows.some(row=>!row.ok));
-}
+})().catch(e=>{console.error(e);process.exitCode=1;});

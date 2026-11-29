@@ -8,11 +8,11 @@ function createContext(){
     // mainの専用damage入口と同じ契約をfixtureで接続。HPの処理自体はsim.jsの実関数。
     groundCanFire=(f,t)=>groundAutoAAHit(f,t);
     groundFireMode=(f,t)=>groundAutoAAHit(f,t)?'direct':null;
-    damage=(t,amount,src,...args)=>{if(!groundAutoAAHit(src,t)){rejected++;return;}const before=t.hpPool;aaActualDamage(t,amount,src,...args);hits.push({source:src,target:t,amount,before,after:t.hpPool,resolving:src.groundAAResolving});};
+    damage=(t,amount,src,...args)=>{if(!groundAutoAAHit(src,t)&&!groundInfraredHit(src,t,args[1],args[2])){rejected++;return;}const before=t.hpPool;aaActualDamage(t,amount,src,...args);hits.push({source:src,target:t,amount,before,after:t.hpPool,resolving:src.groundAAResolving});};
     const aaDamageCallback=damage;
     groundSupplyShot=(f,...args)=>{supplyShots++;aaActualSupplyShot(f,...args);};
-    groundVisualDirect=(f,i,t,j,from,to,aa)=>shots.push({from:from.clone(),to:to.clone(),aa});
-    function resetAA(){op={ground:'exercise2',groundHQ:{0:'A',1:'B'},wipeLose:false};fleets=[];groundHeight=groundSightHeight=()=>0;groundForests=[];groundBuildings=[];groundSites=[];hits=[];shots=[];supplyShots=0;rejected=0;damage=aaDamageCallback;engaged.clear();over=false;}
+    groundVisualDirect=(f,i,t,j,from,to,aa,weapon)=>shots.push({from:from.clone(),to:to.clone(),aa,weapon});
+    function resetAA(){op={ground:'exercise2',groundHQ:{0:'A',1:'B'},wipeLose:false};fleets=[];groundHeight=groundSightHeight=()=>0;groundForests=[];groundBuildings=[];groundSites=[];groundFxReset();hits=[];shots=[];supplyShots=0;rejected=0;damage=aaDamageCallback;engaged.clear();gameSec=0;over=false;}
     function unit(kind='mobileAA',team=0,x=0,band){const p=new THREE.Vector3(x,0,0),f=makeFleet(team,{name:kind,type:kind==='sea'?'cl':'cv',groundKind:kind,n:1,scale:.3,pos:[p.x,p.z],stance:'evade'});f.band=band||(['fighter','attack','supportAircraft'].includes(kind)?'low':'ground');f.pos.y=band?groundBandHeight(band):f.band==='low'?1.5*GROUND_SCALE:0;f.groundVisible=[true,true];f.hpPool=f.max=1000;f.eva=0;return f;}
     function scene(kind='mobileAA',distance=4){const f=unit(kind),t=unit('fighter',1,distance);fleets=[f,t];return {f,t};}
     function close(a,b){return Math.abs(a-b)<1e-7;}
@@ -24,7 +24,7 @@ function nodeChecks(){
   const check=(name,code)=>{try{run('resetAA();');rows.push({name,ok:!!run(code)});}catch(error){rows.push({name,ok:false,error:error.message});}};
   check('航空機を除外し地上・海上・空中WASを対象とする',`['vehicle','sea','infantry','was'].every(k=>groundAutoAASource(unit(k)))&&['fighter','attack','supportAircraft'].every(k=>!groundAutoAASource(unit(k)))&&!groundAutoAASource(null)&&!groundAutoAASource({})`);
   check('対空射程は地上WAS6km・空中15km・巡洋艦150km',`groundAARange(unit('was'))===24&&groundAARange(unit('was',0,0,'low'))===60&&groundAARange(unit('was',0,0,'high'))===60&&groundAARange(unit('sea'))===600`);
-  check('実damageは解決フラグ内だけ通り補給を1回消費',`(()=>{const {f,t}=scene();const w=groundDirectWeapon(f,t,true),expected=w.power*w.armorFactor*groundFireFactor(f,t,true)*groundSupplyAttackFactor(f)*groundRuleSet().combat.damageScale,before=t.hpPool;groundAutoAAStep(.05);return hits.length===1&&close(before-t.hpPool,expected)&&hits[0].resolving===t&&f.groundAAResolving===null&&f.groundAATarget===t&&supplyShots===1&&close(f.groundSupply,99.5)&&shots[0].aa===true;})()`);
+  check('実damageは解決フラグ内だけ通り補給を1回消費',`(()=>{const {f,t}=scene();const w=groundDirectWeapon(f,t,true),expected=w.power*w.armorFactor*groundFireFactor(f,t,true)*groundSupplyAttackFactor(f)*groundRuleSet().combat.damageScale*(1-(groundAirEvasion(t)??0)*(w.evasionFactor??1)),before=t.hpPool;groundAutoAAStep(.05);return hits.length===1&&close(before-t.hpPool,expected)&&hits[0].resolving===t&&f.groundAAResolving===null&&f.groundAATarget===t&&supplyShots===1&&close(f.groundSupply,99.5)&&shots[0].aa===true;})()`);
   check('フラグなし・他目標フラグではdamageを迂回できない',`(()=>{const {f,t}=scene(),other=unit('fighter',1,2),hp=t.hpPool;damage(t,100,f);f.groundAAResolving=other;damage(t,100,f);f.groundAAResolving=t;t.groundVisible[0]=false;damage(t,100,f);return hits.length===0&&t.hpPool===hp&&rejected===3&&!groundAutoAAHit(f,t);})()`);
   check('空中目標以外・友軍は解決フラグがあっても拒否',`(()=>{const {f,t}=scene();f.groundAAResolving=t;t.band='ground';if(groundAutoAAHit(f,t))return false;t.band='high';t.team=f.team;return !groundAutoAAHit(f,t);})()`);
   check('移動・砲撃・連射・通常目標の参照と時計を変更しない',`(()=>{const {f}=scene('was'),order={type:'move',path:{}},fireTarget={band:'ground'},salvo={remaining:2},volley={ledger:{fired:new Set([0])}},queue=[{}];Object.assign(f,{order,fireTarget,groundAreaSalvo:salvo,groundVolley:volley,queue,groundShotT:77,groundStrikeCooldown:31.25});groundAutoAAStep(.05);return hits.length===1&&f.order===order&&f.fireTarget===fireTarget&&f.groundAreaSalvo===salvo&&salvo.remaining===2&&f.groundVolley===volley&&f.queue===queue&&f.groundShotT===77&&f.groundStrikeCooldown===31.25;})()`);
@@ -69,21 +69,43 @@ function nodeChecks(){
     return hits.length===1&&shots[0].to.equals(track.bodies[2].pos)&&t.bodies[2].hp<hp[2]&&
       t.bodies.every((b,i)=>i===2||b.hp===hp[i]);
   })()`);
-  check('自走対空砲中隊は上限を超えた損傷機を飛ばし、範囲内の機に集中する',`(()=>{
+  check('自走対空砲は35 mmの高度上限を維持し、赤外線ミサイルは独立して発射・補給する',`(()=>{
     const {f,t}=scene();groundVisuals=new THREE.Group();groundInitUnit(f);groundInitUnit(t);
     const bodies=groundAirSquadTrack(t).bodies;
     bodies[0].pos.set(2,16.01,0);bodies[1].pos.set(3,16,0);
     t.bodies[0].hp*=.5;groundBodySync(t);
-    for(const gun of f.bodies)gun.aaT=0;
+    for(const gun of f.bodies){gun.aaT=0;gun.missilesLeft=0;}
     groundAutoAAStep(.05);
-    return shots.length>0&&shots.every(s=>s.to.equals(bodies[1].pos))&&t.bodies[0].hp===t.bodies[0].max*.5;
+    if(!shots.length||!shots.every(s=>s.to.equals(bodies[1].pos))||t.bodies[0].hp!==t.bodies[0].max*.5)throw Error('35 mm の高度上限');
+    const truck=unit('supply'),rounds=groundRuleSet().infrared.perBody,r=groundSupplyRules();
+    truck.groundSupply=rounds*r.missileRefillCost;truck.groundSupplyGiven=0;
+    if(!groundSupplyNeeds(f,r,false)||!groundSupplyGiveMissiles(truck,f,r)||truck.groundSupply!==0||
+       f.bodies[0].missilesLeft!==rounds||f.bodies.slice(1).some(gun=>gun.missilesLeft))throw Error('補給車からの補充');
+    for(const gun of f.bodies)gun.aaT=100;
+    bodies[0].pos.set(0,5*GROUND_SCALE,0);
+    bodies[1].pos.set(0,7*GROUND_SCALE,0);
+    bodies[2].pos.set(0,7*GROUND_SCALE,0);
+    bodies[3].pos.set(0,7*GROUND_SCALE,0);
+    t.bodies[0].hp=t.bodies[0].max=100;t.bodies[0].flaresLeft=0;
+    t.groundBodyGeometry=null;groundBodySync(t);
+    const hp=t.bodies[0].hp,count=shots.length,hitCount=hits.length;
+    groundAutoAAStep(.05);
+    const [flight]=groundInfraredFlights;
+    if(f.groundAATarget!==t||groundInfraredFlights.length!==1||flight.body!==t.bodies[0]||
+       flight.weapon.fx!=='missile'||f.bodies[0].missilesLeft!==rounds-1)throw Error('機関砲の高度上限より上にいる機体への発射');
+    if(!close(f.bodies[0].missileReadyAt-gameSec,4.8))throw Error('赤外線ミサイルの発射間隔');
+    gameSec=flight.arrivesAt-.001;groundInfraredStep();
+    if(t.bodies[0].hp!==hp||hits.length!==hitCount||flight.countermeasure?.kind!=='none')return false;
+    gameSec=flight.arrivesAt;groundInfraredStep();
+    return !groundInfraredFlights.length&&shots.length===count&&hits.length===hitCount+1&&
+      close(hp-t.bodies[0].hp,groundRuleSet().infrared.damagePerBody*(1-groundAirEvasion(t)*groundRuleSet().infrared.evasionFactor));
   })()`);
   check('射手の死亡・搭載・不在・工事・敗走・士気0・帰投・固定を拒否',`(()=>{for(const flags of [{alive:false},{embarked:{}},{groundAirState:'base'},{groundBuilding:true},{groundRout:'routing'},{groundRout:'regroup'},{groundMorale:0},{groundAirState:'return'},{locked:true}]){const {f,t}=scene();Object.assign(f,flags);if(groundAASolution(f,t))return false;groundAutoAAStep(.05);if(hits.length)return false;}return true;})()`);
   check('silent・設定の射撃禁止・対空無効を尊重',`(()=>{for(const flags of [{silent:true},{groundHoldFire:true},{groundAAEnabled:false}]){const {f,t}=scene();Object.assign(f,flags);groundAutoAAStep(.05);if(groundAASolution(f,t)||hits.length)return false;}return true;})()`);
   check('命令優先・自動交戦・停止防御のいずれでも迎撃',`(()=>{for(const stance of ['engage','evade']){const {f}=scene();f.stance=stance;f.order={type:'hold'};groundAutoAAStep(.05);if(hits[hits.length-1]?.source!==f||f.stance!==stance||f.order.type!=='hold')return false;}return hits.length===2;})()`);
   check('対空装備のない兵科へ能力を足さない',`(()=>{for(const kind of ['artillery','guidedRocket','scout','engineer','supply']){const {f,t}=scene(kind,1);if(groundAARange(f)!==0||groundAASolution(f,t))return false;groundAutoAAStep(.05);if(hits.length)return false;}return true;})()`);
   check('航空機は通常戦闘に残し自動対空へ入れない',`(()=>{for(const kind of ['fighter','attack','supportAircraft']){const {f,t}=scene(kind,1);groundAutoAAStep(.05);if(groundAASolution(f,t)||groundAARange(f)||hits.length)return false;}return true;})()`);
-  check('歩兵の低空0.5倍を維持し高空対象を追加しない',`(()=>{const {f,t}=scene('infantry',1);groundAutoAAStep(.05);if(hits.length!==1||!close(hits[0].amount,f.dmg*.5))return false;t.band='high';return !groundAASolution(f,t);})()`);
+  check('歩兵の低空0.5倍と秒間火力を維持し高空対象を追加しない',`(()=>{const {f,t}=scene('infantry',1);groundAutoAAStep(.05);if(hits.length!==1||f.groundAATimer!==6||!close(hits[0].amount/f.groundAATimer,f.dmg*.5))return false;t.band='high';return !groundAASolution(f,t);})()`);
   check('WASは空中で15kmの自動対空へ切り替わる',`(()=>{const {f,t}=scene('was',40);if(groundAASolution(f,t))return false;f.band='high';f.pos.y=groundRules().heights.high;groundAutoAAStep(.05);return hits.length===1&&groundAASolution(f,t)&&f.groundAATarget===t;})()`);
   check('訓練敵は対空でも味方へ打撃しない',`(()=>{const f=unit('mobileAA',1),t=unit('fighter',0,4);fleets=[f,t];op.groundDrill=true;const hp=t.hpPool;groundAutoAAStep(.05);return !groundAASolution(f,t)&&hits.length===0&&t.hpPool===hp&&supplyShots===0;})()`);
   check('デバッグ敵固定では自発対空も停止',`(()=>{const f=unit('mobileAA',1),t=unit('fighter',0,4);fleets=[f,t];op.groundStaticEnemies=true;groundAutoAAStep(.05);return !groundAASolution(f,t)&&hits.length===0;})()`);

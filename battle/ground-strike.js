@@ -7,7 +7,7 @@ function groundStrikeWeapon(f){
   return capable?groundStrikeRules()[f.groundKind==='sea'&&f.type==='bb'?'battleship':f.groundKind]||null:null;
 }
 function groundStrikeArmor(t){const armor=groundStrikeRules().armor;return armor[t.groundKind]??armor.default;}
-function groundStrikeRadius(s,t){return s.radius*groundStrikeArmor(t);}
+function groundStrikeRadius(s,t){return s.radius*(s.blastRadiusFactor??groundStrikeArmor(t));}
 function groundStrikeFalloff(distance,radius){return distance>radius||!(radius>0)?0:distance<=radius/3?1:(radius/3/distance)**2;}
 function groundStrikeDamageFactor(kind){const table=groundStrikeRules().softTarget;return table[kind]??table.default;}
 function groundStrikeMoraleFactor(s,t,src){
@@ -25,6 +25,7 @@ function groundStrikeEffect(t,body,impact,falloff){
     falloff=groundStrikeFalloff(groundDistanceTo({pos},{pos:impact.impact}),groundStrikeRadius(impact,t));
   }
   for(const kind of ['runningGear','engine','destroy']){
+    if(kind==='destroy'&&impact.damagePerBody!=null)continue;
     const chance=chances[kind]*falloff;
     if(!(chance>0&&Math.random()<chance))continue;
     if(kind==='destroy')return true;
@@ -96,7 +97,8 @@ function groundStrikeLaunch(f,p,impactOverride=null,area=null,volley=null,entry=
     flight.velocityMeters.x-=offset.x*flight.scene.m/flight.physicalDuration;flight.velocityMeters.z-=offset.z*flight.scene.m/flight.physicalDuration;
   }
   const duration=flight?(flight.hitTime??flight.duration):w.delay;
-  const strike={area,areaDirected:!!impactOverride,source:f,team:f.team,kind:f.groundKind,aim,impact,origin,observed,spread,radius:w.radius,dmg:f.dmg*(w.dmgScale??1)*groundSupplyAttackFactor(f)/(f.bodies?groundBodiesPerPlatoon(f):1),distanceScatter,flight,duration,left:duration,resolving:false,visual:null,label:!volley||volley.ledger.fired.size===0,firstRound:!entry||entry.round===0};
+  const dmg=w.damagePerBody??f.dmg*(w.dmgScale??1)*groundSupplyAttackFactor(f)/(f.bodies?groundBodiesPerPlatoon(f):1);
+  const strike={area,areaDirected:!!impactOverride,source:f,team:f.team,kind:f.groundKind,aim,impact,origin,observed,spread,radius:w.radius,dmg,damagePerBody:w.damagePerBody,blastRadiusFactor:w.blastRadiusFactor,distanceScatter,flight,duration,left:duration,resolving:false,visual:null,label:!volley||volley.ledger.fired.size===0,firstRound:!entry||entry.round===0};
   groundVisualLaunch(strike,index);
   groundStrikes.push(strike);if(!volley)f.groundStrikeCooldown=w.reload;groundSupplyShot(f,true,volley?1/volley.ledger.entries.length:1);
   if(op.groundDrill)groundDrillEvent('strike',f,strike);
@@ -119,7 +121,8 @@ function groundStrikeStep(dt){
         const radius=groundStrikeRadius(s,t),bodies=t.bodies?t.bodies.map((b,i)=>({b,pos:groundBodyPosition(t,i)})).filter(x=>x.b.alive&&groundDistanceTo({pos:x.pos},{pos:s.impact})<=radius):[{b:null,pos:t.pos}];
         for(const hit of bodies){
           if(!t.alive)break;const falloff=groundStrikeFalloff(groundDistanceTo({pos:hit.pos},{pos:s.impact}),radius);
-          damage(t,s.dmg*falloff/(t.bodies?groundBodiesPerPlatoon(t):1),s.source,s,hit.b,{falloff});
+          const share=s.damagePerBody==null&&t.bodies?1/groundBodiesPerPlatoon(t):1;
+          damage(t,s.dmg*falloff*share,s.source,s,hit.b,{falloff});
         }
       }
       groundBridgeHit(s);

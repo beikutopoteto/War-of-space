@@ -166,10 +166,12 @@ function supplyCases(){
     check('敵も自軍本営の接続道路で同じ速度の補充',near(enemy.groundSupply,42));enemy.groundMorale=0;groundRoutStart(enemy);groundRoutStep(enemy,.05);check('敵も士気0で味方へ敗走',enemy.groundRout==='routing'&&enemy.groundRoutTarget===enemyFriend);
     const plane=unit(0,'attack',12,29),ship=unit(0,'sea',12,5);fleets=[plane,ship];check('航空は補給のみ、船はどちらも持たない',Number.isFinite(plane.groundSupply)&&plane.groundMorale===undefined&&ship.groundSupply===undefined&&ship.groundMorale===undefined);
     const stock=plane.groundSupply;groundAirStep(plane,10);check('飛んでいるだけでも緩やかに消費',near(plane.groundSupply,stock-.5));groundSupplyShot(plane);groundSupplyShot(plane,true);check('航空の戦闘は飛行より多く消費',near(plane.groundSupply,stock-10.5));
-    plane.groundSupply=0;groundAirStep(plane,.1);check('航空補給切れで帰投し攻撃・操作不可',plane.groundAirState==='out'&&plane.order?.path&&!groundCommandAllowed(plane,'attack')&&!groundFireSolution(plane,f));
-    plane.pos.copy(plane.order.dest);plane.order=null;groundAirStep(plane,.1);check('基地補給中は盤上から外れる',plane.groundAirState==='base'&&groundAbsent(plane)&&!groundCanSee(plane,src)&&!groundCanSee(src,plane));
-    groundAirStep(plane,20);check('20秒後に補給100で戦場へ戻る',plane.groundAirState==='return'&&plane.groundSupply===100&&plane.order?.path);
-    plane.pos.copy(plane.order.dest);plane.order=null;groundAirStep(plane,.1);check('帰還後に操作を返す',!plane.groundAirState&&groundCommandAllowed(plane,'move'));
+    const flyTransit=()=>{for(let i=0;i<400&&plane.groundAirTransit;i++)groundAirMotion(plane,.05);};
+    plane.groundSupply=0;groundAirStep(plane,.1);check('航空補給切れで帰投し攻撃・操作不可',plane.groundAirState==='out'&&plane.groundAirTransit&&!groundCommandAllowed(plane,'attack')&&!groundFireSolution(plane,f));
+    flyTransit();check('基地補給中は盤上から外れる',plane.groundAirState==='base'&&groundAbsent(plane)&&!groundCanSee(plane,src)&&!groundCanSee(src,plane));
+    groundAirStep(plane,59);const stillRefilling=plane.groundAirState==='base'&&plane.groundAirLeft===1;
+    groundAirStep(plane,1);check('60秒後に補給100で戦場へ戻る',stillRefilling&&plane.groundAirState==='return'&&plane.groundSupply===100&&plane.groundAirTransit);
+    flyTransit();check('帰還後に操作を返す',!plane.groundAirState&&groundCommandAllowed(plane,'move'));
     const tile=groundSupplyTile(f),airTile=groundSupplyTile(plane);check('一覧は士気と補給、航空は補給だけ、耐久なし',tile.includes('士気')&&tile.includes('補給')&&!tile.includes('class="bar"')&&!tile.includes('耐久')&&!airTile.includes('士気')&&airTile.includes('補給'));
     f.groundMorale=72;f.groundSupply=24;
     const bars=groundSupplyMeters([f]),low=bars.match(/data-meter="groundSupply"[^>]+/)[0];
@@ -188,16 +190,16 @@ function supplyCases(){
     // 歩兵の士気は高い（ユーザー決定 2026-11-17）: 最大は兵科の倍率、割合は自分の最大に対して、敗走などの点は士気の数のまま。
     setMoraleMax(moraleMax);setup();
     const inf=unit(0,'infantry',15,27),kinds=['heavyInfantry','commando','mechanicalAssault','was','vehicle','engineer'].map(k=>unit(0,k,15,27));
-    check('歩兵の士気の最大は150、機械化突撃兵と W.A.S. は200、ほかは100',inf.groundMorale===150&&kinds.map(f=>f.groundMorale).join()==='150,150,200,200,100,100');
+    check('強化歩兵とコマンドの士気は300、重強化歩兵150、機械化突撃兵500、W.A.S. 200',inf.groundMorale===300&&kinds.map(f=>f.groundMorale).join()==='150,300,500,200,100,100');
     check('満タンの歩兵の攻撃倍率は1のまま',near(groundSupplyAttackFactor(inf),1));
-    inf.groundMorale=75;check('士気の攻撃倍率は自分の最大に対する割合',near(groundSupplyAttackFactor(inf),.75));
+    inf.groundMorale=150;check('士気の攻撃倍率は自分の最大に対する割合',near(groundSupplyAttackFactor(inf),.75));
     check('一覧の士気の棒は自分の最大に対する割合',groundSupplyReadings([inf]).find(r=>r.key==='groundMorale').value===50);
-    fleets=[inf];inf.groundRest=5;inf.groundMoved=false;inf.groundMorale=119;groundSupplyAfter(1);check('味方色の外では歩兵の士気120で回復が止まる',near(inf.groundMorale,120));
-    inf.pos.copy(groundPoint(12,29));inf.groundMorale=149;groundSupplyAfter(1);check('味方拠点では歩兵の士気150まで回復',near(inf.groundMorale,150));
-    inf.groundMorale=150;check('歩兵は士気満タンでも耐久への打撃を半分受けて敗走する',groundMoraleHit(inf,140,{h:1,m:1},1,false)===70&&inf.groundMorale===0&&inf.groundRout==='routing');inf.groundRout=null;
-    const giver=unit(0,'supply',15.6,27);inf.pos.copy(groundPoint(15,27));fleets=[inf,giver];inf.groundSupply=100;inf.groundMorale=119;giver.groundSupply=100;
+    fleets=[inf];inf.groundRest=5;inf.groundMoved=false;inf.groundMorale=239;groundSupplyAfter(1);check('味方色の外では歩兵の士気240で回復が止まる',near(inf.groundMorale,240));
+    inf.pos.copy(groundPoint(12,29));inf.groundMorale=299;groundSupplyAfter(1);check('味方拠点では歩兵の士気300まで回復',near(inf.groundMorale,300));
+    inf.groundMorale=300;check('歩兵は士気満タンでも耐久への打撃を半分受けて敗走する',groundMoraleHit(inf,280,{h:1,m:1},1,false)===140&&inf.groundMorale===0&&inf.groundRout==='routing');inf.groundRout=null;
+    const giver=unit(0,'supply',15.6,27);inf.pos.copy(groundPoint(15,27));fleets=[inf,giver];inf.groundSupply=100;inf.groundMorale=239;giver.groundSupply=100;
     const ordered=groundSupplyCommand([giver],inf);groundSupplyGive(2,new Map());
-    check('補給部隊は歩兵の士気を自分の最大の8割（120）まで戻せる',ordered&&near(inf.groundMorale,120)&&near(giver.groundSupply,99.5));
+    check('補給部隊は歩兵の士気を自分の最大の8割（240）まで戻せる',ordered&&near(inf.groundMorale,240)&&near(giver.groundSupply,99.5));
 
     {
     setup();
@@ -317,6 +319,10 @@ function setupSupplyUIScene(){
   reset({op:'groundExercise2'});setSpeed(0);endDeploy();select(null);hideTip();closePick();
   if(labelEnemy){labelEnemy.el.classList.remove('label-picked');labelEnemy=null;}
   document.body.classList.remove('nolabels');groundView='all';
+  for(const f of fleets.filter(f=>f.groundAirTransit)){
+    for(let i=0;i<400&&f.groundAirTransit;i++)groundAirMotion(f,.05);
+    if(f.groundAirState)throw new Error(f.name+'の初期進入が終わらない');
+  }
   fleets.forEach((f,i)=>{f.stance='evade';groundClearOrders(f);if(!f.embarked)f.pos.copy(groundPoint(5+i%8*2,33));if(Number.isFinite(f.groundMorale))f.groundMorale=groundMoraleMax(f);if(Number.isFinite(f.groundSupply))f.groundSupply=100;});
   const mine=fleets.filter(f=>f.team===0),land=mine.find(f=>f.groundKind==='infantry'),vehicle=mine.find(f=>f.groundKind==='vehicle'),air=mine.find(f=>f.groundKind==='fighter'),exempt=mine.find(f=>!groundSupplyLand(f)&&!groundSupplyAir(f));   // W.A.S. は #496 から補給の対象
   land.groundMorale=.72*groundMoraleMax(land);land.groundSupply=24;vehicle.groundMorale=.4*groundMoraleMax(vehicle);vehicle.groundSupply=80;air.groundSupply=58;
@@ -377,4 +383,20 @@ async function checkGroundSupplyUI(page,check){
   check(await page.evaluate(()=>!document.querySelector('.fleet-label .ground-track')&&!document.querySelector('.ground-label-values')&&!rosterEl.classList.contains('ground-roster')),'地上補給UI: 宇宙の名札に棒や数値を追加しない');
 }
 module.exports={supplyCases,nodeChecks,checkGroundSupply,setupSupplyUIScene,checkGroundSupplyUI};
-if(require.main===module){const rows=nodeChecks(),failed=rows.filter(r=>!r.ok);for(const r of failed)console.error('| 失敗 | '+r.name+' |');console.log(`| 地上補給 | ${rows.length-failed.length}/${rows.length} 成功 |`);assert.equal(failed.length,0);}
+if(require.main===module)(async()=>{
+  const rows=nodeChecks(),failed=rows.filter(r=>!r.ok);
+  for(const r of failed)console.error('| 失敗 | '+r.name+' |');
+  console.log(`| 地上補給 | ${rows.length-failed.length}/${rows.length} 成功 |`);
+  assert.equal(failed.length,0);
+  if(!process.argv.includes('--browser'))return;
+  const {openGame,ROOT}=require('../tools/browser.cjs');
+  const {browser,page,errors}=await openGame();
+  try{
+    await page.goto('file://'+ROOT+'/index.html?ground=exercise2');
+    await checkGroundSupply(page,(ok,name,detail)=>{
+      console.log((ok?'✓ ':'✗ ')+name+(!ok&&detail?' '+detail:''));
+      if(!ok)process.exitCode=1;
+    });
+    assert.deepEqual(errors,[]);
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

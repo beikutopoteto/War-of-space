@@ -4,7 +4,7 @@ function groundSupplyRules(){return groundRuleSet().supply;}
 function groundSupplyActive(){return !!(op.ground&&op.groundHQ&&(!op.groundDrill||typeof tutorial!=='undefined'&&(tutorial?.skipped||groundDrillRow()?.section>=10)));}
 function groundSupplyLand(f){return !!f&&!['sea','drone','fighter','attack','supportAircraft'].includes(f.groundKind);}
 function groundSupplyAir(f){return !!f&&['fighter','attack','supportAircraft'].includes(f.groundKind);}
-function groundAbsent(f){return !!f.groundExited||f.groundAirState==='base';}
+function groundAbsent(f){return !!f.groundExited||f.groundAirState==='base'||!!f.groundAirTransit&&!groundAirInside(f.pos);}
 function groundCommandAllowed(f,type){return (!groundSupplyActive()||f.groundMorale!==0||f.groundRout==='regroup')&&!groundAbsent(f)&&!f.groundAirState&&!(typeof groundScriptDescending==='function'&&groundScriptDescending(f))&&f.groundRout!=='routing'&&(!f.groundRout||['move','board'].includes(type));}
 function groundSupplyInitUnit(f){
   if(groundSupplyLand(f)||groundSupplyAir(f))f.groundSupply=groundSupplyUnitMax(f);
@@ -148,7 +148,8 @@ function groundSupplySpeedFactor(f){
   const direct=f.groundRout!=='routing'&&f.groundHitLeft>0?r.hitSlow:1;
   return supply*Math.min(direct,blast);
 }
-function groundSupplySpend(f,amount){if(groundSupplyActive()&&Number.isFinite(f.groundSupply))f.groundSupply=Math.max(0,f.groundSupply-amount);}
+function groundAirSupplyActive(){return !!op.ground&&(!op.groundDrill||groundSupplyActive());}
+function groundSupplySpend(f,amount){if((groundSupplyAir(f)?groundAirSupplyActive():groundSupplyActive())&&Number.isFinite(f.groundSupply))f.groundSupply=Math.max(0,f.groundSupply-amount);}
 function groundSupplyShot(f,strike=false,share=1){
   f.groundSupplyCombatAt=gameSec;
   const r=groundSupplyRules(),base=groundSupplyAir(f)?(strike?r.airStrike:r.airShot):(strike?r.strike:r.shot);
@@ -248,7 +249,23 @@ function groundSupplyDemand(t,r){
 }
 function groundSupplyNeeds(t,r,focus){
   return (focus?t.groundSupply<groundSupplyUnitMax(t):groundSupplyDemand(t,r))||t.groundMorale<groundMoraleUnitMax(t)*r.moraleGiveMax||
+    (!groundFlyingAircraft(t)&&t.bodies?.some(b=>b.alive&&b.missilesLeft===0))||
     (t.groundKind==='was'&&t.bodies?.some(b=>b.alive&&b.groundWasArmorSpent));
+}
+function groundSupplyGiveMissiles(f,t,r){
+  if(groundFlyingAircraft(t)||!t.bodies)return false;
+  const rounds=groundMissileCapacity(t);
+  if(!rounds)return false;
+  const cost=rounds*r.missileRefillCost;
+  let supplied=false;
+  for(const body of t.bodies){
+    if(f.groundSupply<cost)break;
+    if(!body.alive||body.missilesLeft!==0)continue;
+    body.missilesLeft=rounds;
+    f.groundSupply-=cost;f.groundSupplyGiven+=cost;t.groundSupplyReceived+=cost;
+    supplied=true;
+  }
+  return supplied;
 }
 function groundWasRestockArmor(f){
   if(f.groundKind!=='was'||!f.bodies)return false;
@@ -261,6 +278,9 @@ function groundWasRestockArmor(f){
     body.groundWasArmorSpent=false;
     restored=true;
   }
+  // フレアは歩いている時に補給で戻す（ユーザー決定 2026-11-29）
+  const flares=groundRuleSet().unitTypes.was.countermeasures?.flaresPerAircraft;
+  if(flares!=null&&!groundWasFlying(f))for(const body of f.bodies)if(body.alive&&(body.flaresLeft??flares)<flares){body.flaresLeft=flares;restored=true;}
   return restored;
 }
 function groundSupplyBattalion(f){
@@ -524,7 +544,10 @@ function groundSupplyGive(dt,netGains){
       f.groundStockGiving=true;received.add(t);
       if(op.groundDrill&&focus)groundDrillEvent('supplyFocusGain',f,{target:t,amount:extra});
     }
-    for(const t of targets)if((received.has(t)||f.groundSupply>0)&&groundWasRestockArmor(t))received.add(t);
+    for(const t of targets){
+      if(groundSupplyGiveMissiles(f,t,r)){received.add(t);f.groundStockGiving=true;}
+      if((received.has(t)||f.groundSupply>0)&&groundWasRestockArmor(t))received.add(t);
+    }
     for(const t of targets){
       const morale=Math.min(share,groundMoraleUnitMax(t)*r.moraleGiveMax-t.groundMorale,f.groundSupply/r.moraleGiveCost);
       if(morale<=0)continue;
@@ -537,19 +560,63 @@ function groundSupplyGive(dt,netGains){
     if(focus&&!groundSupplyNeeds(focus,r,true))groundSupplyCancelFocus(f);
   }
 }
+function groundAirStartInitial(){
+  for(const f of fleets){
+    if(!f.alive||f.embarked||!groundSupplyAir(f))continue;
+    // 案内つきの演習の敵は置いた場所で待つ（手順のあいだ敵を動かさない）。tutorialInit は groundInit の後なので、reset の cfg で見る。
+    if(f.team!==0&&op.tutorial&&typeof lastCfg!=='undefined'&&lastCfg?.tutorial)continue;
+    f.groundAirExit=groundAirExitPoint(f);
+    const task=groundCopyAirTask(f);
+    groundClearOrders(f);
+    f.groundAirTask=task;
+    groundAirStartTransit(f,'return',f.pos.clone(),f.groundAirExit);
+  }
+}
+function groundAirFinishTransit(f){
+  f.groundAirTransit=null;
+  if(f.groundAirState==='out'){
+    f.groundAirState='base';f.groundAirLeft=groundSupplyRules().airBase;f.fireTarget=null;
+    return;
+  }
+  const task=f.groundAirTask;f.groundAirState=null;f.groundAirTask=null;
+  groundRestoreAirTask(f,task);
+}
 function groundAirStep(f,dt){
   const r=groundSupplyRules();
   if(f.groundAirState==='base'){
-    f.groundAirLeft-=dt;if(f.groundAirLeft<=0){f.groundSupply=groundSupplyUnitMax(f);f.groundAirState='return';const task=f.groundAirTask;groundSupplyInternalMove(f,f.groundAirResume);f.groundAirTask=task;}
+    const remaining=f.groundAirLeft-dt;
+    f.groundAirLeft=Math.max(0,remaining);
+    if(f.groundAirLeft<=1e-8){
+      f.groundSupply=groundSupplyUnitMax(f);
+      const rules=groundRuleSet();
+      const flares=rules.unitTypes[f.groundKind]?.countermeasures?.flaresPerAircraft;
+      for(const body of f.bodies||[]){
+        if(!body.alive)continue;
+        // 基地で修理も受ける: 落とされずに戻った機体は、受けた打撃の半分だけ耐久が戻る（ユーザー決定 2026-11-29）。落とされた機体は戻らない
+        body.hp+=(body.max-body.hp)*(rules.supply.airRepairShare??.5);
+        if(f.groundKind==='attack')body.bombsLeft=rules.unitTypes.attack.bombs.perAircraft;
+        if(f.groundKind==='fighter'){body.missilesLeft=rules.infrared.perBody;body.missileReadyAt=0;}
+        if(flares!=null)body.flaresLeft=flares;
+      }
+      if(f.bodies)groundBodySync(f);
+      groundAirStartTransit(f,'return',f.groundAirResume,f.groundAirExit);
+      f.groundAirTransit.stepLeft=Math.max(0,-remaining);
+    }
     return;
   }
+  if(f.groundAirState)return;
   groundSupplySpend(f,r.airIdle*dt);
-  if(!f.groundAirState&&f.groundSupply<=r.airReturn){
-    const task=groundCopyAirTask(f);f.groundAirResume=f.pos.clone();const base=groundSites.find(s=>s.id===op.groundHQ[f.team]&&s.owner===f.team);f.groundAirState='out';groundSupplyInternalMove(f,base?.pos||f.home);f.groundAirTask=task;
-  }
-  if(f.groundAirState&&!f.order){
-    if(f.groundAirState==='out'){f.groundAirState='base';f.groundAirLeft=r.airBase;f.fireTarget=null;}
-    else {const task=f.groundAirTask;f.groundAirState=null;f.groundAirTask=null;groundRestoreAirTask(f,task);}
+  // 爆弾を撃ち切ったら、機銃だけで少し（airGunAfterBombsSec）撃ってから帰る（ユーザー決定 2026-11-29「残りは機銃で少ししたら帰る」）
+  const bombsSpent=f.groundKind==='attack'&&f.bodies?.length&&f.bodies.every(body=>!body.alive||body.bombsLeft===0);
+  if(bombsSpent)f.groundBombsSpentAt??=gameSec;else f.groundBombsSpentAt=null;
+  const gunDone=bombsSpent&&gameSec-f.groundBombsSpentAt>=(r.airGunAfterBombsSec??0)-1e-8;
+  if(f.groundSupply<=r.airReturn||gunDone){
+    f.groundBombsSpentAt=null;
+    const task=groundCopyAirTask(f);f.groundAirResume=f.pos.clone();
+    f.groundAirExit??=groundAirExitPoint(f);
+    groundClearOrders(f);
+    f.groundAirTask=task;
+    groundAirStartTransit(f,'out',f.groundAirExit);
   }
 }
 function groundSupplyAI(f){
@@ -564,13 +631,15 @@ function groundSupplyAI(f){
   if(groundDistanceTo(f,best.target)>GROUND_SCALE)groundSupplyInternalMove(f,best.target.pos,best.path);
 }
 function groundSupplyBefore(dt){
+  if(groundAirSupplyActive())for(const f of fleets){
+    if(groundSupplyAir(f)&&f.alive&&!f.groundExited&&!f.embarked&&!f.locked&&!groundStaticTarget(f)&&!groundTrainingEnemy(f)&&!groundScriptDescending(f)&&Number.isFinite(f.groundSupply))groundAirStep(f,dt);
+  }
   if(!groundSupplyActive())return;
   if(op.groundDrill&&!groundSites.some(s=>s.id==='B'))groundSupplyDrillSetup(!!tutorial?.skipped);
   if(!groundSupplyNet)groundSupplyBuild();
   for(const f of fleets){if(!f.alive||f.groundExited||f.embarked||groundStaticTarget(f)||(typeof groundScriptDescending==='function'&&groundScriptDescending(f)))continue;
     if((groundSupplyLand(f)||groundSupplyAir(f))&&!Number.isFinite(f.groundSupply))groundSupplyInitUnit(f);
     f.groundHitLeft=Math.max(0,(f.groundHitLeft||0)-dt);f.groundMoved=false;f.groundSupplyAITimer=Math.max(0,(f.groundSupplyAITimer||0)-dt);
-    if(groundSupplyAir(f))groundAirStep(f,dt);
     if(groundSupplyLand(f)){if(f.groundMorale<=0&&!f.groundRout)groundRoutStart(f);groundRoutStep(f,dt);groundSupplyStartTrip(f);if(!op.npc?.[f.team]||op.groundDrill)groundSupplyAI(f);}
   }
 }
@@ -615,8 +684,9 @@ function groundSupplyAfter(dt){
   for(const f of fleets)groundSupplyStartTrip(f);
 }
 function groundSupplyStatus(f){
+  if(f.groundAirState)return f.groundAirState==='base'? `補給中（残り ${Math.ceil(f.groundAirLeft)}秒）`:f.groundAirState==='out'?'帰投中':'進入中';
+  if(groundSupplyAir(f))return '飛行中';
   if(!groundSupplyActive())return '訓練前';
-  if(f.groundAirState)return {out:'補給帰投中',base:'基地補給中',return:'戦場へ復帰中'}[f.groundAirState];
   if(f.groundRout)return f.groundRout==='routing'?'敗走中・操作不可':'再集結・移動と搭乗のみ';
   if(f.groundSupplyTrip)return {out:'補給に戻る途中',base:'拠点で補給中',return:'大隊へ戻る途中'}[f.groundSupplyTrip.phase];
   if(f.groundGiving)return '集中補給：'+f.groundGiving.name;
@@ -630,8 +700,21 @@ function groundSupplyReadings(list){
     return values.length?[{key,label,value:Math.round(values.reduce((a,b)=>a+b,0)/values.length),min:Math.floor(Math.min(...values)),low:values.some(v=>v<=30)}]:[];
   });
 }
+function groundSupplyOrdnanceRows(f){
+  const {bodies,groundKind}=f;
+  if(!bodies)return [];
+  const unit=groundRuleSet().unitTypes[groundKind],missiles=groundMissileCapacity(f);
+  const flares=unit?.countermeasures;
+  const ammo=groundKind==='attack'?['爆弾','bombsLeft',unit.bombs.perAircraft]:
+    missiles?['ミサイル','missilesLeft',missiles]:null;
+  return [ammo,flares&&['フレア','flaresLeft',flares.flaresPerAircraft]].filter(Boolean).map(([label,key,rounds])=>{
+    const left=bodies.reduce((sum,body)=>sum+(body.alive?(body[key]??rounds):0),0);
+    return `${label} ${left}/${rounds*bodies.length}`;
+  });
+}
 function groundSupplyRosterText(list,aggregate=true){
   const rows=groundSupplyReadings(list).map(r=>`${r.label} ${r.value}%${aggregate?`（最低${r.min}%）`:''}`);
+  if(list.length===1)rows.push(...groundSupplyOrdnanceRows(list[0]));
   if(aggregate&&list.some(f=>f.groundRout))rows.push(`敗走・再集結 ${list.filter(f=>f.groundRout).length}`);
   return rows.join('　');
 }
@@ -665,12 +748,16 @@ function groundSupplyPlace(list,p){
   list.forEach((f,i)=>{f.pos.copy(positions[i]);f.pos.y=groundUnitHeight(f);f.home.copy(f.pos);f.post.copy(f.pos);groundClearOrders(f);for(const s of f.ships)s.pos.copy(f.pos);if(op.groundDrill)groundDrillEvent('supplyPlace',f,p);});return true;
 }
 function groundSupplyTile(f){
-  return '<span class="ground-tile-meters">'+groundSupplyMeters([f])+'</span>'+(f.groundKind==='scout'?'<small class="ground-drone-stock"></small>':'');
+  return '<span class="ground-tile-meters">'+groundSupplyMeters([f])+'</span>'+
+    (f.groundKind==='scout'?'<small class="ground-drone-stock"></small>':'')+
+    (groundSupplyAir(f)?'<small class="ground-air-status" hidden></small>':'');
 }
 function groundSupplyUpdateTile(f){
   groundSupplyUpdateMeters(f.btn.querySelector('.ground-tile-meters'),[f]);
   const meters=groundSupplyRosterText([f],false);
-  f.btn.setAttribute('aria-label',f.name+' / '+(meters?meters+' / ':'')+groundSupplyStatus(f));
+  const status=groundSupplyStatus(f),air=f.btn.querySelector('.ground-air-status');
+  if(air){air.hidden=!f.alive||!f.groundAirState;if(!air.hidden&&air.textContent!==status)air.textContent=status;}
+  f.btn.setAttribute('aria-label',f.name+' / '+(meters?meters+' / ':'')+status);
 }
 function groundSupplyStartDeploy(only=null){
   if(!groundSupplyActive()||over)return;

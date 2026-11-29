@@ -10,7 +10,13 @@ function nodeChecks(){
   check('9拠点・中立3・西本営A／東本営F',groundSites.length===9&&groundSites.filter(s=>s.owner===null).length===3&&op.groundHQ[0]==='A'&&op.groundHQ[1]==='F');
   check('全拠点は道路の結節で車両が通れる',d.sites.every(s=>d.objects.roads.some(r=>groundDistance(s.x,s.y,r.points)<1e-6)&&groundPass(s.x,s.y,'vehicle')));
   check('地上11隊に補給1・歩兵2、敵は指定の10隊',op.quick.length===11&&op.quick.filter(f=>f.groundKind==='infantry').length===2&&op.quick.filter(f=>f.groundKind==='supply').length===1&&op.enemies.length===10&&['infantry','vehicle','artillery','mobileAA','scout','fighter'].every((k,i)=>op.enemies.filter(f=>f.groundKind===k).length===[4,2,1,1,1,1][i]));
-  check('自軍地上は西本営の4km内、初期配置は地形に適合',op.quick.every(f=>Math.hypot(f.pos[0]/4+48-10,36-f.pos[1]/4-56)<=4)&&fleets.every(f=>f.embarked||groundPass(groundMapX(f.pos.x),groundMapY(f.pos.z),groundMoveKind(f))));
+  check('自軍地上は西本営の4km内、地上・海上の初期配置と航空の進入先は地形に適合',
+   op.quick.filter(f=>!groundSupplyAir(f)).every(f=>Math.hypot(f.pos[0]/4+48-10,36-f.pos[1]/4-56)<=4)&&
+   fleets.every(f=>{
+    if(f.embarked)return true;
+    if(groundSupplyAir(f))return f.groundAirState==='return'&&!groundAirInside(f.pos)&&groundAirInside(f.groundAirTransit.dest);
+    return groundPass(groundMapX(f.pos.x),groundMapY(f.pos.z),groundMoveKind(f));
+   }));
   check('開始時23隊（搭載を含め24隊）',fleets.filter(f=>!f.embarked).length===23&&fleets.length===24);
   check('橋3か所と浅瀬1か所は本流上',d.objects.bridges.length===3&&d.objects.fords.length===1&&[...d.objects.bridges,...d.objects.fords].every(b=>groundRiverAt(b.x,b.y,d.water.rivers.find(r=>r.id===b.river)).dist<1e-6));
   for(const bridge of [...d.objects.bridges,...d.objects.fords]){

@@ -56,21 +56,23 @@ function branchCases(){
     }
     // 残る4兵科×4段。狙いの値でなく本物の damage による耐久差で表を確認。
     const mobileAAPower=groundRuleSet().unitTypes.mobileAA.weapons.find(w=>w.air).power;
-    for(const [kind,hits] of [['commando',[2,1,0,0]],['guidedRocket',[4*groundRuleSet().strike.guidedRocket.dmgScale,0,0,0]],['mechanicalAssault',[3,1.5,0,0]],['mobileAA',[mobileAAPower,mobileAAPower,0,0]]]){
+    for(const [kind,hits] of [['commando',[2,6,0,0]],['guidedRocket',[4*groundRuleSet().strike.guidedRocket.dmgScale,0,0,0]],['mechanicalAssault',[3,9,0,0]],['mobileAA',[mobileAAPower*.5,mobileAAPower,0,0]]]){
       for(const [i,band] of ['ground','low','high','sea'].entries()){
         const airborne=band==='low'||band==='high';
         const f=unit(kind),t=unit(airborne?'fighter':'infantry',1,8.4,27);t.band=band;
         if(airborne){t.locked=true;t.pos.y=groundSurfaceHeight(t.pos.x,t.pos.z)+(band==='low'?GROUND_SCALE:groundBandHeight(band));}
         fleets=[f,t];order(f,{type:'attack',target:t});const hp=t.hpPool;fireOnce(f,t);
         const factor=band==='ground'?(kind==='guidedRocket'?2:groundDirectWeapon(f,t).armorFactor):groundDirectWeapon(f,t,true).armorFactor;
-        check(kind+'：段別の実打撃と通常／自動対空の対象 '+band,near(hp-t.hpPool,hits[i]*factor*groundRuleSet().combat.damageScale)&&(['low','high'].includes(band)?!f.fireTarget&&(hits[i]>0?f.groundAATarget===t:!f.groundAATarget):hits[i]===0||f.fireTarget===t));
+        const evasion=airborne?.65*(kind==='mobileAA'?.15:1):0;
+        check(kind+'：段別の実打撃と通常／自動対空の対象 '+band,near(hp-t.hpPool,hits[i]*factor*(1-evasion)*groundRuleSet().combat.damageScale)&&(['low','high'].includes(band)?!f.fireTarget&&(hits[i]>0?f.groundAATarget===t:!f.groundAATarget):hits[i]===0||f.fireTarget===t));
       }
     }
     for(const band of ['low','high','ground']){
       const f=unit('mobileAA'),t=unit(band==='ground'?'vehicle':'fighter',1,9,27);t.band=band;t.locked=true;
       t.pos.y=groundSurfaceHeight(t.pos.x,t.pos.z)+groundBandHeight(band);
       fleets=[f,t];order(f,{type:'attack',target:t});const hp=t.hpPool;tick(.05);
-      const expected=band==='high'?0:mobileAAPower*groundDirectWeapon(f,t,band!=='ground').armorFactor*groundRuleSet().combat.damageScale;
+      const factor=band==='ground'?.5:band==='low'?1-.65*.15:0;
+      const expected=mobileAAPower*factor*groundDirectWeapon(f,t,band!=='ground').armorFactor*groundRuleSet().combat.damageScale;
       check('自走対空砲：'+band+'の打撃と高度上限',near(hp-t.hpPool,expected)&&(band==='ground'?f.fireTarget===t:!f.fireTarget&&(f.groundAATarget===t)===(band==='low')));
     }
     for(const band of ['ground','low','high']){
@@ -121,6 +123,8 @@ function setupAntiAirScene(){
   const gun=fleets.find(f=>f.team===0),air=fleets.find(f=>f.team===1);
   // Keep allied naval AA from satisfying the gun's immediate-hit assertion first.
   for(const f of fleets)if(f!==gun&&f!==air)f.alive=false;
+  for(let i=0;i<400&&air.groundAirTransit;i++)groundAirMotion(air,.05);
+  if(air.groundAirState)throw new Error('対空砲の標的機が進入を終えない');
   op={...op,groundStaticEnemies:false};air.locked=true;
   // 高度を変えた直後の実射撃と模型を同じ標的で確認する。
   for(const b of air.bodies)b.hp=b.max=1000;

@@ -213,6 +213,10 @@ async function checkGroundAirPatrol(page,check){
   const friendly=fleets.filter(f=>f.team===0&&groundAirPatrolAvailable(f)&&!f.ward);
   const fighter=friendly.find(f=>f.groundKind==='fighter');
   const second=friendly.find(f=>f!==fighter);
+  for(const f of [fighter,second]){
+   for(let i=0;i<400&&f.groundAirTransit;i++)groundAirMotion(f,.05);
+   if(!groundCommandAllowed(f,'move'))throw new Error(f.name+'の初期進入が終わらず巡回を指示できない');
+  }
   const foe=makeFleet(1,groundUnitSpec({name:'巡回確認用の敵航空隊',kind:'fighter',band:'high',at:[32,27]}));
   fleets.push(foe);groundInitUnit(foe);
   const land=fleets.find(f=>f.team===0&&f.groundKind==='infantry');

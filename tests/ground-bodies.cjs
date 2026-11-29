@@ -44,7 +44,15 @@ function nodeChecks(){
  check('1体1発の補給は隊1発の4分の1',`op.groundHQ={0:'A',1:'F'};const f=bodyUnit(),t=bodyUnit('vehicle',1,0,8);f.dmg=.001;const supply=f.groundSupply;bodyReady(f);groundBodyFire(f,t,0);return bodyClose(supply-f.groundSupply,groundSupplyRules().shot);`);
  check('再射撃は各体のfireEvery、死んだ体は発射しない',`const f=bodyUnit(),t=bodyUnit('vehicle',1,0,8);f.dmg=.001;bodyReady(f);groundBodyFire(f,t,0);groundBodyFire(f,t,.4);if(bodyShots.length!==4)return false;groundBodyHit(f,f.bodies[0],1e6);groundBodyFire(f,t,.61);return bodyShots.length===7;`);
  check('敵のいない間も初期位相を保ち接敵時に全員が同時射撃しない',`const f=bodyUnit();f.dmg=.001;for(let i=0;i<40;i++){gameSec+=.05;groundStep(.05);}const t=bodyUnit('vehicle',1,0,8);f.stance='engage';const counts=[];for(let i=0;i<20;i++){gameSec+=.05;groundStep(.05);counts.push(bodyShots.length);}return bodyShots.length===4&&new Set(counts.filter(n=>n>0)).size>1;`);
- check('対空も各体が射撃し元の1発と同じ合計',`const f=bodyUnit('mobileAA'),t=bodyUnit('fighter',1,0,8);for(const b of t.bodies)b.hp=b.max=1000;groundBodySync(t);const w=groundDirectWeapon(f,t,true),hp=t.hpPool;bodyReady(f);groundAutoAAStep(0);return bodyShots.length===f.bodies0&&bodyClose(hp-t.hpPool,w.power*w.armorFactor*groundRuleSet().combat.damageScale)&&!f.groundAAResolving;`);
+ check('対空機関砲も各体が射撃し、戦闘機の回避は0.15倍で効く',`
+  const f=bodyUnit('mobileAA'),t=bodyUnit('fighter',1,0,8);
+  for(const b of f.bodies)b.missilesLeft=0;
+  for(const b of t.bodies)b.hp=b.max=1000;
+  groundBodySync(t);const hp=t.hpPool;
+  bodyReady(f);groundAutoAAStep(0);
+  const expected=8*(1-.65*.15)*groundRuleSet().combat.damageScale;
+  return bodyShots.length===f.bodies0&&bodyClose(hp-t.hpPool,expected)&&!f.groundAAResolving;
+ `);
  check('射線の再利用は同時刻だけ、移動・撃破・次の時刻で再確認',`const f=bodyUnit(),t=bodyUnit('vehicle',1,0,8),real=groundClearLine;let rays=0;groundClearLine=(...a)=>{rays++;return real(...a);};try{const hit=groundBodyTarget(f,0,t,100);groundBodyTarget(f,0,t,100);if(rays!==1)return false;t.pos.x+=1;groundBodyTarget(f,0,t,100);if(rays!==2)return false;groundBodyHit(t,hit.b,1e6);groundBodyTarget(f,0,t,100);gameSec+=.05;groundBodyTarget(f,0,t,100);return rays===4;}finally{groundClearLine=real;}`);
  check('体の位置は向きで回し、描画の座標を参照しない',`const f=bodyUnit();bodyLayout(f,[[1,2],[0,0],[0,0],[0,0]]);f.heading.set(1,0,0);const p=groundBodyPosition(f,0);f.groundModel.userData.formation.bodies[0].position.set(999,999,999);return bodyClose(p.x,f.pos.x+2)&&bodyClose(p.z,f.pos.z-1)&&groundBodyPosition(f,0).equals(p);`);
  check('航空機は各機の位置で照準・描画し、支援機は1機',`for(const kind of ['fighter','attack','supportAircraft']){
