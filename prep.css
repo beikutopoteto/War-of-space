@@ -559,3 +559,29 @@ body.inmenu .hud,body.inmenu #labels,body.inmenu #cursorAlt,body.inmenu #talk,bo
 .ud-compact #unitData .ud-choices{flex-wrap:wrap}
 .ud-compact #unitData .ud-choices button{padding-inline:9px;min-height:36px}
 .ud-compact #unitData .ud-bonus-table tbody th{white-space:normal}
+
+/* the boot screen before the first exercise (prep.js simBoot, user decision 2026-11-29) */
+#simBoot{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:24px max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px));background:radial-gradient(ellipse at 70% 20%,rgba(127,200,255,.07),transparent 60%),#05080f;color:#e6edf6;font-family:"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",system-ui,sans-serif}
+#simBoot::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 3px);pointer-events:none}
+#simBoot .sb-box{position:relative;z-index:1;width:100%;max-width:460px;background:rgba(8,14,26,.86);border:1px solid rgba(127,200,255,.22);padding:18px 18px 16px}
+#simBoot .sb-head{font-family:"Chakra Petch",ui-monospace,monospace;color:#e2c58a;font-weight:600;letter-spacing:.14em;font-size:13px;display:flex;justify-content:space-between;gap:8px}
+#simBoot .sb-head span{color:#93a3b8;font-weight:500;letter-spacing:.08em}
+#simBoot .sb-title{font-size:20px;font-weight:700;margin:6px 0 12px;letter-spacing:.06em}
+#simBoot .sb-sub{color:#93a3b8;font-size:12px;margin-bottom:10px}
+#simBoot .sb-rows{display:flex;flex-direction:column;gap:7px;font-size:14px;min-height:220px}
+#simBoot .sb-row{display:grid;grid-template-columns:5.5em 1fr auto;align-items:center;gap:8px;opacity:0;transform:translateY(3px);transition:opacity .25s,transform .25s}
+#simBoot .sb-row.on{opacity:1;transform:none}
+#simBoot .sb-row .k{color:#93a3b8}
+#simBoot .sb-row .v{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#simBoot .sb-row .dots{color:#93a3b8;letter-spacing:.1em}
+#simBoot .sb-row .c{font-family:"Chakra Petch",ui-monospace,monospace;color:#8fe8c0;width:1.2em;text-align:center;opacity:0}
+#simBoot .sb-row.done .c{opacity:1}
+#simBoot .sb-row.wait{animation:sbGlow 1.4s ease-in-out infinite}
+@keyframes sbGlow{50%{background:rgba(226,197,138,.08)}}
+#simBoot .sb-name{display:flex;gap:6px;align-items:center;overflow:visible}
+#simBoot .sb-name input{flex:1;min-width:0;font:inherit;font-size:16px;background:rgba(127,200,255,.08);color:#e6edf6;border:1px solid #7fc8ff;padding:3px 8px;outline:none;-webkit-user-select:text;user-select:text}
+#simBoot .sb-name button{font:inherit;font-weight:700;font-size:13px;padding:4px 14px;background:rgba(127,200,255,.18);color:#e6edf6;border:1px solid #7fc8ff;cursor:pointer}
+#simBoot .sb-hint{font-size:11px;color:#93a3b8;margin-top:8px}
+#simBoot .sb-start{margin-top:12px;font-family:"Chakra Petch",ui-monospace,monospace;color:#e2c58a;font-weight:600;letter-spacing:.2em;text-align:center;opacity:0;transition:opacity .4s}
+#simBoot .sb-start.on{opacity:1}
+@media (prefers-reduced-motion:reduce){#simBoot .sb-row{transition:none}#simBoot .sb-row.wait{animation:none}}

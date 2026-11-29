@@ -2539,7 +2539,7 @@ function check(ok, label, detail = '') {
         const run = m => { const end = m / CLOCK_RATE; while (gameSec < end && !over) { step(.05); tough(); } };
         sink(); run(opMin() + .6); const A = fleets.filter(f => f.feint && f.alive);
         A.forEach(f => { f.feintRetreated = true; f.feintRetreat = false; feintAI(f, []); });
-        r.three = { mode: A.every(f => f.mode === 'assault'), engage: A.filter(f => f.feint === '右下' && !f.feintRetreat).every(f => f.stance === 'engage') && A.filter(f => f.feint === '左上' && !f.feintRetreat && feintCover(f)).every(f => f.stance === 'evade'), said: said.some(t => t.includes('二隻では砕けない')) && said.some(t => t.includes('アマゾン残存隊、デナリへ向かいます')) };
+        r.three = { mode: A.every(f => f.mode === 'assault'), engage: A.filter(f => f.feint === '右下' && !f.feintRetreat).every(f => f.stance === 'engage') && A.filter(f => f.feint === '左上' && !f.feintRetreat && feintCover(f)).every(f => f.stance === 'evade'), said: said.some(t => t.includes('2隻では砕けない')) && said.some(t => t.includes('アマゾン残存隊、デナリへ向かいます')) };
         /* 作業票 #254: 右下（role thr）は推進器のそばの砲台を撃ち、左上（role cover）は艦だけを狙って砲台は撃たない */
         const g = fleets.find(x => x.fixed && x.type === 'aa' && x.team === 1), oth = fleets.filter(x => x.team === 1 && x.alive && x !== g); g.seen = true; oth.forEach(x => { x.alive = false; });
         const near = c => { c.order = null; c.pos.copy(g.pos).sub(bodyC).setLength(g.pos.distanceTo(bodyC) + c.range * .4).add(bodyC); return fireTargetOf(c) ? fireTargetOf(c).name : null; };

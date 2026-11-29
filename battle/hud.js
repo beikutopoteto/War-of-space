@@ -15,7 +15,9 @@ function showBrief(t,h,p){ document.getElementById('bt').textContent=t; document
 /* numbers filled into a line when it is shown (第4節): {boarded} the people aboard the carrier, {remain} those left behind,
    {lost} the share of the main fleet's battle line that did not come back, in tenths (「7割」; all of it 「すべて」) */
 function lostText(){ const k=Math.round(lineLost()*10); return k>=10?'すべて':`${Math.max(1,k)}割`; }
-function fillText(s){ if(!s||!opCarrier||!opCarrier.cs||s.indexOf('{')<0) return s; const b=opCarrier.cs.boarded||0;
+/* {player}: the player's name for the hero (options, default ミナセ. User decision 2026-11-29: the hero is called by rank, the name shows only in set places) */
+function playerName(){ const n=String(window.WOS_OPT&&WOS_OPT.playerName||'').trim(); return n||'ミナセ'; }
+function fillText(s){ if(!s||s.indexOf('{')<0) return s; s=s.replace(/\{player\}/g,playerName()); if(!opCarrier||!opCarrier.cs||s.indexOf('{')<0) return s; const b=opCarrier.cs.boarded||0;
   return s.replace(/\{boarded\}/g,b.toLocaleString()).replace(/\{remain\}/g,Math.max(0,(op.civil&&op.civil.pop||0)-b).toLocaleString()).replace(/\{lost\}/g,lostText); }
 function logEvent(title,desc){
   desc=fillText(desc); const t=clockStr();

@@ -3,6 +3,13 @@ const path=require('path'),fs=require('fs'),assert=require('assert');
 async function checkTutorial(page,shots=false){
   await page.click('#mainNav [data-go="mode"]'); await page.click('[data-s="mode"] [data-go="sortie"]');
   await page.click('[data-op="tutorial"]'); await page.click('#goBattle');
+  // 最初の演習の前の読み込み画面（2026-11-29）: 名前の行で止まるので、空のまま「入力」（＝ミナセ）で進め、演習が始まるのを待つ
+  await page.waitForSelector('#simBootName',{timeout:15000});
+  const boot=await page.evaluate(()=>document.getElementById('simBoot').textContent);
+  assert.ok(boot.includes('戦闘シミュレーション開始')&&boot.includes('少尉'),'読み込み画面: 題と階級');
+  await page.click('#simBoot .sb-name button');
+  await page.waitForSelector('#simBoot',{state:'detached',timeout:15000});
+  assert.deepEqual(await page.evaluate(()=>[WOS_OPT.playerName,WOS_OPT.playerNameSet]),['',true]);
   const shot=async n=>{if(shots){await page.evaluate(()=>tutorialFrame()); await page.screenshot({path:path.join(ROOT,'test-results/tutorial-'+n+'.png')});}};
   let r=await page.evaluate(()=>({step:tutorial.step,clock:clockStr(),talk:!talking&&!talkEl.hidden,marks:tutorialMarks.length}));
   assert.deepStrictEqual(r,{step:0,clock:'08:00',talk:true,marks:1}); await shot(1);
