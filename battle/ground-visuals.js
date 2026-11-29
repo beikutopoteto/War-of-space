@@ -263,7 +263,7 @@ function groundVisualAim(f,i,from,to,{missile=false,indirect=false,gatling=false
     const pose=data?.special?.get(key);
     const move=data?.pose?.move[i]?.find(mesh=>mesh.visible);
     const shape=pose||move?.geometry||rest;
-    const local=rocket?shape?.userData.guns?.[0]:shape?.userData.muzzle;
+    const rockets=shape?.userData.rockets,local=rocket?(rockets?rockets[i%rockets.length]:shape?.userData.guns?.[0]):shape?.userData.muzzle;
     const muzzleYaw=pose&&(key==='wasFire'||key==='wasFlyFire')?yaw:bodyYaw;
     const flight=geometry.flight?.bodies[i],air=geometry.air?.bodies[i],bodyFlight=air||flight;
     const thrust=body?.userData.wasThrust;

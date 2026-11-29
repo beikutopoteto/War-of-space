@@ -148,6 +148,11 @@ function tuftG(x,y,z,r){ const g=new THREE.IcosahedronGeometry(r,0), q=g.attribu
    rockets, fed from the pack; on the left arm a reactive shield against lasers, a long tiled slab drawn to a point whose tip
    throws plasma; round the waist two coiled sub-arms with three fingers; thrusters in the legs and the pack. Its right is -X.
    WAS_KIT builds those parts at the places a body gives */
+const WAS_SHIELD_REST=[[.1,-.176,.096],-.5,0,0];
+function wasShieldRotation(tilt,turn,roll){
+  return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),roll)
+    .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt,turn,Math.PI/2)));
+}
 const WAS_KIT=(()=>{ const dk=g=>tone(g,DK), J=(x,y,z,r,w=.08)=>tone(discG(x,y,z,r,w),.35);
   const rot=(x,y,z)=>[dk(at(tube(.05,.16,6),x,y,z+.2)), ...[0,2.1,4.2].map(a=>dk(at(tube(.016,.7,5),x+Math.cos(a)*.03,y+Math.sin(a)*.03,z+.59))), dk(at(tube(.045,.05,6),x,y,z+.56)), dk(at(tube(.047,.07,6),x,y,z+.92))];
   return { dk, J,
@@ -177,7 +182,7 @@ const WAS_KIT=(()=>{ const dk=g=>tone(g,DK), J=(x,y,z,r,w=.08)=>tone(discG(x,y,z
        drawn on to a dark point, with the emitter slit along it (user 2026-11-13). T: where the middle of the slab's chord goes,
        tilt: how far the top leans back, grips: points on the forearm, each joined to the inside of the shield by a bracket */
     shield2:(T,tilt,grips=[],turn=0,roll=0)=>{ const ca=.08, cl=.05, t=.025, R=[-.47,.42], body=[[-.3,.13],[-.14,.185],[.08,.2],[.28,.185],[.42,.13]], tip=[[-.47,.012],[-.4,.06],[-.3,.13]], all=[...tip,...body.slice(1)];
-      const Ms=new THREE.Matrix4().compose(new THREE.Vector3(...T),new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),roll).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt,turn,Math.PI/2))),new THREE.Vector3(1,1,1)), Mi=Ms.clone().invert(), SH=g=>{ g=g.index?g.toNonIndexed():g; g.applyMatrix4(Ms); return g; };
+      const Ms=new THREE.Matrix4().compose(new THREE.Vector3(...T),wasShieldRotation(tilt,turn,roll),new THREE.Vector3(1,1,1)), Mi=Ms.clone().invert(), SH=g=>{ g=g.index?g.toNonIndexed():g; g.applyMatrix4(Ms); return g; };
       const hw=u=>{ for(let i=0;i<all.length-1;i++) if(u<=all[i+1][0]) return all[i][1]+(all[i+1][1]-all[i][1])*Math.max(0,(u-all[i][0])/(all[i+1][0]-all[i][0])); return all[all.length-1][1]; };
       const bul=(u,z)=>{ const v=Math.max(-1,Math.min(1,z/hw(u))), uu=(u-(R[0]+R[1])/2)/((R[1]-R[0])/2); return -(ca*(1-v*v)+cl*(1-uu*uu)); };
       /* a small slab lying on the outer face at u, z */
@@ -334,7 +339,7 @@ function wasMix(P={}){ const K=WAS_KIT, p=[], U=[], NZ=[], th=(a,b,r=.028)=>segG
   for(const g of U) g.applyMatrix4(M);
   p.push(...U);
   /* arms */
-  const shR=W([-SX,1.22,-.02]), elR=add(shR,P.elR||[-.025,-.13,-.02]), wrR=add(elR,P.wrR||[0,0,.36]), shL=W([SX,1.22,-.02]), elL=add(shL,P.elL||[.025,-.13,-.02]), wrL=add(elL,P.wrL||[.03,-.2,.27]), SH=P.shield||[[.1,-.176,.096],-.5,0,0];
+  const shR=W([-SX,1.22,-.02]), elR=add(shR,P.elR||[-.025,-.13,-.02]), wrR=add(elR,P.wrR||[0,0,.36]), shL=W([SX,1.22,-.02]), elL=add(shL,P.elL||[.025,-.13,-.02]), wrL=add(elL,P.wrL||[.03,-.2,.27]), SH=P.shield||WAS_SHIELD_REST;
   for(const x of [.17,-.17]) NZ.push({p:new THREE.Vector3(x,.9,-.63).applyMatrix4(THR).applyMatrix4(M).toArray(), d:new THREE.Vector3(0,-.45,-.89).transformDirection(THR).transformDirection(M).toArray(), k:1});
   for(const [sh,el,wr] of [[shR,elR,wrR],[shL,elL,wrL]]){ const A=along(el,wr), hand=box(.09,.09,.1).toNonIndexed(); hand.translate(0,0,new THREE.Vector3(...wr).distanceTo(new THREE.Vector3(...el))+.035); hand.applyMatrix4(A);
     p.push(segG(sh,el,.07,.08,4), K.J(...el,.06,.11), segG(el,wr,.06,.085,4), hand); }
@@ -392,16 +397,17 @@ function wasEarth(P={}){
     const a=(T*T-L*L+dd*dd)/(2*dd), f=new THREE.Vector3(sx*.1,0,1); f.addScaledVector(dn,-f.dot(dn)).normalize();
     return h.addScaledVector(dn,a).addScaledVector(f,Math.sqrt(Math.max(0,T*T-a*a))).toArray();
   };
-  /* Riot-shield plate in forearm frame FFL: stations [z, yLo, yHi, xOff=0].
-     Wide center (yCen +- flatHW, width 0.190) is completely flat; only the outer edge wings (0.052 each side) fold back (-X) in 2 crisp bevels. */
-  const curvedShield=(st,xMid,ca,t,yCen=-.005,flatHW=.095,edgeW=.052)=>{
+  /* Shield stations [z, yLo, yHi], from crown to tip. The central face is flat;
+     each outer wing folds back in two facets. */
+  const fold=.084, flatHW=.132, edgeW=.078;
+  const curvedShield=(st,xMid,t)=>{
     const Q=[], V=(x,y,z)=>new THREE.Vector3(x,y,z);
     const k1=flatHW, k2=flatHW+edgeW*.5, k3=flatHW+edgeW;
-    const knots=[yCen-k3,yCen-k2,yCen-k1,yCen+k1,yCen+k2,yCen+k3], m=knots.length-1;
-    const drop=y=>{ const a=Math.abs(y-yCen); if(a<=k1) return 0; if(a<=k2) return ca*.32*(a-k1)/(k2-k1); return ca*(.32+.68*(a-k2)/(k3-k2)); };
-    const slope=y=>{ const a=Math.abs(y-yCen); if(a<=k1) return 0; const s=a<=k2?ca*.32/(k2-k1):ca*.68/(k3-k2); return Math.sign(y-yCen)*s; };
+    const knots=[-k3,-k2,-k1,k1,k2,k3], m=knots.length-1;
+    const drop=y=>{ const a=Math.abs(y); if(a<=k1) return 0; if(a<=k2) return fold*.32*(a-k1)/(k2-k1); return fold*(.32+.68*(a-k2)/(k3-k2)); };
+    const slope=y=>{ const a=Math.abs(y); if(a<=k1) return 0; const s=a<=k2?fold*.32/(k2-k1):fold*.68/(k3-k2); return Math.sign(y)*s; };
     const ys=st.map(([,yl,yh])=>knots.map(k=>Math.max(yl,Math.min(yh,k))));
-    const pt=(i,j,side)=>{ const [z,,,xo=0]=st[i], y=ys[i][j]; return V(xMid+xo-drop(y)+side*t/2,y,z); };
+    const pt=(i,j,side)=>{ const y=ys[i][j]; return V(xMid-drop(y)+side*t/2,y,st[i][0]); };
     const tri=(a,b,c,out)=>{ const n=V(0,0,0).subVectors(b,a).cross(V(0,0,0).subVectors(c,a)); if(n.lengthSq()<1e-12) return; if(n.dot(out)<0) Q.push(a,c,b); else Q.push(a,b,c); };
     for(let i=0;i<st.length-1;i++) for(let j=0;j<m;j++){
       if(Math.abs(ys[i][j+1]-ys[i][j])<1e-5&&Math.abs(ys[i+1][j+1]-ys[i+1][j])<1e-5) continue;
@@ -734,16 +740,29 @@ function wasEarth(P={}){
   const shR=W([-SX,SY,SZ]), shL=W([SX,SY,SZ]);
   const elR=add(shR,swing(P.elR,[-.025,-.13,-.02],[-.056,-.235,-.04]));
   const wrR=add(elR,swing(P.wrR,[0,0,.36],[.015,.01,.31]));
-  const elL=add(shL,swing(P.elL,[.025,-.13,-.02],P.shield?[.074,-.19,.113]:[.074,-.252,.028]));
-  const wrL=add(elL,P.shield?add(P.wrL,[-.10,-.09,-.22]):swing(P.wrL,[.03,-.2,.27],[-.02,-.105,.285]));
+  const guard=!!P.shield;
+  const elL=add(shL,swing(P.elL,[.025,-.13,-.02],guard?[.056,-.100,.239]:[.074,-.252,.028]));
+  const wrL=add(elL,guard?add(P.wrL,[-.068,.031,-.234]):swing(P.wrL,[.03,-.2,.27],[-.02,-.105,.285]));
   const FFR=frame(elR,wrR,[0,1,0]), FFL=frame(elL,wrL,[0,1,0]);
-  let shieldFrame=FFL;
-  if(P.shield){
-    // Twist the shield and its brackets around the forearm so its outer face covers the front.
-    const azimuth=P.shield[2], outward=new THREE.Vector3(Math.cos(azimuth),0,-Math.sin(azimuth));
-    const axis=new THREE.Vector3(...wrL).sub(new THREE.Vector3(...elL));
-    shieldFrame=frame(elL,wrL,axis.cross(outward).toArray());
-  }
+  // The forearm crosses behind the shield in guard. In carry it follows the elbow swing.
+  const shieldOrigin=guard?add(shL,[-.247,-.142,.438]):add(elL,[.044,.022,.230+(wrL[2]-elL[2]-.285)*.6]);
+  const [,tilt,turn,roll]=P.shield??WAS_SHIELD_REST;
+  const shieldRotation=wasShieldRotation(tilt,turn,roll);
+  // Map Earth's local face, width and tip axes to the Republic shield's axes.
+  const shieldNormal=new THREE.Vector3(0,-1,0).applyQuaternion(shieldRotation);
+  const shieldPosition=new THREE.Vector3(...add(shieldOrigin,P.shieldOffset??[0,0,0]));
+  if(guard)shieldPosition.addScaledVector(shieldNormal,.03); // Clear the forearm behind the face.
+  const shieldFrame=new THREE.Matrix4().makeBasis(
+    shieldNormal,
+    new THREE.Vector3(0,0,1).applyQuaternion(shieldRotation),
+    new THREE.Vector3(-1,0,0).applyQuaternion(shieldRotation)
+  ).setPosition(shieldPosition);
+  const toShield=shieldFrame.clone().invert();
+  const mounts=[.24,.77].map(t=>{
+    const a=new THREE.Vector3(...elL).lerp(new THREE.Vector3(...wrL),t).applyMatrix4(toShield);
+    const b=[.146,THREE.MathUtils.clamp(a.y,-.122,.122),THREE.MathUtils.clamp(a.z,-.06,.42)];
+    return tone(segG(a.toArray(),b,.028,.023,6),.44);
+  });
 
   for(const [part,sh,el,wr,FF] of [['armR',shR,elR,wrR,FFR],['armL',shL,elL,wrL,FFL]]){
     const UL=new THREE.Vector3(...el).distanceTo(new THREE.Vector3(...sh));
@@ -779,48 +798,38 @@ function wasEarth(P={}){
     dk(at(brl(.02,.94+gz,.97+gz),gx,gy,0))
   ],FFR));
 
-  /* Left forearm (+X): horizontally curved longer riot shield (ref-shield.png: arc cross-section, rounded-square top, viewport,
-     diagonal tip cut, centered on forearm) + exposed inner pile-bunker mechanism (rails, cylinder, breech/cartridge, return pistons) */
+  /* Rounded crown, tapered sides and diagonal toe. The folded rim surrounds
+     a raised face with a recessed viewport and a transverse reinforcing band. */
   const shMain=[
-    [-.165,-.114, .104,-.006],
-    [-.152,-.140, .130,-.002],
-    [-.130,-.152, .142, .000],
-    [-.002,-.152, .142, .008],
-    [ .402,-.134, .112, .000],
-    [ .488,-.130, .032, .000],
-    [ .575,-.126,-.048,-.002]
+    [-.220,-.153, .153],
+    [-.207,-.186, .186],
+    [-.181,-.210, .210],
+    [-.040,-.210, .210],
+    [ .490,-.160, .146],
+    [ .640,-.146,-.114]
   ];
   const shFace=[
-    [ .008,-.114, .098, .007],
-    [ .394,-.100, .072, .000],
-    [ .476,-.098, .016, .000],
-    [ .544,-.096,-.042,-.002]
+    [-.193,-.143, .143],
+    [-.169,-.184, .184],
+    [-.046,-.185, .185],
+    [ .480,-.138, .122],
+    [ .601,-.125,-.089]
   ];
-  const shVisor=[
-    [-.154,-.104, .094,-.004],
-    [-.144,-.128, .118,-.001],
-    [-.124,-.138, .128, .000],
-    [-.006,-.138, .128, .008]
-  ];
-  const shRib=[[-.008,-.144,.134,.008],[.006,-.144,.134,.008]];
-  const px=.062, py=-.118;
   wasEarthPart(parts,'shield',...put([
-    /* twin heavy brackets & inner vertical spine rail mounting shield midpoint onto outer forearm */
-    ...[.065,.235].map(z=>tone(at(box(.084,.054,.044),.092,0,z),.44)),
-    dk(at(box(.020,.086,.34),.114,-.012,.162)),
-    /* layered riot shield: flat center face (w=0.190) + folded outer edge wings (0.052 each side, bend depth 0.044) */
-    tone(curvedShield(shMain,.126,.044,.016),.42),
-    tone(curvedShield(shMain,.140,.044,.018),.84),
-    curvedShield(shFace,.152,.044,.012),
-    tone(curvedShield(shVisor,.151,.044,.013),.78),
-    /* visor crease rib + recessed horizontal viewing window flush on flat center face + hardened tip guard */
-    dk(curvedShield(shRib,.158,.044,.010)),
-    dk(at(box(.020,.122,.046),.161,-.005,-.074)),
-    tone(at(box(.024,.098,.028),.163,-.005,-.074),GL),
-    tone(at(box(.018,.128,.014),.165,-.005,-.104),.62),
-    dk(at(box(.030,.084,.026),.122,-.087,.568)),
+    ...mounts,
+    tone(curvedShield(shMain,.128,.034),.56),
+    tone(curvedShield(shFace,.145,.016),.96),
+    tone(curvedShield([[-.165,-.126,.126],[-.146,-.114,.114]],.156,.025),.78),
+    dk(at(box(.018,.184,.065),.151,0,-.104)),
+    tone(at(box(.015,.150,.036),.156,0,-.104),GL),
+    tone(curvedShield([[.101,-.176,.175],[.146,-.168,.168]],.154,.025),.68),
+    tone(curvedShield([[.110,-.149,.148],[.132,-.145,.145]],.168,.012),.88)
+  ],shieldFrame));
 
-    /* ---- Inner Pile Bunker Mechanism (bolted inside the curved shield trough cleanly beneath forearm) ---- */
+  /* The existing pile assembly mounts behind the face, beneath the forearm. */
+  const px=.062, py=-.116;
+  const pileFrame=shieldFrame.clone().multiply(new THREE.Matrix4().makeTranslation(.025,0,0));
+  wasEarthPart(parts,'shield',...put([
     /* twin inner guide rails + 3 structural mounting clamps anchoring mechanism to curved inner shield backing */
     ...[-.030,.028].map(dy=>dk(at(box(.014,.014,.56),.096,py+dy,.25))),
     ...[.04,.26,.47].map(z=>dk(at(box(.062,.040,.042),.088,py,z))),
@@ -843,14 +852,16 @@ function wasEarth(P={}){
       tone(at(brl(.007,.330,.488,5),px+dx,py+dy,0),.92)
     ]),
     tone(at(box(.064,.068,.030),px+.004,py,.488),.54),
-    /* heavy hardened steel pile / spike protruding slightly past the shield's diagonal tip (z = .575 -> .687) */
+    /* The spike protrudes slightly beyond the diagonal toe. */
     tone(at(brl(.019,.450,.635,6),px,py,0),.92),
     tone(at(taper(.019,.009,.052,6),px,py,.661),.98)
-  ],shieldFrame));
+  ],pileFrame));
 
   parts.nozzles=NZ;
   parts.muzzle=[C[0],C[1],C[2]+1.05];
   parts.guns=[new THREE.Vector3(gx,gy,.97+gz).applyMatrix4(FFR).toArray()];
+  // ミサイルは狙う方の発射機（右肩の後ろ上）の2本の筒の口から出る（2026-11-29）。
+  parts.rockets=[-.025,.025].map(ty=>new THREE.Vector3(0,ty,.246).applyMatrix4(RM1).toArray());
   parts.wasEarth=true;
   return parts;
 }
@@ -1248,8 +1259,11 @@ const GROUND_SHAPES={
   wasE:()=>wasEarth(),
   ...Object.fromEntries(Object.entries(WAS_POSE).map(([key,pose])=>{
     const earthPose={...pose,airborne:key.startsWith('wasFly')};
-    // Hold the longer shield and its spike clear of the ground while kneeling.
-    if(key==='wasKneel')earthPose.wrL=[.06,-.20,.23];
+    if(key==='wasKneel'){
+      earthPose.elL=[.025,-.07,-.02];
+      earthPose.wrL=[.06,-.20,.23];
+      earthPose.shieldOffset=[.035,.16,0]; // Clear the elbow and the ground.
+    }
     return [WAS_EARTH_KEYS[key],()=>wasEarth(earthPose)];
   })),
   /* --- 地球連合の航空機 (docs/models.md 2.1): a century more of flying on wings. Crewed, so each has a dark canopy --- */
@@ -1884,6 +1898,7 @@ function groundShapeGeo(key,mono=false){
   const parts=GROUND_SHAPES[key](),geo=groundJoin(parts,mono);
   if(parts.muzzle)geo.userData.muzzle=parts.muzzle;
   if(parts.guns)geo.userData.guns=parts.guns;
+  if(parts.rockets)geo.userData.rockets=parts.rockets;
   if(parts.nozzles)geo.userData.nozzles=parts.nozzles;
   if(parts.wasEarth)geo.userData.wasEarth=true;
   return geo;
