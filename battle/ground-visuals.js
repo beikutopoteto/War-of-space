@@ -7,7 +7,7 @@ const groundFxUp=new THREE.Vector3(0,1,0),groundFxForward=new THREE.Vector3(0,0,
 const groundWasDrawVelocity=new THREE.Vector3(),groundWasDrawAccel=new THREE.Vector3();
 const groundWasPlumePoint=new THREE.Vector3(),groundWasPlumeDirection=new THREE.Vector3();
 const groundWreckVehicles=new Set(['vehicle','artillery','guidedRocket','mobileAA','apc','scout','engineer','supply']);
-let groundWreckKneel=null,groundWreckShard=null;
+let groundWreckKneel=null,groundWreckEarthKneel=null,groundWreckShard=null;
 let groundFxPlumesUsed=0;
 
 function groundFxRelease(fx){
@@ -25,6 +25,7 @@ function groundFxReset(){
   groundGatlingBursts.length=0;
   groundFxPlumesUsed=0;
   groundWreckKneel?.dispose();groundWreckKneel=null;
+  groundWreckEarthKneel?.dispose();groundWreckEarthKneel=null;
   groundWreckShard?.dispose();groundWreckShard=null;
 }
 function groundFxLimit(type){return type==='wreck'?groundRuleSet().wreckVisuals.limit:GROUND_FX_LIMIT[type];}
@@ -76,7 +77,7 @@ function groundVisualInfantryPose(specKey,aim){
   return prefix+(aim.el<.52?'1':aim.el<.95?'2':'3');
 }
 function groundVisualSpecialKeys(key){
-  if(key==='was4')return ['wasFire',...groundRuleSet().wasCombat.thrust.poses];
+  if(key==='was4'||key==='wasE')return ['wasFire',...groundRuleSet().wasCombat.thrust.poses];
   const up=GROUND_INFANTRY_UP[key];
   if(!up)return [];
   return [...(key==='hinf'?['hinfMsl']:[]),up+'1',up+'2',up+'3'];
@@ -175,7 +176,7 @@ function groundWasDrawThrust(body,position,yaw,now,config,maneuver=0){
   return state;
 }
 function groundWasPlume(body,now,config,calves=false,transitionPower=0){
-  const nozzles=body.geometry.userData.nozzles;
+  const {nozzles,wasEarth}=body.geometry.userData;
   if(!nozzles||groundFxPlumesUsed>=GROUND_FX_LIMIT.plumes)return;
   const {lerp}=THREE.MathUtils;
   const state=body.userData.wasThrust,{back,calf}=config,boost=state?.boost??0;
@@ -198,7 +199,7 @@ function groundWasPlume(body,now,config,calves=false,transitionPower=0){
     fx.group.quaternion.setFromUnitVectors(groundFxForward,groundWasPlumeDirection.fromArray(n.d));
     const width=Math.sqrt(Math.min(1,power));
     fx.group.scale.set(width,width,1);
-    fx.update(now,power,length,detail);
+    fx.update(now,power,length,detail,wasEarth);
   }
 }
 // 通過中は銃口の光と曳光を描く。実弾の発射と着弾は通常の射撃処理で起きる。
@@ -528,7 +529,9 @@ function groundVisualLandWreck(at,body,yaw,was){
     wreck.scale.copy(scale);group.add(wreck);
     let turret,turretAt,turretLand,kneel,kneeBounds;
     if(was){
-      kneel=groundWreckKneel??=groundShapeGeo('wasKneel');
+      kneel=geometry.userData.wasEarth
+        ?(groundWreckEarthKneel??=groundShapeGeo(WAS_EARTH_KEYS.wasKneel))
+        :(groundWreckKneel??=groundShapeGeo('wasKneel'));
       if(!kneel.boundingBox)kneel.computeBoundingBox();
       kneeBounds=kneel.boundingBox;
     }else if(rig&&(detach||aimYaw||aimEl)){
