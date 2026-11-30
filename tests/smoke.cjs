@@ -518,12 +518,25 @@ function check(ok, label, detail = '') {
     const fits = await page.evaluate(() => document.getElementById('menu').scrollHeight <= document.getElementById('menu').clientHeight + 1);
     check(entered && t1 !== t0 && sc(t2) > sc(t1) && fits, '技術ツリー: Enter で研究、左ドラッグで動かし、ホイールで拡大縮小。縦のスクロールは出ない', JSON.stringify({ entered, t0, t1, t2, fits }));
     await page.click('#forceTabs [data-force="ground"]');
-    check(await page.isVisible('#forceSoon') && !(await page.isVisible('#techWrap')), '技術ツリー: 地上軍のタブ（準備中）');
+    await page.click('#brBar [data-br="ground-tank"]');
+    await page.click('#trCv [data-node="hp1"]');
+    const groundBefore=await page.textContent('#trSum');
+    const groundDetail=await page.textContent('#tInfo');
+    await page.click('#tRes');
+    const groundAfter=await page.textContent('#trSum');
+    check(groundBefore.includes('87.5')&&groundDetail.includes('87.5 → 111.88')&&groundAfter.includes('111.88')&&
+      await page.locator('#trCv [data-node="hp1"]').evaluate(el=>el.classList.contains('done')),
+      '技術ツリー: 地上軍で現在値・研究効果を確認して購入する');
     await page.click('#forceTabs [data-force="space"]');
     /* debug 全研究: every node of every branch, and the branches the story has not opened yet */
     await page.click('[data-s="tech"] .back'); await page.click('#dbgB [data-dbga="tech"]'); await page.click('[data-go="tech"]');
     const all = await page.evaluate(() => ({ bar: document.querySelectorAll('#brBar [data-br]:not(:disabled)').length, done: document.querySelectorAll('#trCv .tn.done').length, nodes: document.querySelectorAll('#trCv .tn').length }));
     check(all.bar === 6 && all.done === all.nodes, 'デバッグ: 全研究で全兵科が出て、すべて研究済み', JSON.stringify(all));
+    const allGround=await page.evaluate(()=>{
+      const saved=JSON.parse(localStorage.getItem('wos.save.v1')).prog.groundTech;
+      return WOS_DATA.groundBranches.every(b=>WOS_DATA.groundTechTree.filter(n=>!n.only||n.only.includes(b.id)).every(n=>saved[b.id]?.includes(n.id)));
+    });
+    check(allGround,'デバッグ: 全研究で地上軍の全グループも研究済み');
     await page.click('#brBar [data-br="was"]');
     const wasTree = await page.evaluate(() => ({ fighter: !!document.querySelector('#trCv [data-node="ftr1"]'), was: !!document.querySelector('#trCv [data-node="was1"]'), sum: document.getElementById('trSum').textContent }));
     await page.click('#brBar [data-br="carrier"]');
@@ -588,8 +601,18 @@ function check(ok, label, detail = '') {
       check(await page.locator('#bonusTbl tbody tr').count() === data.bonuses && !await canvas.count(),
         '兵種別データ: 編成ボーナスの表を表示し、模型を外す', `${data.bonuses}種`);
       await unitButton('force', 'ground').click();
-      check(await lastUnit() === 'bonus' && !await unitButton('id', 'drone').count() && await unitButton('research', 'max').isDisabled(),
-        '兵種別データ: 地上の一覧は編成ボーナスが最後、ドローンの別行なし、研究の最大は無効');
+      check(await lastUnit() === 'bonus' && !await unitButton('id', 'drone').count() &&
+        await unitButton('research', 'max').getAttribute('aria-pressed')==='true',
+        '兵種別データ: 地上の一覧は編成ボーナスが最後、ドローンの別行なし、初期表示は研究最大');
+      await unitButton('id', 'vehicle').click();
+      const earthHp=await unitStat('HP'),earthArmor=await unitStat('ARM-F');
+      await unitButton('team', '1').click();
+      const republicHp=await unitStat('HP'),republicArmor=await unitStat('ARM-F');
+      await unitButton('research', 'initial').click();
+      check(earthHp==='250'&&republicHp==='200'&&earthArmor===republicArmor&&
+        await unitStat('HP')==='70'&&await unitStat('ARM-F')==='630',
+        '兵種別データ: 陣営と研究段階を切り替えると地上兵科の諸元が変わる');
+      await unitButton('research', 'max').click();
       await unitButton('id', 'was').click();
       await unitButton('team', '0').click();
       const walkSpeed = await unitStat('SPD');

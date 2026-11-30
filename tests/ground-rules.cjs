@@ -44,7 +44,7 @@ function nodeChecks(){
     assert.equal(run('field!==groundRuleSet()&&field.sight.fogStep===3.125'),true);
     run("op={ground:'exercise2'};");assert.equal(run('groundRuleSet().sight.fogStep'),2);
   });
-  check('W.A.S. の陣営指定はチームより優先し、共通兵科には影響しない',()=>{
+  check('W.A.S. の陣営指定はチームより優先し、既存の陣営別最大を使う',()=>{
     assert.equal(run(`(()=>{
       const unit=(team,side,kind='was')=>groundUnitRules({groundKind:kind,team,side});
       const earth=unit(0),mars=unit(1);
@@ -54,8 +54,7 @@ function nodeChecks(){
         JSON.stringify(earth.fireRangesKm)===JSON.stringify(mars.fireRangesKm)&&
         weapons(earth)==='2/250/0.5,7/850/0.5,20/2300/0.5'&&
         weapons(mars)==='3/200/0.5,8/900/0.5,30/2500/0.5'&&
-        mars.weapons[2].rounds===3&&mars.weapons[2].roundInterval===1&&mars.weapons[2].reloadSec===5&&
-        unit(0,undefined,'vehicle')===unit(1,undefined,'vehicle');
+        mars.weapons[2].rounds===3&&mars.weapons[2].roundInterval===1&&mars.weapons[2].reloadSec===5;
     })()`),true);
   });
   check('既定6中隊と出撃を作戦・地形なしでも作る',()=>{

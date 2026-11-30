@@ -428,7 +428,7 @@ document.getElementById('toMenu').addEventListener('click',()=>{ document.getEle
 function openMenu(){ talkDone=null; endTalk(); menuOpen=true; document.body.classList.add('inmenu'); select(null); if(window.WOS_MENU) window.WOS_MENU.open(); }
 /* entry point used by the preparation screens (prep.js) */
 window.WOS={ start(cfg){
-  if(cfg&&OPS.some(o=>o.id===cfg.op&&o.ground)&&cfg.groundOrg===undefined&&!cfg.fleets&&window.WOS_MENU) cfg=window.WOS_MENU.groundConfig(cfg);
+  if(cfg&&!cfg.fleets&&OPS.some(o=>o.id===cfg.op&&o.ground)&&window.WOS_MENU) cfg=window.WOS_MENU.groundConfig(cfg);
   autoMode=document.body.classList.contains('dbg-auto');   // the debug auto mode (prep.js; sim.js autoAI)
   npcAutoReturn=window.WOS_MENU?.autoReturn()!==false;
   revealMode=document.body.classList.contains('dbg-reveal');   // デバッグ「敵も常に表示」（prep.js）

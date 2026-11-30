@@ -426,11 +426,11 @@ function nodeChecks(){
     const aaWeapon=groundDirectWeapon(aaGun,cruiseTarget,true);
     const groundWeapon=groundDirectWeapon(aaGun,{...cruiseTarget,band:'ground'},false);
     const aaSpec=groundRuleSet().unitTypes.mobileAA;
-    const sharedWeapon=w=>w.power===8&&w.pen===220&&w.morale===.4&&w.fireFactor===.2&&w.burst===1.5&&w.air&&!w.airOnly&&w.evasionFactor===.15&&w.barrels===2;
+    const sharedWeapon=w=>w.power===8*.8&&w.pen===220&&w.morale===.4&&w.fireFactor===.2&&w.burst===1.5&&w.air&&!w.airOnly&&w.evasionFactor===.15&&w.barrels===2;
     check('自走対空砲の武器は35 mm 連装機関砲1つで空・地上共通（カメラ照準の回避軽減あり）',
       // ユーザー決定 2026-11-29: 直射の士気の減りは他と同じ（directMorale なし）、上面100、1両40（小隊120）、地上の的に0.5倍
       aaSpec.weapons.length===1&&aaSpec.directMorale==null&&aaSpec.armor.top===100&&aaSpec.weapons[0].groundFactor===.5&&
-      aaGun.groundMaxHp===120&&aaGun.bodies.length===3&&aaGun.bodies.every(b=>b.max===40)&&
+      aaGun.groundMaxHp===96&&aaGun.bodies.length===3&&aaGun.bodies.every(b=>b.max===32)&&
       groundFireRanges(aaGun).direct===2*GROUND_SCALE&&groundAARange(aaGun)===6*GROUND_SCALE&&
       sharedWeapon(aaWeapon)&&sharedWeapon(groundWeapon)&&aaWeapon.plate===250&&groundWeapon.plate===450);
     const aaShots=[],origFire=groundFireDirect;

@@ -82,7 +82,7 @@ function groundBombReleaseReady(f,run){
 
 // 投下列と、旋回を終えて機首をそろえる点をまとめて盤内・作戦空域に収める。
 function groundSupportBombPlan(f,aim){
- const rules=groundRuleSet().airCombat,weapon=groundStrikeWeapon(f);
+ const rules=groundRulesFor(f).airCombat,weapon=groundStrikeWeapon(f);
  if(!weapon||!groundBallisticFinite(aim)||!groundAirInside(aim))return null;
  const b=groundAirSquadTrack(f).bodies[0],cruise=rules.cruiseKmSec.supportAircraft*GROUND_SCALE;
  const space=groundAirEngagementSpace(aim,rules.sectorKm),height=groundBandHeight('high');
@@ -156,7 +156,7 @@ function groundSupportEvade(b,space,threat,cruise,rules){
 }
 function groundSupportStep(f,dt){
  if(!(Number.isFinite(dt)&&dt>0))return true;
- const rules=groundRuleSet().airCombat,cruise=rules.cruiseKmSec.supportAircraft*GROUND_SCALE,track=groundAirSquadTrack(f),b=track.bodies[0];
+ const rules=groundRulesFor(f).airCombat,cruise=rules.cruiseKmSec.supportAircraft*GROUND_SCALE,track=groundAirSquadTrack(f),b=track.bodies[0];
  if(!f.bodies[0].alive)return true;
  const order=f.order,path=order?.type==='move'?order.path:null,point=path?.points[path.atIndex];
  if(!f.groundAirState&&!f.groundBombRun&&order?.type==='attack'&&groundManualTargetAllowed(f,order.target)&&groundSeenBy(f.team,order.target)&&

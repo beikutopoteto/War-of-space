@@ -58,10 +58,13 @@ function droneCases(){
 
     const second=groundDroneLaunch(scout),launchedAt=gameSec;
     const long=groundPoint(35,18);
-    order(second,{type:'move',dest:long});tick(16);
-    check('通常移動で15 kmの端まで',nearby(groundDistanceTo(second,scout),60)&&!second.order);
+    const far=groundPoint(70,18);
+    check('通常移動を母隊から初期15 km・最大50 kmに制限',[[0,15],[1,50]].every(([stage,km])=>
+      nearby(groundDistanceTo(scout,{pos:groundDroneClamp({...scout,groundTechStage:stage},far)}),km*GROUND_SCALE)));
+    order(second,{type:'move',dest:long});tick(26);
+    check('最大のドローンは盤内の25 km先まで移動',nearby(groundDistanceTo(second,scout),25*GROUND_SCALE)&&!second.order);
     setPoint(scout,9,18);tick(.05);
-    check('斥候の移動後に届く距離を測り直す',nearby(groundDistanceTo(second,scout),60));
+    check('斥候の移動後に距離が更新される',nearby(groundDistanceTo(second,scout),26*GROUND_SCALE));
     const expires=second.groundDrone.expires;
     tick(expires-gameSec);
     check('電池60秒で距離に応じて自動帰還',nearby(expires-launchedAt,60)&&!second.alive&&scout.groundDroneSlots[1].stock===3);

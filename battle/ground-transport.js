@@ -245,7 +245,8 @@ function groundBridgeCommand(list,p){
   }
   if(reason){groundTransportMessage='架橋不可：'+reason;groundHud();return null;}
   npcAutoPlayer([f]);groundCancelWork(f);groundClearOrders(f);
-  const b={...plan,builder:f,team:f.team,progress:0,complete:false,hp:groundEngineeringRules().hp,visual:null};
+  const hp=groundRulesFor(f).engineering.hp;
+  const b={...plan,builder:f,team:f.team,progress:0,complete:false,hp,maxHp:hp,visual:null};
   groundBridges.push(b);f.order={type:'bridge',bridge:b,path};groundClearAiming();groundTransportMessage='川岸へ移動中';groundHud();if(op.groundDrill)groundDrillEvent('bridge',f,b);return b;
 }
 function groundBridgeDropVisual(b){
@@ -349,7 +350,8 @@ function groundTransportDraw(){
     deck.visible=b.complete;el.hidden=!visible||at.z>1;el.style.color=b.team===0?'#8bdfff':'#ff998b';
     el.style.transform=`translate(${at.x}px,${at.y}px) translate(-50%,-100%)`;
     el.querySelector('b').textContent=b.complete?'仮設橋（両軍通行可）':b.builder.groundBuilding?'架橋中':'架橋：川岸へ移動中';
-    el.querySelector('small').textContent=b.complete?`耐久 ${Math.ceil(b.hp)} / ${groundEngineeringRules().hp}`:`${b.progress.toFixed(1)} / ${groundEngineeringRules().seconds}秒${groundBridgeEnemy(b)?' / 敵接近・停止':''}`;
-    el.querySelector('i').style.width=`${100*(b.complete?b.hp/groundEngineeringRules().hp:b.progress/groundEngineeringRules().seconds)}%`;
+    const maxHp=b.maxHp??groundEngineeringRules().hp;
+    el.querySelector('small').textContent=b.complete?`耐久 ${Number(b.hp.toFixed(2))} / ${Number(maxHp.toFixed(2))}`:`${b.progress.toFixed(1)} / ${groundEngineeringRules().seconds}秒${groundBridgeEnemy(b)?' / 敵接近・停止':''}`;
+    el.querySelector('i').style.width=`${100*(b.complete?b.hp/maxHp:b.progress/groundEngineeringRules().seconds)}%`;
   }
 }

@@ -56,7 +56,7 @@ function nodeChecks(){
   return [100,50,0].every((morale,i)=>{
    const t=weaponsUnit('vehicle',1,0);t.groundMorale=morale;
    const hp=t.hpPool;damage(t,10,f);
-   return weaponsClose(hp-t.hpPool,10*scale*[.5,.75,1][i])&&weaponsClose(t.groundMorale,Math.max(0,morale-10*scale*200/250));
+   return weaponsClose(hp-t.hpPool,10*scale*[.5,.75,1][i])&&weaponsClose(t.groundMorale,Math.max(0,morale-10*scale*200/t.groundMaxHp));
   });`);
  check('同じ耐久割合の被弾と体の割合の損失なら小隊数で士気の減りが変わらない',`
   op.groundHQ={0:'A',1:'F'};

@@ -1,8 +1,8 @@
 /* 光ファイバーのドローン。母隊の小隊ごとに発進枠を持つ、戦闘中だけの駒。 */
 const groundDroneRules=()=>groundRuleSet().combat.drone;
 let groundDroneStats;
-function groundDroneFleetStats(){
-  const r=groundDroneRules();
+function groundDroneFleetStats(scout){
+  const r=groundDroneSpec(scout);
   // 耐久は機数そのもの。被弾すると残り機数を1減らす。
   return {name:r.name,hp:r.airframes,speed:r.speedKmPerSecond*GROUND_SCALE,dmg:0,weapons:[r.weapon]};
 }
@@ -63,7 +63,7 @@ function groundDroneLaunch(scout,npc=false){
   p.z+=GROUND_SCALE*(-scout.heading.x*x+scout.heading.z*z);
   if(!groundPass(groundMapX(p.x),groundMapY(p.z),'air'))p.copy(scout.pos);
   const f=makeFleet(scout.team,{groundKind:'drone',name:r.name,pos:[p.x,p.z],n:1,scale:GROUND_MODELS.drone.size,band:'low',
-    groundPlatoons:1,stance:'evade',side:scout.side});
+    groundPlatoons:1,stance:'evade',side:scout.side,groundTechStage:scout.groundTechStage});
   f.groundDrone={scout,slot,npc,expires:gameSec+r.batterySec,mission:null,damaged:false};
   f.heading.copy(scout.heading);
   slot.stock=0;slot.drone=f;fleets.push(f);groundInitUnit(f);
@@ -131,7 +131,7 @@ function groundDroneOrbit(f,point){
   f.groundDrone.mission={type:'orbit',point:point.clone(),angle:null};
 }
 function groundDroneClamp(scout,p){
-  const r=groundDroneRules().rangeKm*GROUND_SCALE,d=groundDistanceTo(scout,{pos:p});
+  const r=groundDroneRangeKm(scout)*GROUND_SCALE,d=groundDistanceTo(scout,{pos:p});
   if(d<=r)return p.clone();
   const q=scout.pos.clone().lerp(p,r/d);q.y=p.y;
   return q;
@@ -144,7 +144,7 @@ function groundDroneMove(f,point,distance){
   if(groundDroneOnBoard(p)){
     if(Math.hypot(p.x-start.x,p.z-start.z)>1e-8)f.heading.set(p.x-start.x,0,p.z-start.z).normalize();
     f.pos.copy(p);
-  }else if(!groundDroneOnBoard(start)||groundDistanceTo(scout,{pos:start})>groundDroneRules().rangeKm*GROUND_SCALE){
+  }else if(!groundDroneOnBoard(start)||groundDistanceTo(scout,{pos:start})>groundDroneRangeKm(scout)*GROUND_SCALE){
     // 盤の角をまたいで母隊が動いたときは、有効な側へ引き戻す。
     f.pos.copy(scout.pos);
   }
@@ -170,7 +170,7 @@ function groundDroneFlyOrder(f,travel){
 function groundDroneOrbitStep(f,m,travel){
   const scout=f.groundDrone.scout,r=groundDroneRules(),radius=r.orbitKm*GROUND_SCALE;
   // 円全体が届く範囲に収まるように、端では中心を半径ぶん内側に寄せる。
-  const distance=groundDistanceTo(scout,{pos:m.point}),limit=r.rangeKm*GROUND_SCALE-radius;
+  const distance=groundDistanceTo(scout,{pos:m.point}),limit=groundDroneRangeKm(scout)*GROUND_SCALE-radius;
   const center=distance>limit?scout.pos.clone().lerp(m.point,limit/distance):m.point;
   const angle=m.angle??Math.atan2(f.pos.z-center.z,f.pos.x-center.x);
   const p=center.clone().add(new THREE.Vector3(Math.cos(angle)*radius,0,Math.sin(angle)*radius));
@@ -325,7 +325,7 @@ function groundDroneNpcContacts(scout){
   return {visible,targets,safe,orbitSafe,aa,fire};
 }
 function groundDroneNpcOrbitPoint(scout,contacts,point){
-  const r=groundDroneRules(),range=r.rangeKm*GROUND_SCALE,orbitR=r.orbitKm*GROUND_SCALE,sightR=r.sightKm*GROUND_SCALE;
+  const r=groundDroneRules(),range=groundDroneRangeKm(scout)*GROUND_SCALE,orbitR=r.orbitKm*GROUND_SCALE,sightR=r.sightKm*GROUND_SCALE;
   const inRange=pos=>groundDistanceTo(scout,{pos})<=range;
   const ok=pos=>inRange(pos)&&contacts.orbitSafe(pos,orbitR);
   const standoff=(targetPos,fireRange)=>{
@@ -350,7 +350,7 @@ function groundDroneNpcOrbitPoint(scout,contacts,point){
 }
 function groundDroneNpc(scout,contacts,point=null){
   if(!groundDroneControllerReady(scout)||scout.stance==='evade'||npcAutoPlayerUnit(scout))return;
-  const r=groundDroneRules(),slots=groundDroneSlots(scout),range=r.rangeKm*GROUND_SCALE;
+  const r=groundDroneRules(),slots=groundDroneSlots(scout),range=groundDroneRangeKm(scout)*GROUND_SCALE;
   const info=contacts??groundDroneNpcContacts(scout),{visible,targets,safe}=info;
   const inRange=pos=>groundDistanceTo(scout,{pos})<=range;
   const stock=groundDroneStock(scout),maxFrames=stock.max*r.airframes;

@@ -156,12 +156,12 @@ function groundUpdateRoster(targets){
   brigade.disabled=over||!battalions.length;
   count.textContent=`${companies.length}隊を選択中`;
 }
-function groundRules(){ return groundRuleSet().bands; }
-// 元の艦種の完成値を通常の換算式で読む。研究・陣営差・編成ボーナス・共通倍率は掛けない。
-function groundSeaStats(type,landing=false){
+function groundRules(f){ return groundRulesFor(f).bands; }
+// 地上の艦は砲撃の打撃だけ段階に連動させる。
+function groundSeaStats(type,landing=false,stage=groundBattleStage()){
   const model=groundNavalModel({groundKind:'sea',type,groundLanding:landing})||type,s=WOS_DATA.ships.find(s=>s.id===model);
   const name=landing?'揚陸艦':({ff:'高速艇',cl:'イージス艦',bb:'戦艦'}[model]||s.name);
-  return {sub:'海の'+name,hp:6+s.def*5,dmg:.4+s.atk*.45,eva:Math.min(.4,s.eva*.04),range:10+s.rng*1.6,speed:2+s.spd,scale:s.scale};
+  return {sub:'海の'+name,hp:6+s.def*5,dmg:(.4+s.atk*.45)*groundQuantityRate(stage),eva:Math.min(.4,s.eva*.04),range:10+s.rng*1.6,speed:2+s.spd,scale:s.scale};
 }
 // 作戦専用の武器射程（km）を戦闘単位へ変換。索敵・宇宙のrangeとは独立。
 function groundFireRanges(f){
@@ -2297,8 +2297,8 @@ function groundAnyBodyCanFire(f,t){
   if(mode!=='direct')return mode==='indirect';
   return groundUsesFlightBodies(f,t)||groundBodyInRange(f,t,groundTargetRange(f,t));
 }
-function groundWeaponInterval(weapon){
-  return groundRules().fireEvery*(weapon?.fireFactor??1);
+function groundWeaponInterval(weapon,f){
+  return groundRules(f).fireEvery*(weapon?.fireFactor??1);
 }
 function groundMissileCapacity(f){
   const rules=groundRuleSet(),unit=groundUnitRules(f,rules);
@@ -2317,7 +2317,7 @@ function groundBodyIdleClock(f,timer){
   if(f.groundKind==='was')return;
   if(timer==='shotT'&&groundAirSquad(f))return;
   // Keep the seeded phases while there is no target, rather than making every clock wait at zero.
-  for(const b of f.bodies)if(b.alive&&b[timer]<=0)b[timer]=groundRules().fireEvery;
+  for(const b of f.bodies)if(b.alive&&b[timer]<=0)b[timer]=groundRules(f).fireEvery;
 }
 function groundBodyDirectShot(f,i,t,hit,aa,weapon){
   const flight=f.groundAirSquad;
@@ -2325,7 +2325,7 @@ function groundBodyDirectShot(f,i,t,hit,aa,weapon){
   if(weapon.limitedAmmo){
     const body=f.bodies[i];
     body.missilesLeft--;
-    body.missileReadyAt=gameSec+groundWeaponInterval(weapon);
+    body.missileReadyAt=gameSec+groundWeaponInterval(weapon,f);
   }
   groundVisualDirect(f,i,t,hit.j,hit.from,hit.pos,aa,weapon);
   groundFireDirect(f,t,1/groundBodiesPerPlatoon(f),aa,hit.b,weapon);
@@ -2353,7 +2353,7 @@ function groundBodyFire(f,primary,dt,aa=false){
     // ロケットの発射間隔と再装填は、通常武器の射撃間隔とは別にゲーム時刻で進む。
     const mainDue=b[timer]<=0||!!(rocket&&rocket.readyAt<=gameSec+1e-8);
     const parallelDue=hasParallel&&(b[extraTimer]??0)<=0;
-    if(!aa&&!hasParallel&&(b[extraTimer]??1)<=0)b[extraTimer]=groundRules().fireEvery;
+    if(!aa&&!hasParallel&&(b[extraTimer]??1)<=0)b[extraTimer]=groundRules(f).fireEvery;
     if(!mainDue&&!parallelDue)continue;
     const assignment=multi?dogfight.pairs[i>>1]:null;
     const freeShot=assignment&&!assignment.target?groundWasDogfightFreeShot(f,i,dogfight.group):null;
@@ -2376,7 +2376,7 @@ function groundBodyFire(f,primary,dt,aa=false){
         weapon=cannon&&groundWeaponEvaluate(cannon,groundWeaponContext(f,t,aa,hit));
       }
       if(weapon&&b[timer]<=0){
-        b[timer]=groundWeaponInterval(weapon);
+        b[timer]=groundWeaponInterval(weapon,f);
         if(was&&weapon.wasCannon)f.groundWasPreferAA=true;
         groundBodyDirectShot(f,i,t,hit,aa,weapon);
       }
@@ -2385,10 +2385,10 @@ function groundBodyFire(f,primary,dt,aa=false){
       const shot=hit.b&&!hit.b.alive?groundBodyTarget(f,i,t,reach,aa,assignedPair):hit;
       if(!shot)continue;
       const weapons=perHit?groundParallelWeapons(f,t,aa,shot):parallel;
-      if(!weapons.length&&!was)b[extraTimer]=groundRules().fireEvery;
+      if(!weapons.length&&!was)b[extraTimer]=groundRules(f).fireEvery;
       for(const weapon of weapons){
         if(!t.alive||shot.b&&!shot.b.alive)break;
-        b[extraTimer]=groundWeaponInterval(weapon);
+        b[extraTimer]=groundWeaponInterval(weapon,f);
         if(was&&weapon.wasCannon)f.groundWasPreferAA=false;
         groundBodyDirectShot(f,i,t,shot,aa,weapon);
       }
@@ -2412,13 +2412,13 @@ function groundInitUnit(f){
   f.groundBodyGeometry=null;f.groundBodyLayouts=null;f.groundBodyTargets=null;f.groundTrack=null;f.groundWasFlight=null;f.groundWasGuarded=null;f.groundWasPreferAA=false;f.groundAirSquad=null;
   f.groundWasAutoCruiseAt=null;f.groundWasStayGround=false;f.groundWasMixed=null;
   f.groundBodySpec=bodySpec;f.bodies0=f.groundKind==='sea'?1:(bodySpec?.offsets.length||1);
-  const cruise=groundRuleSet().airCombat.cruiseKmSec[f.groundKind];
+  const cruise=groundRulesFor(f).airCombat.cruiseKmSec[f.groundKind];
   if(cruise)f.speed=cruise*GROUND_SCALE;
   const rules=groundRuleSet(),missiles=groundMissileCapacity(f);
   const flares=groundUnitRules(f,rules)?.countermeasures?.flaresPerAircraft;
   f.bodies=Array.from({length:f.bodies0},(_,i)=>{
-    const random=groundBodyRandom(f,i),phase=random()*groundRules().fireEvery;
-    return {hp:f.groundMaxHp/f.bodies0,max:f.groundMaxHp/f.bodies0,alive:true,shotT:phase,aaT:phase,parallelT:random()*groundRules().fireEvery,
+    const random=groundBodyRandom(f,i),phase=random()*groundRules(f).fireEvery;
+    return {hp:f.groundMaxHp/f.bodies0,max:f.groundMaxHp/f.bodies0,alive:true,shotT:phase,aaT:phase,parallelT:random()*groundRules(f).fireEvery,
       ...(missiles?{missilesLeft:missiles}:null),...(flares!=null?{flaresLeft:flares}:null)};
   });
   groundBodySync(f);f.groundMovedAt=-Infinity;f.groundSpawnAt=gameSec;
@@ -2750,7 +2750,7 @@ function groundStep(dt){
       groundVisualDirect(f,0,target,hit?.j??0,hit?.from??f.pos,hit?.pos??target.pos,false,weapon);
       groundFireDirect(f,target,f.groundPlatoons||1,false,hit?.b??null,weapon);
       groundSupplyShot(f);
-      f.groundShotT=groundWeaponInterval(weapon);
+      f.groundShotT=groundWeaponInterval(weapon,f);
     }
   }
   groundAutoAAStep(dt,true);
@@ -2915,7 +2915,7 @@ function groundDamageAmount(t,raw,src,impact,weapon,body=null){
     groundMoraleHit(t,hit,cover,morale,!!impact);
     return hit;
   }
-  const d=rules.wasCombat.dogfight;
+  const d=groundRulesFor(t,rules).wasCombat.dogfight;
   const duel=!impact&&src&&t.groundKind==='was'&&src.groundKind==='was'&&groundWasDuelOpponents(t,src);
   const amount=raw*rules.combat.damageScale*(duel?d.damageScale:1)*(weapon?.armorFactor??1);
   let evasion=groundTargetEvasion(t,rules),armor=1;
