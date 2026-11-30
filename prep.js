@@ -10,6 +10,7 @@ const STATS = [
 ];
 const D=window.WOS_DATA;
 const SHIPS=D.ships, BONUSES=D.bonuses, OPS=D.operations, BRANCHES=D.branches, TREE=D.techTree;
+const GROUND_BRANCHES=D.groundBranches, GROUND_TREE=D.groundTechTree;
 /* the campaign: the operations with a chapter, in order. Each opens when the one before it is cleared */
 const CAMP=OPS.filter(o=>o.chapter&&!o.hidden);   // hidden: still being made; not in the menus, opened only by WOS.start({op})
 /* the tutorial (docs/tutorial.md): 要塞カリュブディス攻略戦 with the guide. It heads the campaign until it is cleared, then sits with
@@ -67,7 +68,7 @@ function defaults(){
   };
 }
 /* campaign progress: cleared operations, funds, research per branch ([node ids], data/tech.js techTree), story flags */
-function newProg(){ return {cleared:[], funds:0, tech:{}, flags:{}, tutorialCleared:false, prepStep:0, prepDone:false}; }
+function newProg(){ return {cleared:[], funds:0, tech:{}, groundTech:{}, flags:{}, tutorialCleared:false, prepStep:0, prepDone:false}; }
 let save;
 function load(){ try{ const s=JSON.parse(localStorage.getItem(KEY)||'null'); if(s&&s.bgs&&s.armies&&s.groups){ migrate(s); return s; } }catch(e){} return defaults(); }
 const OLD_BGS=JSON.stringify([['bg1','第1戦闘団','bb',3],['bg2','第2戦闘団','cl',6],['bg3','第3戦闘団','dd',8],['bg4','第4戦闘団','ff',10],['bg5','第5戦闘団','cvb',2],
@@ -95,6 +96,12 @@ function migrate(s){
   const tutKnown=!!(s.prog&&'tutorialCleared' in s.prog);
   const prepKnown=!!(s.prog&&'prepDone' in s.prog);
   s.prog=Object.assign(newProg(),s.prog||{});
+  const groundTech={};
+  for(const b of GROUND_BRANCHES){
+    const ids=s.prog.groundTech?.[b.id];
+    if(Array.isArray(ids))groundTech[b.id]=GROUND_TREE.filter(n=>(!n.only||n.only.includes(b.id))&&ids.includes(n.id)).map(n=>n.id);
+  }
+  s.prog.groundTech=groundTech;
   // 旧 ch2drill は案内付き演習。通常演習の初回報酬・クリアは引き継がない。
   s.prog.cleared=[...new Set(s.prog.cleared.map(id=>id==='ch2drill'?'tutorial2':id))];
   if(!prepKnown&&s.prog.cleared.includes('retreat')) s.prog.prepDone=true;
@@ -153,7 +160,24 @@ const LOCK='<svg class="lock" viewBox="0 0 12 14" aria-hidden="true"><rect x="1.
 const opLabel=o=>`${o.chapter||o.tag?(o.chapter||o.tag)+'「':'「'}${o.name}」`;
 const unlockText=key=>{ const o=OPS.find(x=>x.id===D.unlocks[key]); return o?`${opLabel(o)}をクリアで解放`:'未解放'; };
 /* the tech tree (data/tech.js techTree): every branch has the same nodes; a node opens when all its req are researched */
-const techOf=b=>prog().tech[b.id]||(prog().tech[b.id]=[]);
+const techOf=b=>{
+  const research=GROUND_BRANCHES.includes(b)?prog().groundTech:prog().tech;
+  return research[b.id]||(research[b.id]=[]);
+};
+function groundResearchStage(b, extraNode=null, excludeNode=null){
+  const nodes=nodesOf(b), done=new Set(techOf(b));
+  if(extraNode)done.add(extraNode.id);
+  if(excludeNode)done.delete(excludeNode.id);
+  const stage={default:0};
+  for(const k of GROUND_TECH_KEYS) stage[k]=0;
+  for(const n of nodes) if(done.has(n.id)&&n.add)
+    for(const [k,v] of Object.entries(n.add)) stage[k]=Math.min(1,(stage[k]||0)+v);
+  return stage;
+}
+const groundResearchStages=()=>Object.fromEntries(GROUND_BRANCHES.flatMap(b=>{
+  const stage=groundResearchStage(b);
+  return b.types.map(kind=>[kind,stage]);
+}));
 const nodeById=id=>TREE.find(n=>n.id===id);
 const nodeDone=(b,n)=>techOf(b).includes(n.id);
 const nodeOpen=(b,n)=>branchOpen(b)&&!nodeDone(b,n)&&n.req.every(r=>techOf(b).includes(r));
@@ -179,8 +203,8 @@ const craftOwner=c=>BRANCHES.find(x=>x.id===D.crafts[c].branch);
 const OUT_NODES=TREE.filter(n=>n.add&&n.add.out);
 const craftOut=(b,c)=>Math.max(1,D.crafts[c].maxOut-OUT_NODES.filter(n=>(!n.only||n.only.includes(b.id))&&!nodeDone(b,n)).length);
 const craftTurn=b=>Math.min(1,D.techStat.base+TREE.reduce((s,n)=>s+(n.add&&n.add.turn&&nodeDone(b,n)?n.add.turn:0),0));
-/* the nodes a branch shows: the craft lines only for the branches whose ships carry them */
-const nodesOf=b=>TREE.filter(n=>!n.only||n.only.includes(b.id));
+/* the nodes a branch shows: the craft / ground-branch lines only for matching branches */
+const nodesOf=b=>(GROUND_BRANCHES.includes(b)?GROUND_TREE:TREE).filter(n=>!n.only||n.only.includes(b.id));
 const RATED=['atk','def','eva','rng','aa','vis','stl','spd'];
 /* a ship class can be put in a new battle group once its branch is open (or with the debug switch) */
 const typeOpen=t=>dbg.free||(t==='masc'?mascCap()>0:!branchOfType(t)||branchOpen(branchOfType(t)));
@@ -331,8 +355,7 @@ menu.innerHTML=`
 <section class="scr" data-s="tech" hidden>
   <header class="scrhead"><button class="back" data-go="title">← メニュー</button><h2 class="scrh"><b>RESEARCH</b><span>技術ツリー</span></h2>
     <div class="tabs stabs" role="tablist" id="forceTabs"></div><p class="funds" id="techFunds"></p></header>
-  <p class="tabnote">資金で研究し、出撃上限と、自分で編成した艦隊の能力（最初は最大の3割）を上げます。線の先は、つながる元をすべて研究すると始められます。数値は仮。</p>
-  <p class="empty" id="forceSoon" hidden></p>
+  <p class="tabnote" id="techNote"></p>
   <div class="techwrap" id="techWrap">
     <nav class="brbar" id="brBar" aria-label="兵科"></nav>
     <div class="treebox">
@@ -521,7 +544,10 @@ function renderDebug(){
     /* 全兵科解放: opens every branch the story has not opened yet, without researching anything (user decision 2026-10-04) */
     if(a==='branches') BRANCHES.forEach(br=>{ if(br.need) P.flags[br.need]=true; });
     /* 全研究 also opens the branches the story has not opened yet (戦艦・母艦・W.A.S. 部隊) */
-    if(a==='tech') BRANCHES.forEach(br=>{ if(br.need) P.flags[br.need]=true; P.tech[br.id]=TREE.map(n=>n.id); });
+    if(a==='tech'){
+      BRANCHES.forEach(br=>{ if(br.need) P.flags[br.need]=true; P.tech[br.id]=TREE.map(n=>n.id); });
+      GROUND_BRANCHES.forEach(br=>{ P.groundTech[br.id]=nodesOf(br).map(n=>n.id); });
+    }
     /* back to the start: the progress and the fleets (battle groups, armies, army groups) as a new save has them (user decision 2026-10-04) */
     if(a==='reset'){ if(!dbgConfirm){ dbgConfirm=true; renderDebug(); return; } dbgConfirm=false;
       const d=defaults(); Object.assign(save,{seq:d.seq,bgs:d.bgs,armies:d.armies,groups:d.groups,groundOrg:d.groundOrg,prog:newProg(),sortieMenu:d.sortieMenu}); selBg=selArmy=selGroup=selGround=null; sortieGroups=[]; sortieInitialized=false; }
@@ -557,6 +583,18 @@ const ICONS={
   supply:'<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/><path d="M9 12h6M12 9v6"/>',
   flak:'<path d="M12 21v-6M8 21h8"/><path d="M12 15l-5-9M12 15l5-9"/><circle cx="6" cy="4" r="1.2"/><circle cx="18" cy="4" r="1.2"/>',
   stealth:'<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/><path d="M4 20L20 4"/>',
+  // 地上軍の技術ツリー専用アイコン（24×24、線画）
+  g_power:'<path d="M12 3c2.3 2.4 3.5 5.4 3.5 8.5V19h-7v-7.5C8.5 8.4 9.7 5.4 12 3z"/><path d="M8.5 15.5h7M7 19h10"/>',
+  g_pen:'<path d="M14 4v5M14 15v5M3.5 12h16M15.5 8.5L20.5 12l-5 3.5"/><path d="M14 9l2.5-2M14 15l2.5 2"/>',
+  g_rof:'<path d="M7 6.5h4.5v3H7zM10.5 10.5H15v3h-4.5zM14 14.5h4.5v3H14z"/><path d="M3.5 8h2M3.5 12h5M3.5 16h8.5"/>',
+  g_hp:'<path d="M4.5 7h15v10h-15zM4.5 7l7.5 10 7.5-10M4.5 17L12 7l7.5 10"/>',
+  g_armor:'<path d="M4 18l3.8-12h4.2L8.2 18zM11 18l3.8-12H19l-3.8 12z"/><path d="M17.8 18l2.5-8"/>',
+  g_mob:'<path d="M6.5 9h11a3.5 3.5 0 0 1 0 7h-11a3.5 3.5 0 0 1 0-7z"/><circle cx="7.5" cy="12.5" r="1.4"/><circle cx="12" cy="12.5" r="1.4"/><circle cx="16.5" cy="12.5" r="1.4"/><path d="M3.5 6h5M5.5 19h6"/>',
+  g_blast:'<path d="M12 6.5l1.3 3.2 3.3-.9-2.2 2.8 2.6 2.1-3.4-.2L12 17.5l-1.6-4-3.4.2 2.6-2.1-2.2-2.8 3.3.9z"/><path d="M4.5 12a7.5 7.5 0 0 1 2.2-5.3M17.3 6.7a7.5 7.5 0 0 1 2.2 5.3M19.5 12a7.5 7.5 0 0 1-2.2 5.3M6.7 17.3A7.5 7.5 0 0 1 4.5 12"/>',
+  g_volley:'<path d="M4.5 16.5l6-6M7.5 9.5l3 1-1 3M8.5 19.5l6-6M11.5 12.5l3 1-1 3M12.5 13.5l6-6M15.5 6.5l3 1-1 3"/>',
+  g_drone:'<path d="M8 8l8 8M16 8l-8 8"/><circle cx="6.8" cy="6.8" r="2.2"/><circle cx="17.2" cy="6.8" r="2.2"/><circle cx="6.8" cy="17.2" r="2.2"/><circle cx="17.2" cy="17.2" r="2.2"/><path d="M12 13.5c0 3 1.8 4.8 4.5 6"/>',
+  g_bridge:'<path d="M3 14.5h18M5 14.5l3.5-6 3.5 6 3.5-6 3.5 6M8.5 8.5h7"/><path d="M4 18.5c2-1 4 1 6 0s4 1 6 0 2.5.5 4 0"/>',
+  g_supair:'<path d="M8.5 6h5l1 3v5.5L11 19l-3.5-4.5V9zM8 6l1-2.5h4L14 6"/><path d="M17.5 8.5l2.5-1.5M17.5 12H20.5M17.5 15.5l2.5 1.5"/>',
 };
 const icon=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]||ICONS.cap}</svg>`;
 const num=v=>(Math.round(v*10)/10).toFixed(1);
@@ -567,6 +605,46 @@ const effShort=(b,n)=>n.deploy==='masc'?'強襲母艦を編成できるように
   :n.craft?Object.keys(n.add).map(k=>`${D.crafts[n.craft].name} ${CRAFT_NAME[k]} +${num2(D.crafts[n.craft][k]*n.add[k])}`).join('・')
   :Object.keys(n.add).map(k=>`${STAT_NAME[k]} +${b.types.map(t=>num(SHIP[t][k]*n.add[k])).join('/')}`).join('・');
 let techForce='space', techBr=null, techSel=null;
+const GROUND_STAT_NAME={power:'火力',pen:'貫通',hp:'耐久',armor:'装甲',rof:'射撃速度・装填',mob:'機動・回避',blast:'爆風半径',volley:'斉射間隔',drone:'ドローン行動半径',bridge:'仮設橋の耐久',supportAir:'爆弾・フレア搭載数'};
+function groundTechStats(kind,stage){
+  const f={groundKind:kind,team:0,groundTechStage:stage},rules=groundRulesFor(f,DATA_GROUND);
+  const unit=groundUnitRules(f,DATA_GROUND),strike=rules.strike[kind];
+  const speed=rules.airCombat.cruiseKmSec[kind];
+  const stats={'耐久':dataNum(unit.hp)};
+  if(unit.armor!=null)stats['装甲']=typeof unit.armor==='number'?dataNum(unit.armor):`${dataNum(unit.armor.front)} / ${dataNum(unit.armor.side)} / ${dataNum(unit.armor.top)}`;
+  stats['速さ']=dataGroundSpeedKmh(speed?speed*GROUND_SCALE:unit.speed)+' km/h';
+  if(unit.evasion!=null)stats['回避']=Math.round(unit.evasion*100)+'%';
+  if(unit.dmg||unit.weapons?.length||unit.bombs||strike?.damagePerBody){
+    const powers=unit.weapons?.map(w=>dataNum(w.power))??[];
+    if(unit.bombs)powers.push(dataNum(unit.bombs.damagePerBody));
+    if(!powers.length)powers.push(dataNum(strike?.damagePerBody??unit.dmg));
+    stats['威力']=powers.join(' / ');
+  }
+  const pens=unit.weapons?.filter(w=>w.pen!=null).map(w=>dataNum(w.pen))??[];
+  if(kind==='scout'){const d=groundDroneSpec(f,DATA_GROUND);pens.push(dataNum(d.weapon.pen));}
+  if(pens.length)stats['貫通']=pens.join(' / ');
+  if(unit.dmg||unit.weapons?.length)stats['射撃間隔']=dataNum(rules.bands.fireEvery)+' 秒';
+  if(strike){
+    stats['砲爆撃の装填']=dataNum(strike.reload)+' 秒';
+    if(strike.initial?.radius!=null)stats['爆風半径']=Math.round(strike.radius*250)+' m';
+    if(strike.initial?.burstInterval!=null)stats['斉射間隔']=dataNum(strike.burstInterval)+' 秒';
+    if(strike.initial?.bombsPerPass!=null)stats['爆弾数']=strike.bombsPerPass+' 発';
+  }
+  if(unit.countermeasures?.initial?.flaresPerAircraft!=null)stats['フレア']=unit.countermeasures.flaresPerAircraft+' 発';
+  if(kind==='scout')stats['ドローン行動半径']=dataNum(groundDroneRangeKm(f,DATA_GROUND))+' km';
+  if(kind==='engineer')stats['仮設橋の耐久']=dataNum(rules.engineering.hp);
+  return stats;
+}
+function groundTechRows(branch,stage,next=stage,onlyChanged=false){
+  const rows=branch.types.map(kind=>{
+    const from=groundTechStats(kind,stage),to=groundTechStats(kind,next);
+    const items=Object.entries(from).filter(([label,value])=>!onlyChanged||value!==to[label]);
+    if(onlyChanged&&!items.length)return '';
+    return `<div class="trrow"><span class="tname">${esc(DATA_GROUND.unitTypes[kind].name)}</span>`+
+      items.map(([label,value])=>`<i>${label} <em>${value}${value===to[label]?'':' → '+to[label]}</em></i>`).join('')+'</div>';
+  }).filter(Boolean);
+  return rows.join('');
+}
 /* the tree view (user decision 2026-10-04): drag with the left button to move it up, down and sideways, the wheel to zoom.
    tv = {br, x, y, z}: the branch shown, the offset of the tree in its box and the zoom */
 let tv=null, treeDragged=false, treeWired=false, treeSize=null;
@@ -601,25 +679,30 @@ function wireTree(){
 }
 function renderTech(){
   const P=prog(), F=D.techForces, force=F.find(f=>f.id===techForce)||F[0];
+  const ground=force.id==='ground', branches=ground?GROUND_BRANCHES:BRANCHES;
+  document.getElementById('techNote').textContent=(ground?'兵科ごとに資金で研究し、自編成の部隊の性能を上げます。'
+    :'資金で研究し、出撃上限と、自分で編成した艦隊の能力（最初は最大の3割）を上げます。')+
+    '線の先は、つながる元をすべて研究すると始められます。数値は仮。';
   document.getElementById('techFunds').innerHTML=`資金 <b>${P.funds.toLocaleString()}</b>`;
   document.getElementById('forceTabs').innerHTML=F.map(f=>`<button role="tab" data-force="${f.id}" aria-selected="${f===force}">${esc(f.name)}</button>`).join('');
   document.querySelectorAll('#forceTabs [data-force]').forEach(x=>x.onclick=()=>{ techForce=x.dataset.force; techSel=null; renderTech(); });
-  const soon=document.getElementById('forceSoon'), wrap=document.getElementById('techWrap');
-  soon.hidden=!force.soon; wrap.hidden=!!force.soon;
-  if(force.soon){ soon.textContent=`${force.name}の技術ツリーは準備中です。${force.soon}`; return; }
-  const open=BRANCHES.filter(branchOpen);
+  const open=branches.filter(branchOpen);
   if(!open.includes(techBr)) techBr=open[0];
   const b=techBr;
-  document.getElementById('brBar').innerHTML=BRANCHES.map(x=>`<button data-br="${x.id}" aria-pressed="${x===b}" ${branchOpen(x)?'':'disabled'}><span class="marks">${x.types.map(mark).join('')}</span><b>${esc(x.name)}</b><span>${branchOpen(x)?`上限${branchCap(x)}隻`:esc(x.needText||'未解放')}</span></button>`).join('');
-  document.querySelectorAll('#brBar [data-br]').forEach(x=>x.onclick=()=>{ techBr=BRANCHES.find(y=>y.id===x.dataset.br); techSel=null; renderTech(); });
+  document.getElementById('brBar').innerHTML=branches.map(x=>`<button data-br="${x.id}" aria-pressed="${x===b}" ${branchOpen(x)?'':'disabled'}><span class="marks">${x.types.map(ground?groundMark:mark).join('')}</span><b>${esc(x.name)}</b>${ground?'':`<span>${branchOpen(x)?`上限${branchCap(x)}隻`:esc(x.needText||'未解放')}</span>`}</button>`).join('');
+  document.querySelectorAll('#brBar [data-br]').forEach(x=>x.onclick=()=>{ techBr=branches.find(y=>y.id===x.dataset.br); techSel=null; renderTech(); });
   /* the branch now: each ship class's stats as numbers (the final form is not shown) */
-  document.getElementById('trSum').innerHTML=`<div class="trhead"><b>${esc(b.name)}</b><span>出撃上限 ${branchCap(b)}隻${b.id==='was'?`・強襲母艦 ${mascCap()}隻`:''}</span></div>`+
+  const stage=ground?groundResearchStage(b):null;
+  document.getElementById('trSum').innerHTML=ground
+    ?`<div class="trhead"><b>${esc(b.name)}</b></div>`+groundTechRows(b,stage)
+    :`<div class="trhead"><b>${esc(b.name)}</b><span>出撃上限 ${branchCap(b)}隻${b.id==='was'?`・強襲母艦 ${mascCap()}隻`:''}</span></div>`+
     b.types.map(t=>`<div class="trrow"><span class="tname">${SHIP[t].name}</span>${RATED.map(k=>`<i>${STAT_NAME[k]} <em>${num(SHIP[t][k]*statRate(b,k))}</em></i>`).join('')}</div>`).join('')+
     crafts(b).map(c=>{ const o=craftOwner(c)||b; return `<div class="trrow"><span class="tname">${D.crafts[c].name}</span>${o===b?CRAFT_STATS.map(k=>`<i>${CRAFT_NAME[k]} <em>${num2(D.crafts[c][k]*craftRate(b,c,k))}</em></i>`).join(''):`<i>機体の研究は${esc(o.name)}</i>`}`+
       `<i>出撃 <em>${craftOut(b,c)}</em>隊</i><i>補給 <em>${num(D.crafts[c].rearm/craftTurn(b))}</em>秒</i></div>`; }).join('');
   /* the web: nodes at (col,row), a curve from each requirement to the node */
   const R=21, PADX=80, PADY=10;
   const NODES=nodesOf(b), ROWS=[...new Set(NODES.map(n=>n.row))].sort((x,y)=>x-y);
+  const findNode=id=>NODES.find(n=>n.id===id);
   const cols=Math.max(...NODES.map(n=>n.col))+1, rows=ROWS.length;
   /* the rows spread to fill the box's height (user 2026-11-05: more room between the rows), at least 84 apart */
   const RH=Math.min(130,Math.max(84,((document.getElementById('trScroll').clientHeight||480)-8-PADY*2-R*2-30)/Math.max(1,rows-1)));
@@ -630,17 +713,18 @@ function renderTech(){
   /* the lines (user decision 2026-11-06, 見本の案C「合流」): a smooth S curve from the right of the source to a point JOIN short of the
      node's left, then one straight stub into it, so the lines of a node's requirements meet there (#288 had straight runs and 45° slants) */
   const JOIN=30;
-  const edges=NODES.flatMap(n=>n.req.map(r=>{ const p=at(nodeById(r)), q=at(n), x1=p.x+R, j=q.x-R-JOIN, m=(x1+j)/2;
-    const st=nodeDone(b,nodeById(r))?(nodeDone(b,n)?'on':'ready'):'';
+  const edges=NODES.flatMap(n=>n.req.filter(findNode).map(r=>{ const p=at(findNode(r)), q=at(n), x1=p.x+R, j=q.x-R-JOIN, m=(x1+j)/2;
+    const st=nodeDone(b,findNode(r))?(nodeDone(b,n)?'on':'ready'):'';
     /* the deployment of the assault carriers sits below the tree: its long line from the first sortie-limit node goes round the left and
        bottom edges of the tree (rounded corners) instead of crossing it, into the node from below */
     const k=10, by=q.y+24;
     const d=n.deploy==='masc'&&r==='cap1'?`M${p.x-R} ${p.y}H${8+k}Q8 ${p.y} 8 ${p.y+k}V${by-k}Q8 ${by} ${8+k} ${by}H${q.x-k}Q${q.x} ${by} ${q.x} ${by-k}V${q.y+R}`
       :`M${x1} ${p.y}C${m} ${p.y} ${m} ${q.y} ${j} ${q.y}H${q.x-R}`;
     return `<path d="${d}" class="${st} ${techSel===n.id?'req':techSel===r?'next':''}"/>`; })).join('');
-  const selN=nodeById(techSel);
+  const selN=findNode(techSel);
+  const gTip=n=>Object.keys(n.add||{}).map(k=>GROUND_STAT_NAME[k]||k).join('・');
   const nodes=NODES.map(n=>{ const p=at(n), done=nodeDone(b,n), can=nodeOpen(b,n), sel=techSel===n.id, pre=selN&&selN.req.includes(n.id);
-    return `<button class="tn ${done?'done':can?'can':''} ${sel?'sel':''} ${pre?'pre':''}" data-node="${n.id}" style="left:${p.x}px;top:${p.y}px" aria-pressed="${sel}" title="${esc(nodeName(b,n))}　${done?'研究済み':`資金${nodeCost(b,n)}`}　${esc(effShort(b,n))}"><i class="orb">${icon(n.icon)}</i><b>${esc(nodeName(b,n))}</b></button>`; }).join('');
+    return `<button class="tn ${done?'done':can?'can':''} ${sel?'sel':''} ${pre?'pre':''}" data-node="${n.id}" style="left:${p.x}px;top:${p.y}px" aria-pressed="${sel}" title="${esc(nodeName(b,n))}　${done?'研究済み':`資金${nodeCost(b,n)}`}　${esc(ground?gTip(n):effShort(b,n))}"><i class="orb">${icon(n.icon)}</i><b>${esc(nodeName(b,n))}</b></button>`; }).join('');
   const cv=document.getElementById('trCv'), cw=PADX*2+(cols-1)*CW, ch=PADY*2+(rows-1)*RH+R*2+30;
   cv.style.width=cw+'px'; cv.style.height=ch+'px';
   /* a new branch starts fitted to the box (no vertical scroll); then it is dragged and zoomed freely (treeView) */
@@ -648,10 +732,11 @@ function renderTech(){
   cv.innerHTML=`<svg class="tedges" width="100%" height="100%" aria-hidden="true">${edges}</svg>${nodes}`;
   cv.querySelectorAll('[data-node]').forEach(x=>x.onclick=()=>{ if(treeDragged) return; techSel=x.dataset.node; renderTech(); });
   /* the chosen node */
-  const info=document.getElementById('tInfo'), n=nodeById(techSel);
+  const info=document.getElementById('tInfo'), n=findNode(techSel);
   info.hidden=!n; if(!n) return;
   const done=nodeDone(b,n), can=nodeOpen(b,n), cost=nodeCost(b,n);
-  const eff=n.deploy==='masc'?`強襲母艦を編成できるようになる（出撃上限 0 → 1隻。${esc(nodeName(b,nodeById('cap2')))}で2、${esc(nodeName(b,nodeById('cap3')))}で3）`:n.cap?`${esc(b.name)}の出撃上限 ${b.steps[n.cap-1].cap} → ${b.steps[n.cap].cap}隻`
+  const eff=ground?groundTechRows(b,done?groundResearchStage(b,null,n):stage,done?stage:groundResearchStage(b,n),true)
+    :n.deploy==='masc'?`強襲母艦を編成できるようになる（出撃上限 0 → 1隻。${esc(nodeName(b,nodeById('cap2')))}で2、${esc(nodeName(b,nodeById('cap3')))}で3）`:n.cap?`${esc(b.name)}の出撃上限 ${b.steps[n.cap-1].cap} → ${b.steps[n.cap].cap}隻`
     :n.add&&n.add.out?crafts(b).map(c=>{ const now=craftOut(b,c), from=done?now-1:now; return `${D.crafts[c].name} 同時に出撃できる隊　${from} → ${from+1}`; }).join('<br>')
     :n.add&&n.add.turn?crafts(b).map(c=>{ const C=D.crafts[c], from=craftTurn(b)-(done?n.add.turn:0), to=Math.min(1,from+n.add.turn);
       return `${C.name} 補給　${num(C.rearm/from)} → ${num(C.rearm/to)}秒、次の隊の発進間隔　${num(C.cd/from)} → ${num(C.cd/to)}秒`; }).join('<br>')
@@ -660,9 +745,9 @@ function renderTech(){
     :Object.keys(n.add).map(k=>{ const from=statRate(b,k)-(done?n.add[k]:0), to=Math.min(1,from+n.add[k]);
       return `${STAT_NAME[k]}　${b.types.map(t=>`${SHIP[t].name} ${num(SHIP[t][k]*from)} → ${num(SHIP[t][k]*to)}（+${num(SHIP[t][k]*(to-from))}）`).join('、')}`; }).join('<br>');
   /* prerequisites (all of them, marked done or not) and what this one leads to */
-  const reqs=n.req.length?n.req.map(r=>{ const x=nodeById(r), ok=nodeDone(b,x); return `<span class="${ok?'ok':'ng'}">${ok?'✓':'✗'} ${esc(nodeName(b,x))}</span>`; }).join(''):'<span class="ok">なし（最初から研究できる）</span>';
+  const reqs=n.req.length?n.req.map(r=>{ const x=findNode(r), ok=nodeDone(b,x); return `<span class="${ok?'ok':'ng'}">${ok?'✓':'✗'} ${esc(nodeName(b,x))}</span>`; }).join(''):'<span class="ok">なし（最初から研究できる）</span>';
   const leads=NODES.filter(c=>c.req.includes(n.id)).map(c=>esc(nodeName(b,c)));
-  info.innerHTML=`<button class="tx" id="tClose" aria-label="閉じる">×</button><div><b>${esc(nodeName(b,n))}</b><p>${eff}</p><p class="treq">前提の研究：${reqs}</p>${leads.length?`<p class="dim">この先：${leads.join('・')}</p>`:''}</div>`+
+  info.innerHTML=`<button class="tx" id="tClose" aria-label="閉じる">×</button><div><b>${esc(nodeName(b,n))}</b>${ground?eff:`<p>${eff}</p>`}<p class="treq">前提の研究：${reqs}</p>${leads.length?`<p class="dim">この先：${leads.join('・')}</p>`:''}</div>`+
     `<div class="tact">${done?'<em>研究済み</em>':`<span>資金 ${cost}</span><button id="tRes" ${can&&P.funds>=cost?'':'disabled'}>研究する</button>${can&&P.funds<cost?'<em class="dim">資金が足りません</em>':''}`}</div>`;
   document.getElementById('tClose').onclick=()=>{ techSel=null; renderTech(); };
   placeInfo();
@@ -1138,7 +1223,7 @@ const DATA_LISTS={
   ground:dataEntries(DATA_GROUPS)
 };
 const dataState={force:'space',space:{unit:'cv',team:0,motion:'stop',height:'low',research:'now'},
-  ground:{unit:'infantry',team:0,motion:'stop',height:'walk',research:'now'}};
+  ground:{unit:'infantry',team:0,motion:'stop',height:'walk',research:'max'}};
 const dataNum=n=>n.toLocaleString('ja-JP',{maximumFractionDigits:2});
 const dataStat=(code,label,value,max,unit='',shown=dataNum(value))=>({code,label,value,max,unit,shown});
 const dataValue=s=>s.unit?`${s.shown} ${s.unit}`:s.shown;
@@ -1162,18 +1247,21 @@ const dataGroundArmorMax=Math.max(...groundTypes.flatMap(t=>dataArmorParts(t.arm
 const dataGroundSpeedKmh=speed=>String(Math.round(speed*15));
 
 function groundDataInfo(id,state,side){
-  const rules=DATA_GROUND,unit={groundKind:id,side},t=groundUnitRules(unit,rules);
+  const unit={groundKind:id,team:state.team,groundTechStage:state.research==='initial'?0:1};
+  const rules=groundRulesFor(unit,DATA_GROUND),t=groundUnitRules(unit,DATA_GROUND);
   const wasAir=id==='was'&&state.height!=='walk', lowWas=wasAir&&state.height==='low';
   const aircraft=DATA_GROUPS.at(-1)[3].includes(id);
   const cruise=rules.airCombat.cruiseKmSec[id];
-  const flight=wasAir?groundWasFlightRules(unit,rules):null;
+  const flight=wasAir?groundWasFlightRules(unit,DATA_GROUND):null;
   const speed=flight?flight.speed[state.height]:cruise?cruise*GROUND_SCALE:t.speed;
   const ratedSpeed=dataStat('SPD','速さ',speed,dataGroundSpeedMax,'km/h',dataGroundSpeedKmh(speed));
   const move=[ratedSpeed,dataStat('HP','耐久',t.hp,dataGroundHpMax)];
   const armor=dataArmorParts(t.armor).map((v,i)=>dataStat(['ARM-F','ARM-S','ARM-T'][i],
     '装甲 '+['前','横','上'][i],v??0,dataGroundArmorMax,'',v===undefined?'—':dataNum(v)));
   if(t.armor!==undefined) move.push(...armor);
-  if(id==='was'){
+  if(t.armor?.shapedFront!=null)move.push(dataStat('ARM-SH','装甲 前（成形炸薬）',t.armor.shapedFront,
+    DATA_GROUND.unitTypes[id].armor.shapedFront));
+  if(t.evasion!=null){
     const evasion=flight?.evasion??t.evasion;
     move.push(dataStat('EVA','回避',evasion,1,'%',dataNum(evasion*100)));
   }
@@ -1195,10 +1283,15 @@ function groundDataInfo(id,state,side){
   const count=spec.offsets.length, people=DATA_GROUPS[0][3].includes(id)||id==='mechanicalAssault';
   const org=[['1小隊',count+(aircraft||id==='was'?'機':people?'人':'両')],['補給の重さ',rules.supplyWeight[id]],
     ['士気の最大',Math.round(rules.supply.max*(rules.supply.moraleMax[id]??1))]];
+  if(t.countermeasures)org.push(['フレア',t.countermeasures.flaresPerAircraft+' 発 / 機']);
   const weapons=t.weapons?.map(w=>[w.power,w.pen,`${w.airOnly?'対空':w.air||w.wasCannon?'地上・空':'地上'}${w.top?'・上から':''}`])||[];
   const strikeOnly=id==='guidedRocket'||id==='supportAircraft';
-  if(strikeOnly) weapons.push([t.dmg*(rules.strike[id].dmgScale??1),'—','地点攻撃']);
+  if(strikeOnly) weapons.push([rules.strike[id].damagePerBody??t.dmg*(rules.strike[id].dmgScale??1),'—','地点攻撃']);
   if(id==='fighter') weapons.push([t.dmg,'—','対空']);
+  if(t.infraredRangeKm)weapons.push([rules.infrared.damagePerBody,'—','赤外線ミサイル']);
+  if(t.bombs)weapons.push([t.bombs.damagePerBody,'—','誘導爆弾']);
+  const drone=id==='scout'?groundDroneSpec(unit,DATA_GROUND):null;
+  if(drone)weapons.push([drone.weapon.power,drone.weapon.pen,'ドローン自爆']);
   const pose=id==='was'&&wasAir?(state.motion==='fire'?'wasFlyFire':state.motion==='move'?'wasFlyMarch':'wasFly')
     :state.motion==='move'?spec.move[id==='was'?spec.cycle:0]||spec.key
     :state.motion==='fire'&&id==='was'?'wasFire':spec.key;
@@ -1213,7 +1306,7 @@ function groundDataInfo(id,state,side){
     const [chainGun,cannon,missiles]=t.weapons;
     desc+=`${chainGun.name}・${cannon.name}・${missiles.name}を装備。ミサイルは${missiles.rounds}発を${missiles.roundInterval}秒間隔で発射し、${missiles.reloadSec}秒で再装填する。`;
   }
-  return {desc,move,see,rings,armor,org,weapons,model,motionNote};
+  return {desc,move,see,rings,armor,org,weapons,model,motionNote,drone};
 }
 
 function spaceDataInfo(id,state,side){
@@ -1305,13 +1398,13 @@ function dataStatRows(stats){
 function dataSpecs(entry,file,info,ground){
   const plot=(en,ja,svg)=>`<div>${dataCaption(en,ja)}<div class="ud-plot">${svg}</div></div>`;
   const weapons=ground?(info.weapons.length?`<table class="ud-weapons"><thead><tr><th>威力</th><th>貫通</th><th>向き</th></tr></thead>
-    <tbody>${info.weapons.map(row=>`<tr>${row.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`:'—')
+    <tbody>${info.weapons.map(row=>`<tr>${row.map(v=>`<td>${esc(typeof v==='number'?dataNum(v):v??'—')}</td>`).join('')}</tr>`).join('')}</tbody></table>`:'—')
     :`${dataStatRows(info.arms)}${info.weapon?`<dl class="ud-pairs"><dt>主砲</dt><dd>${info.weapon.effect==='beam'?'ビーム':esc(info.weapon.effect)}・${info.weapon.every}秒ごと</dd></dl>`:''}`;
   const notes=info.notes||[info.motionNote].filter(Boolean);
-  const drone=DATA_GROUND.combat.drone;
-  const scout=entry.id==='scout'?`<div class="ud-drone">${dataCaption('DRONE','ドローン')}
+  const drone=info.drone;
+  const scout=drone?`<div class="ud-drone">${dataCaption('DRONE','ドローン')}
     <p>生き残った小隊ごとに、光ファイバードローン ${drone.airframes} 機を1駒として打ち上げる。旋回偵察・帰還・自爆を指示できる。</p>
-    <p>行動半径 ${drone.rangeKm} km（将来の研究で最大 ${drone.researchRangeKm} km）・電池 ${drone.batterySec*DATA_GROUND.clock.minutesPerSecond} 分（作戦の時計）</p></div>`:'';
+    <p>行動半径 ${dataNum(drone.rangeKm)} km・電池 ${drone.batterySec*DATA_GROUND.clock.minutesPerSecond} 分（作戦の時計）</p></div>`:'';
   return `<section class="ud-plate ud-sheet">
     ${dataCaption('SPEC','諸元',file)}
     <div class="ud-english">${entry.code} — ${DATA_EN[entry.id]}</div>
@@ -1355,8 +1448,8 @@ function dataModelPanel(entry,state,team,ground){
       ${select('motion','MOTION','動き',[['stop','停止'],['move','移動'],['fire','射撃']])}
       ${heights?select('height','HEIGHT','高さ',heights):''}
       ${select('team','SIDE','陣営',DATA_TEAMS.map((t,i)=>[i,t.name,dataDot(t)]))}
-      ${select('research','TECH','研究',[['now','今'],['max','最大','',ground]])}
-      <p class="ud-note">${ground?'地上の研究は第二章から（今は「今」だけ）':'自分で編成した艦は最大の3割から始まる'}</p>
+      ${select('research','TECH','研究',[[ground?'initial':'now',ground?'初期':'今'],['max','最大']])}
+      ${ground?'':'<p class="ud-note">自分で編成した艦は最大の3割から始まる</p>'}
     </div></section></aside>`;
 }
 
@@ -1552,7 +1645,10 @@ function onKey(e){
   if(b&&!b.disabled){ e.preventDefault(); b.click(); }
 }
 window.WOS_MENU={ autoReturn:()=>dbg.autoReturn, setAutoReturn(value){dbg.autoReturn=!!value;persistDbg();renderDebug();}, setAuto(value){dbg.auto=!!value;persistDbg();renderDebug();}, setReveal(value){dbg.reveal=!!value;persistDbg();renderDebug();}, open(){ menu.hidden=false; show('title'); }, onEnd, onKey,
-  groundConfig(cfg){ return {...cfg,groundOrg:GROUND.normalize(save.groundOrg)}; } };
+  groundConfig(cfg){
+    return {...cfg,groundOrg:cfg.groundOrg===undefined?GROUND.normalize(save.groundOrg):cfg.groundOrg,
+      groundResearch:cfg.groundResearch??groundResearchStages()};
+  } };
 render();
 {const groundPreview=new URLSearchParams(location.search).get('ground'),previewOps={exercise2:'groundExercise2',field150:'groundfield150',field300:'groundfield300'};if(previewOps[groundPreview])window.WOS.start({op:previewOps[groundPreview]});}
 })();

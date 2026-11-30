@@ -97,7 +97,7 @@ function groundInfraredStep(){
   }
 }
 function groundInfraredFire(f,targets,aa=false){
-  const rules=groundRuleSet(),unit=groundUnitRules(f,rules),weapon=rules.infrared,range=unit.infraredRangeKm*GROUND_SCALE;
+  const rules=groundRuleSet(),unit=groundUnitRules(f,rules),weapon=groundRulesFor(f,rules).infrared,range=unit.infraredRangeKm*GROUND_SCALE;
   const ready=f.bodies.map((body,i)=>({body,i})).filter(({body})=>groundMissileReady(body));
   if(!ready.length)return;
   const candidates=targets.filter(t=>groundInfraredTarget(f,t)&&groundBodiesWithinReach(f,t,range));
@@ -169,7 +169,7 @@ function groundAACompanyFire(f,candidates){
     f.groundAATarget=aim.t;
     const hit=aim.hits[i];if(!hit)continue;
     const weapon=groundDirectWeapon(f,aim.t,true,gun,hit);
-    gun.aaT=groundWeaponInterval(weapon);
+    gun.aaT=groundWeaponInterval(weapon,f);
     f.groundAAResolving=aim.t;
     try{groundBodyDirectShot(f,i,aim.t,hit,true,weapon);}finally{f.groundAAResolving=null;}
   }
@@ -223,7 +223,7 @@ function groundAutoAAStep(dt,wasClocksAdvanced=false){
     // 対空の時計を先に進め、同期callbackでも同じ迎撃を重複発射しない。
     const hit=groundUsesFlightBodies(f,target)?groundBodyTarget(f,0,target,groundAARange(f,target),true):null;
     const weapon=groundDirectWeapon(f,target,true,null,hit);
-    f.groundAATimer=groundWeaponInterval(weapon);
+    f.groundAATimer=groundWeaponInterval(weapon,f);
     f.groundAAResolving=target;
     try{
       groundVisualDirect(f,0,target,hit?.j??0,hit?.from??f.pos,hit?.pos??target.pos,true,weapon);

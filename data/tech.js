@@ -15,10 +15,77 @@ WOS_DATA.reward={replay:1/6, exercise:2/3};
    決まった艦隊（ストーリーの作戦、友軍、クイック出撃）と敵には効かない。敵は作戦ごとの強さで、章が進むと強くなる */
 WOS_DATA.techStat={base:.3};
 
-/* 技術ツリーのタブ。地上軍は将来入れる（今は中身なし） */
+/* 技術ツリーの軍種タブ。 */
 WOS_DATA.techForces=[
   {id:'space',  name:'宇宙軍'},
-  {id:'ground', name:'地上軍', soon:'地上戦（第二章〜）で導入予定。'},
+  {id:'ground', name:'地上軍'},
+];
+
+// 地上軍は10兵科タブごとに研究を保存する（宇宙と同じ縮尺: 横7列・能力ごとの系統＋兵科固有系統）。節点名・進み幅・費用は仮。
+WOS_DATA.groundBranches=[
+  {id:'ground-infantry',       name:'強化歩兵',           gun:'携帯火器',       costMul:1,   types:['infantry','commando']},
+  {id:'ground-heavy-infantry', name:'重歩兵・突撃兵',     gun:'重火器',         costMul:1.2, types:['heavyInfantry','mechanicalAssault']},
+  {id:'ground-tank',           name:'主力戦車',           gun:'戦車砲',         costMul:1.5, types:['vehicle']},
+  {id:'ground-apc',            name:'装甲兵員輸送車',     gun:'車載火器',       costMul:1.2, types:['apc']},
+  {id:'ground-artillery',      name:'砲兵・防空',         gun:'砲兵・対空火器', costMul:1.5, types:['artillery','guidedRocket','mobileAA']},
+  {id:'ground-scout',          name:'斥候',               gun:'偵察装備',       costMul:1,   types:['scout']},
+  {id:'ground-support',        name:'工兵・補給',         gun:'支援装備',       costMul:1,   types:['engineer','supply']},
+  {id:'ground-was',            name:'陸戦型 W.A.S.',      gun:'W.A.S.兵装',     costMul:2,   types:['was']},
+  {id:'ground-air-combat',     name:'戦闘機・攻撃機',     gun:'航空兵装',       costMul:1.8, types:['fighter','attack']},
+  {id:'ground-air-support',    name:'広域戦略支援航空機', gun:'戦略爆装',       costMul:2,   types:['supportAircraft']}
+];
+// add は各能力の研究段階（0〜1）の加算。同じ能力の合計が 1.0 になるように置く（数値・名前・費用は仮）。
+const GROUND_PEN_BRANCHES=['ground-infantry','ground-heavy-infantry','ground-tank','ground-apc','ground-artillery','ground-scout','ground-support','ground-was','ground-air-combat'];
+const GROUND_ARMOR_BRANCHES=['ground-infantry','ground-heavy-infantry','ground-tank','ground-apc','ground-artillery','ground-scout','ground-support','ground-was'];
+WOS_DATA.groundTechTree=[
+  // 火力（威力・固定打撃: 最大の 0.35 → 1.0）
+  {id:'pow1', name:'38式 {gun}',             icon:'g_power',  col:0, row:0, req:[],                add:{power:.15}, cost:70},
+  {id:'pow2', name:'42式改 {gun}',           icon:'g_power',  col:2, row:0, req:['pow1'],          add:{power:.2},  cost:160},
+  {id:'pow3', name:'45式 高出力{gun}',       icon:'g_power',  col:4, row:0, req:['pow2','rof2'],   add:{power:.3},  cost:290},
+  {id:'pow4', name:'試製47式 {gun}',         icon:'g_power',  col:6, row:0, req:['pow3','mob2'],   add:{power:.35}, cost:500},
+  // 貫通（最大の 0.35 → 1.0）
+  {id:'pen1', name:'38式 徹甲弾芯',          icon:'g_pen',    col:0, row:1, req:[],                only:GROUND_PEN_BRANCHES,   add:{pen:.15},   cost:70},
+  {id:'pen2', name:'42式 強化貫通弾',        icon:'g_pen',    col:2, row:1, req:['pen1','pow1'],   only:GROUND_PEN_BRANCHES,   add:{pen:.2},    cost:160},
+  {id:'pen3', name:'45式 複合徹甲弾',        icon:'g_pen',    col:4, row:1, req:['pen2','rof2'],   only:GROUND_PEN_BRANCHES,   add:{pen:.3},    cost:290},
+  {id:'pen4', name:'試製47式 超高速弾芯',    icon:'g_pen',    col:6, row:1, req:['pen3','pow3'],   only:GROUND_PEN_BRANCHES,   add:{pen:.35},   cost:500},
+  // 射撃速度・装填（fireEvery 1.5→1.0 / 地点攻撃 reload 1.5倍→1倍）
+  {id:'rof1', name:'40式 射撃統制',          icon:'g_rof',    col:1, row:2, req:['pow1'],          add:{rof:.3},    cost:110},
+  {id:'rof2', name:'44式 自動装填機構',      icon:'g_rof',    col:3, row:2, req:['rof1','mob1'],   add:{rof:.35},   cost:220},
+  {id:'rof3', name:'46式 統合火器管制',      icon:'g_rof',    col:5, row:2, req:['rof2','pow3'],   add:{rof:.35},   cost:380},
+  // 耐久（最大の 0.35 → 1.0）
+  {id:'hp1',  name:'38式 構造補強',          icon:'g_hp',     col:0, row:3, req:[],                add:{hp:.15},    cost:70},
+  {id:'hp2',  name:'42式 耐衝フレーム',      icon:'g_hp',     col:2, row:3, req:['hp1'],           add:{hp:.2},     cost:160},
+  {id:'hp3',  name:'45式 冗長設計',          icon:'g_hp',     col:4, row:3, req:['hp2','mob1'],    add:{hp:.3},     cost:290},
+  {id:'hp4',  name:'試製47式 統合抗堪構造',  icon:'g_hp',     col:6, row:3, req:['hp3','mob2'],    add:{hp:.35},    cost:500},
+  // 装甲（最大の 0.35 → 1.0）
+  {id:'arm1', name:'38式 複合装甲板',        icon:'g_armor',  col:0, row:4, req:[],                only:GROUND_ARMOR_BRANCHES, add:{armor:.15}, cost:70},
+  {id:'arm2', name:'42式 積層装甲',          icon:'g_armor',  col:2, row:4, req:['arm1','hp1'],    only:GROUND_ARMOR_BRANCHES, add:{armor:.2},  cost:160},
+  {id:'arm3', name:'45式 反応装甲改修',      icon:'g_armor',  col:4, row:4, req:['arm2','hp2'],    only:GROUND_ARMOR_BRANCHES, add:{armor:.3},  cost:290},
+  {id:'arm4', name:'試製47式 超重複合装甲',  icon:'g_armor',  col:6, row:4, req:['arm3','hp3'],    only:GROUND_ARMOR_BRANCHES, add:{armor:.35}, cost:500},
+  // 機動・回避（速さ・回避: 最大の 0.75 → 1.0）
+  {id:'mob1', name:'40式 動力改修',          icon:'g_mob',    col:1, row:5, req:['hp1'],           add:{mob:.3},    cost:110},
+  {id:'mob2', name:'44式 高出力駆動系',      icon:'g_mob',    col:3, row:5, req:['mob1','hp2'],    add:{mob:.35},   cost:220},
+  {id:'mob3', name:'46式 高機動改修',        icon:'g_mob',    col:5, row:5, req:['mob2','rof2'],   add:{mob:.35},   cost:380},
+  // 兵科固有: 砲爆撃の爆風半径（0.5倍 → 1.0倍）
+  {id:'blast1',  name:'40式 広域炸薬',             icon:'g_blast',  col:1, row:6, req:['pow1'],            only:['ground-tank','ground-artillery','ground-was','ground-air-support'], add:{blast:.3},      cost:110},
+  {id:'blast2',  name:'44式 高威力榴弾',           icon:'g_blast',  col:3, row:6, req:['blast1','rof1'],   only:['ground-tank','ground-artillery','ground-was','ground-air-support'], add:{blast:.35},     cost:220},
+  {id:'blast3',  name:'46式 精密面制圧弾',         icon:'g_blast',  col:5, row:6, req:['blast2','rof2'],   only:['ground-tank','ground-artillery','ground-was','ground-air-support'], add:{blast:.35},     cost:380},
+  // 兵科固有: 無誘導ロケット斉射間隔（0.5 → 0.25秒）
+  {id:'volley1', name:'40式 連続点火装置',         icon:'g_volley', col:1, row:7, req:['rof1'],            only:['ground-artillery'], add:{volley:.3},     cost:110},
+  {id:'volley2', name:'44式 高速斉射管制',         icon:'g_volley', col:3, row:7, req:['volley1','rof2'],  only:['ground-artillery'], add:{volley:.35},    cost:220},
+  {id:'volley3', name:'46式 瞬時面制圧斉射',       icon:'g_volley', col:5, row:7, req:['volley2','pow3'],  only:['ground-artillery'], add:{volley:.35},    cost:380},
+  // 兵科固有: 斥候ドローン行動半径（15 → 50 km）
+  {id:'drone1',  name:'40式 長尺光ファイバー',     icon:'g_drone',  col:1, row:6, req:['mob1'],            only:['ground-scout'], add:{drone:.3},      cost:110},
+  {id:'drone2',  name:'44式 中継制御装置',         icon:'g_drone',  col:3, row:6, req:['drone1','mob2'],   only:['ground-scout'], add:{drone:.35},     cost:220},
+  {id:'drone3',  name:'46式 広域ドローン管制',     icon:'g_drone',  col:5, row:6, req:['drone2','rof2'],   only:['ground-scout'], add:{drone:.35},     cost:380},
+  // 兵科固有: 工兵の仮設橋の耐久（0.35 → 1.0）
+  {id:'bridge1', name:'40式 強化橋桁',             icon:'g_bridge', col:1, row:6, req:['hp1'],             only:['ground-support'], add:{bridge:.3},     cost:110},
+  {id:'bridge2', name:'44式 迅速架橋材',           icon:'g_bridge', col:3, row:6, req:['bridge1','hp2'],   only:['ground-support'], add:{bridge:.35},    cost:220},
+  {id:'bridge3', name:'46式 重車両対応橋',         icon:'g_bridge', col:5, row:6, req:['bridge2','hp3'],   only:['ground-support'], add:{bridge:.35},    cost:380},
+  // 兵科固有: 広域戦略支援航空機の爆弾数（4→6）・フレア数（3→9）
+  {id:'supair1', name:'40式 増槽・懸架改修',       icon:'g_supair', col:1, row:7, req:['hp1'],             only:['ground-air-support'], add:{supportAir:.3},  cost:110},
+  {id:'supair2', name:'44式 大容量爆弾倉・フレア', icon:'g_supair', col:3, row:7, req:['supair1','mob1'],  only:['ground-air-support'], add:{supportAir:.35}, cost:220},
+  {id:'supair3', name:'46式 戦略兵装パック',       icon:'g_supair', col:5, row:7, req:['supair2','mob2'],  only:['ground-air-support'], add:{supportAir:.35}, cost:380},
 ];
 
 /* 宇宙軍の技術ツリー（どの兵科も同じ形。名前の {gun} は兵科の主兵装の名前に置き換わる）。年は A.E.（開戦は A.E.45）。

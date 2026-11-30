@@ -79,7 +79,12 @@ function groundSortieForces(operation,value,battalionIds){
 // 宇宙の部隊選択も従来どおり返す。state.js に地上用の分かれ目を増やさない。
 function groundResolveForces(operation,cfg){
   const sortie=operation.ground&&!operation.groundDrill&&operation.forces!=='fixed'&&!(cfg?.fleets?.length)?groundSortieForces(operation,cfg?.groundOrg,cfg?.groundBattalions):null;
-  const spec=operation.groundDrill?operation.quick:sortie?sortie.fleets:cfg?.fleets?.length?cfg.fleets:operation.quick;
+  let spec=operation.groundDrill?operation.quick:sortie?sortie.fleets:cfg?.fleets?.length?cfg.fleets:operation.quick;
+  // 既存の段階指定なしの演習は最大。自編成の通常出撃だけ保存済みの研究を使う。
+  const research=cfg?.groundResearch;
+  if(sortie&&research&&(operation.stage!=null||operation.chapter)&&cfg?.groundStage==null&&cfg?.stage==null){
+    spec=spec.map(f=>({...f,groundTechStage:research[f.groundKind]}));
+  }
   return {fleets:operation.ground?spec.map(groundUnitSpec):spec,
     enemies:operation.ground?operation.enemies.map(groundUnitSpec):operation.enemies,
     org:sortie?.org||(operation.ground&&cfg?.quickOrg?'quick':null),supplyPenalty:sortie?.load.penaltyPercent??0};

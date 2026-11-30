@@ -177,8 +177,9 @@ function groundAirPatrolCreate(keys,members,previous=null){
   color:previous?.color||null,npc:previous?.npc||false};
  // 機種ごとの最低速〜最高速に共通部分がある隊は、同じ基準速度で周回する。
  const rules=groundRuleSet().airCombat,groups=[];
- for(const f of [...members].sort((a,b)=>rules.cruiseKmSec[a.groundKind]-rules.cruiseKmSec[b.groundKind])){
-  const cruise=rules.cruiseKmSec[f.groundKind]*GROUND_SCALE;
+ const cruiseOf=f=>groundRulesFor(f).airCombat.cruiseKmSec[f.groundKind]*GROUND_SCALE;
+ for(const f of [...members].sort((a,b)=>cruiseOf(a)-cruiseOf(b))){
+  const cruise=cruiseOf(f);
   const min=cruise*rules.minSpeedFactor,max=cruise*rules.maxSpeedFactor;
   let group=groups.at(-1);
   if(!group||min>=group.max){group={min,max,cruise,members:[]};groups.push(group);}

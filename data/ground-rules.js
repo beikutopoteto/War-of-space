@@ -261,7 +261,7 @@ window.WOS_GROUND_RULES = {
       // ユーザー決定 2026-11-29: 1通過で歩兵3〜4体。威力80・貫通80・4連射は仮。
       weapons:[{power:80,pen:80,soft:2,morale:1.5,top:true,burstsPerPass:4}]},
     supportAircraft:{name:'広域戦略支援航空機',speed:5,range:20,hp:70,evasion:.15,dmg:16,fireRangesKm:{ground:0,air:0}, // 固定射程なし。段階7の実高度・速度から投下進入を計画（索敵はsightで独立）
-      countermeasures:{flaresPerAircraft:9,flareDecoyChance:.7,dircmDamageFactor:.5,initial:{flaresPerAircraft:3}}}, // ユーザー決定 2026-11-29: フレアは最大強化で9（研究の前3。initial は将来の研究用）
+      countermeasures:{flaresPerAircraft:9,flareDecoyChance:.7,dircmDamageFactor:.5,initial:{flaresPerAircraft:3}}}, // ユーザー決定 2026-11-29: フレアは最大強化で9、研究前は3
     // directFirst: 直接射撃を主とする。間接射撃は地点攻撃の命令のときだけ撃ち（自動交戦・攻撃の命令・敵の自動の地点攻撃では撃たない）、
     // 攻撃の命令と NPC の助攻では直接射撃の距離まで近づく（ユーザー決定 2026-11-19）
     // 共和国（ユーザー決定 2026-11-29）。装甲と耐久は 2026-11-27 の値。
@@ -347,6 +347,114 @@ window.WOS_GROUND_DEFAULT_COMPANIES = [
 ];
 
 let groundRuleCache=null;
+const GROUND_REPUBLIC_LAND=new Set(['infantry','heavyInfantry','commando','mechanicalAssault','vehicle','apc','artillery','guidedRocket','mobileAA','scout','engineer','supply']);
+const GROUND_TECH_KEYS=['power','pen','hp','armor','rof','mob','blast','volley','drone','bridge','supportAir'];
+const GROUND_STRIKE_STAGE_KEY={reload:'rof',radius:'blast',burstInterval:'volley',bombsPerPass:'supportAir'};
+const groundStageCache=new WeakMap(), groundRepublicCache=new WeakMap();
+const clampGroundStage=stage=>Number.isFinite(stage)?Math.max(0,Math.min(1,stage)):1;
+const groundQuantityRate=stage=>.35+.65*clampGroundStage(typeof stage==='object'&&stage?stage.power??stage.default:stage);
+const groundMobilityRate=stage=>.75+.25*clampGroundStage(typeof stage==='object'&&stage?stage.mob??stage.default:stage);
+function groundNormalizeStage(stage){
+  if(stage&&typeof stage==='object'){
+    const fallback=clampGroundStage(stage.default??0),out={};
+    let allMax=true;
+    for(const k of GROUND_TECH_KEYS){
+      const v=clampGroundStage(stage[k]??fallback);
+      out[k]=Math.round(v*1e4)/1e4;
+      if(out[k]<1)allMax=false;
+    }
+    return allMax?1:out;
+  }
+  const v=Math.round(clampGroundStage(stage)*1e4)/1e4;
+  if(v===1)return 1;
+  return Object.fromEntries(GROUND_TECH_KEYS.map(k=>[k,v]));
+}
+function groundStageKey(s){
+  return s===1?'1':GROUND_TECH_KEYS.map(k=>s[k]).join(',');
+}
+function groundBattleStage(){
+  const cfg=typeof lastCfg==='undefined'?null:lastCfg;
+  const operation=typeof op==='undefined'?null:op;
+  return clampGroundStage(cfg?.groundStage??cfg?.stage??operation?.stage);
+}
+function groundScaleFields(spec,keys,rate){
+  const out={...spec};
+  for(const key of keys)if(typeof spec[key]==='number')out[key]=spec[key]*rate;
+  return out;
+}
+function groundScaleRecord(spec,rate){
+  return Object.fromEntries(Object.entries(spec).map(([key,value])=>[key,value*rate]));
+}
+function groundStageInitial(spec,stage,integerKeys=[],keyMap=null){
+  const out={...spec};
+  for(const [key,initial] of Object.entries(spec.initial||{})){
+    const t=typeof stage==='object'&&stage?(stage[keyMap?.[key]??key]??stage.default??0):stage;
+    const value=initial+(spec[key]-initial)*clampGroundStage(t);
+    out[key]=integerKeys.includes(key)?Math.round(value):value;
+  }
+  return out;
+}
+function groundStageUnit(spec,s){
+  const hpRate=groundQuantityRate(s.hp),powRate=groundQuantityRate(s.power),penRate=groundQuantityRate(s.pen);
+  const armRate=groundQuantityRate(s.armor),mobRate=groundMobilityRate(s.mob);
+  const out={...spec};
+  if(typeof spec.hp==='number')out.hp=spec.hp*hpRate;
+  if(typeof spec.dmg==='number')out.dmg=spec.dmg*powRate;
+  for(const key of ['speed','evasion','cannonMaxEvasion'])if(spec[key]!=null)out[key]=spec[key]*mobRate;
+  if(spec.armor!=null)out.armor=typeof spec.armor==='number'?spec.armor*armRate:groundScaleRecord(spec.armor,armRate);
+  if(spec.weapons)out.weapons=spec.weapons.map(w=>{
+    const nw={...w};
+    if(typeof w.power==='number')nw.power=w.power*powRate;
+    if(typeof w.pen==='number')nw.pen=w.pen*penRate;
+    return nw;
+  });
+  if(spec.flight)out.flight=groundStageFlight(spec.flight,mobRate);
+  if(spec.bombs)out.bombs=groundScaleFields(spec.bombs,['damagePerBody'],powRate);
+  if(spec.countermeasures?.initial)out.countermeasures=groundStageInitial(spec.countermeasures,s.supportAir,['flaresPerAircraft']);
+  return out;
+}
+function groundStageFlight(flight,rate){
+  return {...groundScaleFields(flight,['evasion'],rate),speed:groundScaleRecord(flight.speed,rate)};
+}
+// 作戦の上書きを重ねた表から段階別の表を作る。同じ表と段階は戦闘中に共有する。
+function groundStageRules(stage,base=groundRuleSet()){
+  const s=groundNormalizeStage(stage);
+  if(s===1)return base;
+  const cacheKey=groundStageKey(s);
+  let stages=groundStageCache.get(base);
+  if(!stages)groundStageCache.set(base,stages=new Map());
+  if(stages.has(cacheKey))return stages.get(cacheKey);
+  const powRate=groundQuantityRate(s.power),mobRate=groundMobilityRate(s.mob),bridgeRate=groundQuantityRate(s.bridge);
+  const strike={...base.strike};
+  for(const [kind,spec] of Object.entries(strike)){
+    if(spec?.initial)strike[kind]=groundStageInitial(spec,s,['bombsPerPass'],GROUND_STRIKE_STAGE_KEY);
+  }
+  if(strike.supportAircraft)strike.supportAircraft=groundScaleFields(strike.supportAircraft,['damagePerBody'],powRate);
+  const rules={...base,strike,
+    unitTypes:Object.fromEntries(Object.entries(base.unitTypes).map(([kind,spec])=>[kind,spec&&groundStageUnit(spec,s)])),
+    earthWas:groundStageUnit(base.earthWas,s),wasFlight:groundStageFlight(base.wasFlight,mobRate),
+    wasCombat:{...base.wasCombat,dogfight:groundScaleFields(base.wasCombat.dogfight,['cannonMaxEvasion'],mobRate)},
+    airCombat:{...base.airCombat,cruiseKmSec:groundScaleRecord(base.airCombat.cruiseKmSec,mobRate)},
+    bands:groundStageInitial(base.bands,s.rof),
+    infrared:groundScaleFields(base.infrared,['damagePerBody'],powRate),
+    engineering:groundScaleFields(base.engineering,['hp'],bridgeRate)
+  };
+  stages.set(cacheKey,rules);
+  return rules;
+}
+const groundStageOf=f=>f?.groundTechStage!==undefined?groundNormalizeStage(f.groundTechStage):groundNormalizeStage(groundBattleStage());
+const groundRulesFor=(f,base=groundRuleSet())=>groundStageRules(groundStageOf(f),base);
+const groundRepublic=f=>(f?.side??(f?.team===1?'mars':'earth'))==='mars';
+function groundDroneRangeKm(f,base=groundRuleSet()){
+  const {rangeKm,researchRangeKm}=base.combat.drone,s=groundStageOf(f),t=s===1?1:s.drone;
+  return rangeKm+(researchRangeKm-rangeKm)*t;
+}
+function groundDroneSpec(f,base=groundRuleSet()){
+  const drone=base.combat.drone,s=groundStageOf(f),powT=s===1?1:s.power,penT=s===1?1:s.pen;
+  return {...drone,rangeKm:groundDroneRangeKm(f,base),
+    weapon:{...drone.weapon,power:drone.weapon.power*groundQuantityRate(powT)*(groundRepublic(f) ? .8 : 1),
+      pen:drone.weapon.pen*groundQuantityRate(penT)}};
+}
 // 読み取り時は重ね直さない。setup前の確認では、作戦・地形の切替時に初期化する。
 function groundRuleSet(){
   const operation=typeof op!=='undefined'?op:null;
@@ -357,12 +465,20 @@ function groundRuleSet(){
 }
 function groundUnitRules(f,rules=groundRuleSet()){
   const kind=f?.groundKind;
-  if(kind==='was'&&(f.side??(f.team===1?'mars':'earth'))==='earth')return rules.earthWas;
-  return rules.unitTypes[kind];
+  const stageRules=groundRulesFor(f,rules),republic=groundRepublic(f);
+  if(kind==='was'&&!republic)return stageRules.earthWas;
+  const unit=stageRules.unitTypes[kind];
+  if(!unit||!republic||!GROUND_REPUBLIC_LAND.has(kind))return unit;
+  if(!groundRepublicCache.has(unit)){
+    const scaled=groundScaleFields(unit,['hp','dmg'],.8);
+    if(unit.weapons)scaled.weapons=unit.weapons.map(w=>groundScaleFields(w,['power'],.8));
+    groundRepublicCache.set(unit,scaled);
+  }
+  return groundRepublicCache.get(unit);
 }
 // 陣営で変わる飛行性能。高度・遷移時間・消費などは共通の wasFlight を使う。
 function groundWasFlightRules(f,rules=groundRuleSet()){
-  return groundUnitRules(f,rules).flight??rules.wasFlight;
+  return groundUnitRules(f,rules).flight??groundRulesFor(f,rules).wasFlight;
 }
 // 開始・やり直しは引数なし。天候等の変化時は、その時点の変更一式を渡す。
 // オブジェクトは深く重ね、配列とnullは置換する。入力の規則・上書きは変更しない。

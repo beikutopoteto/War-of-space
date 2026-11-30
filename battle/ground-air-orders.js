@@ -142,7 +142,7 @@ function groundAirInwardYaw(b){
  return Math.atan2((center?.x||0)-b.pos.x,(center?.z||0)-b.pos.z);
 }
 function groundAirSquadTrack(f){
- const rules=groundRuleSet().airCombat,existing=f.groundAirSquad;
+ const rules=groundRulesFor(f).airCombat,existing=f.groundAirSquad;
  const yaw=Math.atan2(f.heading.x,f.heading.z),support=f.groundKind==='supportAircraft';
  if(!existing){
   const cruise=rules.cruiseKmSec[f.groundKind]*GROUND_SCALE,[minG,maxG]=rules.turnLoadG[f.groundKind];
@@ -238,7 +238,7 @@ function groundAirStartTransit(f,state,dest,spawn=null){
 
 function groundAirTransitStep(f,dt){
  if(!(Number.isFinite(dt)&&dt>0))return true;
- const {dest,yaw}=f.groundAirTransit,rules=groundRuleSet().airCombat;
+ const {dest,yaw}=f.groundAirTransit,rules=groundRulesFor(f).airCombat;
  const cruise=rules.cruiseKmSec[f.groundKind]*GROUND_SCALE;
  const track=groundAirSquad(f)?groundAirSquadTrack(f):null;
  let legs=f.groundAirTransit.legs;
@@ -654,7 +654,7 @@ function groundAirStrafeAim(b,t,fallback){
 }
 function groundAttackGroundPassFire(f,t){
  const track=groundAirSquadTrack(f),range=groundTargetRange(f,t);
- const {bombs}=groundRuleSet().unitTypes.attack;
+ const {bombs,weapons}=groundUnitRules(f);
  for(const [i,flight] of track.bodies.entries()){
   const aircraft=f.bodies[i];
   if(!aircraft.alive||!t.alive||flight.phase!=='dive'||flight.ordnanceEntry===flight.entryAim)continue;
@@ -676,7 +676,7 @@ function groundAttackGroundPassFire(f,t){
   }
   // 投下時の消費は掃射込み。バルカンだけの通過は通常の射撃消費を使う。
   if(hit){
-   const [vulcan]=groundRuleSet().unitTypes.attack.weapons;
+   const [vulcan]=weapons;
    for(let j=0;hit&&j<vulcan.burstsPerPass;j++)fire(groundWeaponEvaluate(vulcan,groundWeaponContext(f,t,false,hit)));
   }
   groundSupplyShot(f,false,dropped?0:1/f.bodies0);
@@ -689,7 +689,7 @@ function groundFighterMissileStep(f){
 }
 function groundAirSquadStep(f,dt){
  if(!(Number.isFinite(dt)&&dt>0))return true;
- const track=groundAirSquadTrack(f),rules=groundRuleSet().airCombat,cruise=rules.cruiseKmSec[f.groundKind]*GROUND_SCALE;
+ const track=groundAirSquadTrack(f),rules=groundRulesFor(f).airCombat,cruise=rules.cruiseKmSec[f.groundKind]*GROUND_SCALE;
  const target=groundAirSquadTarget(f,track.target),visible=target&&groundSeenBy(f.team,target),order=f.order;
  const patrolFight=target&&!order?f.groundAirPatrol||null:null;
  const patrolAir=!!(patrolFight&&groundUsesAirRange(f,target));

@@ -13,9 +13,11 @@ function seaCases(){
     // 戦闘規則の固定場面では本営とデバッグ専用の固定敵指定を外す。補給はground-supply、固定敵はground-fixesで確認。
     op={...op,groundHQ:null,groundStaticEnemies:false};
     groundSites=[];groundForests=[];groundBuildings=[];groundFog=null;groundStrikes=[];groundImpacts=[];over=false;end=shoot=burst=groundHud=()=>{};
-    for(const type of ['dd','cl']){
+    for(const type of ['dd','cl','bb']){
       op.stage=0;const a=unit('sea',0,12,5,type);op.stage=1;const b=unit('sea',1,14,5,type),base=WOS_DATA.ships.find(s=>s.id===groundNavalModel(a));
-      check(type+'：両軍・研究段階によらず固定の元性能',a.hp===6+base.def*5&&a.dmg===.4+base.atk*.45&&a.range===10+base.rng*1.6&&a.speed===2+base.spd&&['hp','dmg','range','speed','eva','scale'].every(k=>a[k]===b[k]));
+      check(type+'：艦砲の打撃は初期0.35倍、最大は元性能',
+        a.dmg===b.dmg*.35&&b.dmg===.4+base.atk*.45&&a.hp===6+base.def*5&&
+        a.range===10+base.rng*1.6&&a.speed===2+base.spd&&['hp','range','speed','eva','scale'].every(k=>a[k]===b[k]));
     }
     const ship=unit('sea',0,12,5),land=groundPoint(12,10),dest=groundPoint(17,4);fleets=[ship];
     check('艦は海面のみ・地上と航空への高度変更不可',groundBands(ship).join()==='sea'&&groundMoveKind(ship)==='sea'&&!groundSetBand([ship],'ground')&&!groundSetBand([ship],'low')&&!groundSetBand([ship],'high'));

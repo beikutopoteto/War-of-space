@@ -1,10 +1,10 @@
 /* 地上の地点攻撃。発射時に狙点・散布・威力を確定し、着弾時に爆風の遮蔽を判定する。 */
 let groundStrikes=[], groundImpacts=[], groundStrikeAiming=false, groundStrikeMessage='', groundFlightPreview=null;
-function groundStrikeRules(){ return groundRuleSet().strike; }
+function groundStrikeRules(f){ return groundRulesFor(f).strike; }
 function groundStrikeWeapon(f){
   if(!op.ground||groundTrainingEnemy(f)||!f.alive||f.embarked||f.locked||!groundCommandAllowed(f,'strike')) return null;
   const capable=f.groundKind==='sea'&&f.band==='sea'||['artillery','guidedRocket','was','vehicle'].includes(f.groundKind)&&f.band==='ground'||groundWasCruising(f)||f.groundKind==='supportAircraft'&&f.band==='high';
-  return capable?groundStrikeRules()[f.groundKind==='sea'&&f.type==='bb'?'battleship':f.groundKind]||null:null;
+  return capable?groundStrikeRules(f)[f.groundKind==='sea'&&f.type==='bb'?'battleship':f.groundKind]||null:null;
 }
 function groundStrikeArmor(t){const armor=groundStrikeRules().armor;return armor[t.groundKind]??armor.default;}
 function groundStrikeRadius(s,t){return s.radius*(s.blastRadiusFactor??groundStrikeArmor(t));}
