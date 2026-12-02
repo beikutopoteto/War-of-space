@@ -1,6 +1,10 @@
 /* 地上・海上専用の基本規則。地形とは独立し、宇宙の性能表には適用しない。 */
 window.WOS_GROUND_RULES = {
   clock: { minutesPerSecond:1 }, // 地上戦はゲームの1秒で作戦の時計が1分進む（#509）
+  visual: {
+    realTimeAnimation:false, // ユーザー決定 2026-12-02: 模型の動きも倍速どおり
+    terrainShadowsOff:false // 比較用。建物や木の影が変わるため既定は切。
+  },
   bands: { heights: { ground:0, low:12.288, high:40 }, transitionSec:5, weakFire:.5, fireEvery:1, initial:{fireEvery:1.5}, dimOpacity:.15, gridStep:8 }, // 戦闘単位。高高度10 kmはユーザー決定 2026-11-28。
   // 撃破後の描画専用（ユーザー 2026-11-28）。秒数・個数・確率は仮。
   wreckVisuals:{
@@ -221,23 +225,23 @@ window.WOS_GROUND_RULES = {
   unitTypes: {
     // 速さ（ユーザー承認 2026-11-25、値は仮）: 歩く兵科は前の約0.75倍、装甲兵員輸送車 4→3・斥候 4→3.5（装輪は道路で2.5倍）。補給部隊は野原で戦車と並ぶ 2.5→3、無誘導ロケットは自走砲と同じ 1.5→2.5（ユーザー 2026-11-25）。ほかの装軌は前のまま。
     // W.A.S. の歩きは設定の75〜125 km/h に戦闘中の0.7倍で70 km/h（3→4.7、ユーザー 2026-11-25）。航空は仕様が変わるかもしれないので前のまま（仮）。
-    // ユーザー決定 2026-11-29。携帯対戦車・対空ロケットは6ゲーム秒に1発。対空の威力は従来の秒間火力に合わせる。一撃撃破の確率（luckyKill）は仮。
+    // ユーザー決定 2026-11-29、2026-12-02。携帯対戦車・対空ロケットは4人に1人（carriersEvery:4、対戦車と対空は別の人）で6ゲーム秒に1発。威力と一撃撃破の確率（luckyKill、仮）は4倍にして隊全体の秒間打撃を維持する。
     infantry:{name:'強化歩兵',speed:1.5,range:10,hp:160,dmg:2,armor:10,blastMorale:1,weapons:[
       {power:2,pen:15,morale:1},
-      {power:10,pen:700,soft:.15,morale:1,shaped:true,fireFactor:6,luckyKill:.01,fx:'rocket'},
-      {power:12,morale:1,air:true,airOnly:true,fireFactor:6,luckyKill:.01,fx:'rocket'}
+      {power:40,pen:700,soft:.15,morale:1,shaped:true,fireFactor:6,luckyKill:.04,carriersEvery:4,carrierOffset:0,fx:'rocket'},
+      {power:48,morale:1,air:true,airOnly:true,fireFactor:6,luckyKill:.04,carriersEvery:4,carrierOffset:2,fx:'rocket'}
     ],fireRangesKm:{direct:0.8,aa:0.5}},
     heavyInfantry:{name:'重強化歩兵',speed:1.1,range:16,hp:240 /* 1人20×12人（ユーザー決定 2026-11-29。前は200＝1人約17） */,dmg:4,armor:30,blastMorale:1,weapons:[{power:4,pen:100,morale:1.2,parallel:true} /* 20 mm 級の対装甲ライフル: 威力4・間隔1倍・貫通100（ユーザー決定 2026-11-29: 一度 威力5・間隔0.7倍にしたが、士気を含めると強すぎたので戻した。貫通は前の60から100）。parallel: 対戦車ミサイルと同時に撃つ（ユーザー決定 2026-11-29、案A。戦車には撃たない） */,{power:10,pen:2000,soft:.15,morale:1,top:true,fireFactor:10/7} /* 対戦車ミサイル: 威力10、間隔を10/7倍にして DPS は前の威力7と同じ（ユーザー決定 2026-11-29） */],fireRangesKm:{direct:4,aa:6}},
     commando:{name:'強化コマンド歩兵',speed:1.9,range:10,hp:160,dmg:2,armor:10,blastMorale:1,weapons:[
       {power:2,pen:15,morale:1},
-      {power:10,pen:700,soft:.15,morale:1,shaped:true,fireFactor:6,luckyKill:.1,fx:'rocket'},
-      {power:12,morale:1,air:true,airOnly:true,fireFactor:6,luckyKill:.1,fx:'rocket'}
+      {power:40,pen:700,soft:.15,morale:1,shaped:true,fireFactor:6,luckyKill:.4,carriersEvery:4,carrierOffset:0,fx:'rocket'},
+      {power:48,morale:1,air:true,airOnly:true,fireFactor:6,luckyKill:.4,carriersEvery:4,carrierOffset:2,fx:'rocket'}
     ],fireRangesKm:{direct:0.8,aa:0.5}},
     guidedRocket:{name:'無誘導ロケット',speed:2.5,range:30,hp:100,dmg:4,permissionOnly:true,armor:{front:300,side:50,top:40},blastMorale:.7,fireRangesKm:{indirect:{min:0,max:50}}},
     mechanicalAssault:{name:'機械化突撃兵',speed:2.2,range:10,hp:120,dmg:3,permissionOnly:true,armor:15,blastMorale:1,weapons:[
       {power:3,pen:25,morale:1},
-      {power:10,pen:700,soft:.15,morale:1,shaped:true,fireFactor:6,luckyKill:.005,fx:'rocket'},
-      {power:18,morale:1,air:true,airOnly:true,fireFactor:6,luckyKill:.005,fx:'rocket'}
+      {power:40,pen:700,soft:.15,morale:1,shaped:true,fireFactor:6,luckyKill:.02,carriersEvery:4,carrierOffset:0,fx:'rocket'},
+      {power:72,morale:1,air:true,airOnly:true,fireFactor:6,luckyKill:.02,carriersEvery:4,carrierOffset:2,fx:'rocket'}
     ],fireRangesKm:{direct:1.2,aa:0.8}},
     // 35 mm 連装機関砲1つで空も地上も撃つ（カメラによる自動計算照準。ユーザー決定 2026-11-28、耐久・直射士気軽減・威力・貫通・士気・発射間隔・回避軽減は仮）。
     // infraredIntervalFactor: 赤外線ミサイルの発射間隔の倍率。自走対空砲は1.6倍の4.8ゲーム秒（ユーザー決定 2026-11-29: 2倍にしたあと、その0.8倍）
@@ -351,6 +355,7 @@ const GROUND_REPUBLIC_LAND=new Set(['infantry','heavyInfantry','commando','mecha
 const GROUND_TECH_KEYS=['power','pen','hp','armor','rof','mob','blast','volley','drone','bridge','supportAir'];
 const GROUND_STRIKE_STAGE_KEY={reload:'rof',radius:'blast',burstInterval:'volley',bombsPerPass:'supportAir'};
 const groundStageCache=new WeakMap(), groundRepublicCache=new WeakMap();
+const groundNumericStages=new Map(),groundFixedStages=new WeakMap();
 const clampGroundStage=stage=>Number.isFinite(stage)?Math.max(0,Math.min(1,stage)):1;
 const groundQuantityRate=stage=>.35+.65*clampGroundStage(typeof stage==='object'&&stage?stage.power??stage.default:stage);
 const groundMobilityRate=stage=>.75+.25*clampGroundStage(typeof stage==='object'&&stage?stage.mob??stage.default:stage);
@@ -367,7 +372,9 @@ function groundNormalizeStage(stage){
   }
   const v=Math.round(clampGroundStage(stage)*1e4)/1e4;
   if(v===1)return 1;
-  return Object.fromEntries(GROUND_TECH_KEYS.map(k=>[k,v]));
+  let result=groundNumericStages.get(v);
+  if(!result){result=Object.freeze(Object.fromEntries(GROUND_TECH_KEYS.map(k=>[k,v])));groundNumericStages.set(v,result);}
+  return result;
 }
 function groundStageKey(s){
   return s===1?'1':GROUND_TECH_KEYS.map(k=>s[k]).join(',');
@@ -418,9 +425,14 @@ function groundStageFlight(flight,rate){
 }
 // 作戦の上書きを重ねた表から段階別の表を作る。同じ表と段階は戦闘中に共有する。
 function groundStageRules(stage,base=groundRuleSet()){
-  const s=groundNormalizeStage(stage);
-  if(s===1)return base;
-  const cacheKey=groundStageKey(s);
+  let entry=stage&&typeof stage==='object'?groundFixedStages.get(stage):null;
+  if(!entry){
+    const s=groundNormalizeStage(stage);
+    if(s===1)return base;
+    entry={s,cacheKey:groundStageKey(s)};
+    if(stage&&typeof stage==='object'&&Object.isFrozen(stage))groundFixedStages.set(stage,entry);
+  }
+  const {s,cacheKey}=entry;
   let stages=groundStageCache.get(base);
   if(!stages)groundStageCache.set(base,stages=new Map());
   if(stages.has(cacheKey))return stages.get(cacheKey);
@@ -443,7 +455,7 @@ function groundStageRules(stage,base=groundRuleSet()){
   return rules;
 }
 const groundStageOf=f=>f?.groundTechStage!==undefined?groundNormalizeStage(f.groundTechStage):groundNormalizeStage(groundBattleStage());
-const groundRulesFor=(f,base=groundRuleSet())=>groundStageRules(groundStageOf(f),base);
+const groundRulesFor=(f,base=groundRuleSet())=>groundStageRules(f?.groundTechStage===undefined?groundBattleStage():f.groundTechStage,base);
 const groundRepublic=f=>(f?.side??(f?.team===1?'mars':'earth'))==='mars';
 function groundDroneRangeKm(f,base=groundRuleSet()){
   const {rangeKm,researchRangeKm}=base.combat.drone,s=groundStageOf(f),t=s===1?1:s.drone;

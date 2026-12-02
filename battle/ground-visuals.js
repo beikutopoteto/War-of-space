@@ -9,6 +9,81 @@ const groundWasPlumePoint=new THREE.Vector3(),groundWasPlumeDirection=new THREE.
 const groundWreckVehicles=new Set(['vehicle','artillery','guidedRocket','mobileAA','apc','scout','engineer','supply']);
 let groundWreckKneel=null,groundWreckEarthKneel=null,groundWreckShard=null;
 let groundFxPlumesUsed=0;
+let groundRealtimeVisuals=false,groundVisualSec=0,groundFxCredit=0,groundFxUpdatedAt=0;
+const GROUND_FX_PER_REAL_SEC=90,GROUND_FX_REAL_BURST=24;
+
+// Paint between the last two fixed ticks. These buffers are owned only by the renderer.
+let groundDrawStepEnd=-Infinity,groundDrawStepStart=0,groundDrawStep=0,groundDrawMix=1;
+function groundSaveDrawStep(){
+  groundDrawStep++;
+  groundDrawStepStart=gameSec;
+  for(const f of fleets){
+    if(!f.alive||!f.groundModel||f.embarked)continue;
+    const snapshot=f.groundModel.userData;
+    const previous=snapshot.previousDraw??={position:new THREE.Vector3(),display:new THREE.Vector3(),bodies:[]};
+    previous.step=groundDrawStep;
+    previous.position.copy(f.pos);
+    previous.heading=Math.atan2(f.heading.x,f.heading.z);
+    previous.path=f.order?.path;
+    previous.pathAt=previous.path?.s;
+    const air=f.groundAirSquad,was=f.groundWasFlight,track=f.groundTrack,drone=f.groundDrone?.mission;
+    const entries=air?.bodies??was?.bodies??track?.off??drone?.frames;
+    const mode=air?'air':was?'was':track?'track':drone?'drone':null;
+    previous.mode=mode;
+    previous.drone=drone;
+    const count=entries?.length??0;
+    previous.count=count;
+    for(let i=0;i<count;i++){
+      const b=entries[i],p=b.pos??b,o=i*6,data=previous.bodies;
+      data[o]=p.x+(mode==='track'?f.pos.x:mode==='was'?f.pos.x-was.last.x:0);
+      data[o+1]=mode==='track'?f.pos.y:p.y+(mode==='was'?f.pos.y-was.last.y:0);
+      data[o+2]=p.z+(mode==='track'?f.pos.z:mode==='was'?f.pos.z-was.last.z:0);
+      data[o+3]=mode==='track'?track.yaw[i]:b.yaw;
+      data[o+4]=b.pitch??0;
+      data[o+5]=b.bank??0;
+    }
+  }
+}
+function groundPreviousDraw(f){
+  const previous=f.groundModel?.userData.previousDraw;
+  return groundDrawMix<1&&groundDrawStepEnd===gameSec&&previous?.step===groundDrawStep?previous:null;
+}
+function groundDisplayPosition(f){
+  const previous=groundPreviousDraw(f);
+  return previous?previous.display.lerpVectors(previous.position,f.pos,groundDrawMix):f.pos;
+}
+function groundDisplayHeading(f){
+  const now=Math.atan2(f.heading.x,f.heading.z),previous=groundPreviousDraw(f);
+  return previous?groundDrawAngle(previous.heading,now):now;
+}
+function groundDrawAngle(before,now){return before+groundWrap(now-before)*groundDrawMix;}
+function groundDisplayPath(f,path){
+  const previous=groundPreviousDraw(f);
+  return previous?.path===path?previous.pathAt+(path.s-previous.pathAt)*groundDrawMix:path.s;
+}
+const groundDrawBodyPoint=new THREE.Vector3();
+function groundDisplayBody(previous,mode,i,p){
+  if(previous?.mode!==mode||i>=previous.count)return p;
+  const a=previous.bodies,o=i*6,k=groundDrawMix;
+  return groundDrawBodyPoint.set(a[o]+(p.x-a[o])*k,a[o+1]+(p.y-a[o+1])*k,a[o+2]+(p.z-a[o+2])*k);
+}
+function groundDisplayBodyAngle(previous,mode,i,axis,angle){
+  return previous?.mode===mode&&i<previous.count?groundDrawAngle(previous.bodies[i*6+axis],angle):angle;
+}
+
+function groundVisualTick(dt){
+  groundVisualSec+=Math.max(0,dt);
+}
+function groundWithVisualRandom(draw){
+  const random=Math.random;
+  Math.random=GFX.visualRandom;
+  try{return draw();}finally{Math.random=random;}
+}
+function groundFxStart(at){return groundRealtimeVisuals?groundVisualSec+at-gameSec:at;}
+function groundFxGameStart(at){return groundRealtimeVisuals?gameSec+at-groundVisualSec:at;}
+function groundVisualFlightAge(now,arrival,duration,landed){
+  return landed===undefined?now-arrival+duration:duration+Math.max(0,groundVisualSec-landed);
+}
 
 function groundFxRelease(fx){
   if(!fx)return;
@@ -19,6 +94,9 @@ function groundFxRelease(fx){
   for(const material of materials)material.dispose();
 }
 function groundFxReset(){
+  groundRealtimeVisuals=!!(op.ground&&groundRuleSet().visual?.realTimeAnimation);
+  groundVisualSec=groundFxUpdatedAt=0;
+  groundFxCredit=GROUND_FX_REAL_BURST;
   groundInfraredFlights.length=0;
   for(const queue of Object.values(groundFxQueues)){for(const e of queue)groundFxRelease(e.fx);queue.length=0;}
   for(const fx of groundFxPlumes)groundFxRelease(fx);
@@ -34,15 +112,22 @@ function groundFxAdd(type,start,life,create,options={}){
   if(!groundVisuals)return;
   const queue=groundFxQueues[type],limit=groundFxLimit(type);
   if(limit<=0)return;
+  if(groundRealtimeVisuals&&(type==='direct'||type==='rocket'||type==='stray')){
+    groundFxCredit=Math.min(GROUND_FX_REAL_BURST,groundFxCredit+(groundVisualSec-groundFxUpdatedAt)*GROUND_FX_PER_REAL_SEC);
+    groundFxUpdatedAt=groundVisualSec;
+    if(groundFxCredit<1)return;
+    groundFxCredit--;
+  }
   while(queue.length>=limit)groundFxRelease(queue.shift().fx);
-  queue.push({start,life,create,fx:null,...options});
+  queue.push({start:groundFxStart(start),life,create,fx:null,...options});
 }
 function groundFxDraw(now){
+  if(groundRealtimeVisuals)now=groundVisualSec;
   groundVisualDrawGatling(now);
-  for(const queue of Object.values(groundFxQueues)){
+  for(const [type,queue] of Object.entries(groundFxQueues)){
     let kept=0;
     for(const e of queue){
-      const age=e.elapsed?e.elapsed():now-e.start;
+      const age=e.elapsed&&(!groundRealtimeVisuals||type!=='wreck')?e.elapsed(now):now-e.start;
       if(age>=e.life){groundFxRelease(e.fx);continue;}
       if(age>=0){
         const visible=!e.visible||e.visible(age);
@@ -93,38 +178,52 @@ function groundVisualRigParts(body,rig){
   turret.add(gun);
   return {parts,turret,gun};
 }
-// 砲塔・砲身（砲塔のない自走砲などは車体）の回る速さ（ラジアン/実時間の秒。仮）。
-// ユーザーの指示 2026-11-22「自走砲の場合打つ時だけ車体と方針を合わせ、その後一瞬で元に戻ります」: 撃つ相手がいる間は狙い続け、
-// いなくなったらこの速さで正面へ戻す
-const GROUND_RIG_TURN={turret:3,chassis:1.5};
-// 撃った直後の向き（look）に加え、撃つ相手が生きている間はその相手を狙い続ける
-function groundVisualKeepAim(f,b,now){
-  if(b?.look?.until>now)return b.look;
-  if(GROUND_INFANTRY_KINDS.has(f.groundKind))return null;
-  const t=f.fireTarget;
-  if(!b?.look||!t?.alive||t.embarked||groundAbsent(t))return null;
-  return {yaw:Math.atan2(t.pos.x-f.pos.x,t.pos.z-f.pos.z),el:b.look.el,missile:b.look.missile};
+// 描画用の仮の値。照準は最後の発砲から保持し、切れたら同じ速さで元へ戻す。
+const GROUND_RIG_TURN={turret:3,chassis:1.5}; // rad/s
+const GROUND_VISUAL_AIM_HOLD=1.05;
+const GROUND_FIRE_AIM_TOLERANCE=10*Math.PI/180;
+const GROUND_FIRE_AIM_MAX_DELAY=.25; // 発砲表示を遅らせる上限（ゲーム秒）
+const GROUND_SHOT_BLEND_WORLD=.36; // 最初の数十 m（約 90 m）で銃身の向きから目標へ寄る
+function groundVisualKeepAim(b,now){
+  const aim=groundRealtimeVisuals?b?.visualLook:(b?.visualLook??b?.look);
+  return aim?.until>now?aim:null;
 }
-function groundVisualRigDraw(body,aim,heading,moving){
-  const state=body.userData.aimParts,now=performance.now()/1000,dt=Math.min(.1,Math.max(0,now-(state.t??now)));state.t=now;
-  const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+function groundAimTurn(yaw,want,step){
+  return yaw+THREE.MathUtils.clamp(groundWrap(want-yaw),-step,step);
+}
+function groundVisualRigDraw(body,aim,heading,dt){
+  const state=body.userData.aimParts,{rig}=state;
+  const base=heading+body.rotation.y;
   if(!state.parts){
     if(!aim)return;
-    Object.assign(state,groundVisualRigParts(body,state.rig));state.yaw=wrap(aim.yaw-heading-body.rotation.y);state.el=aim.el;
+    Object.assign(state,groundVisualRigParts(body,rig));
+    state.yaw=0;state.el=rig.built;
   }
-  const {parts,turret,gun,rig}=state;
-  const want=aim?wrap(aim.yaw-heading-body.rotation.y):0,wantEl=aim?aim.el:0;
-  const step=(rig.hasTurret?GROUND_RIG_TURN.turret:GROUND_RIG_TURN.chassis)*dt,clamp=v=>Math.max(-step,Math.min(step,v));
-  state.yaw=wrap(state.yaw+clamp(wrap(want-state.yaw)));state.el+=clamp(wantEl-state.el);
-  if(!aim&&Math.abs(state.yaw)<1e-3&&Math.abs(state.el)<1e-3){
+  const {parts,turret,gun}=state;
+  const step=(rig.hasTurret?GROUND_RIG_TURN.turret:GROUND_RIG_TURN.chassis)*dt;
+  const previous=state.worldYaw??base,want=aim?.yaw??base;
+  state.yaw=groundWrap(groundAimTurn(previous,want,step)-base);
+  const elevation=aim?.el??rig.built;
+  state.el+=THREE.MathUtils.clamp(elevation-state.el,-step,step);
+  if(!aim&&Math.abs(state.yaw)<1e-6&&Math.abs(state.el-rig.built)<1e-6){
+    state.worldYaw=undefined;
     if(parts.parent){body.remove(parts);body.layers.enable(0);}
     return;
   }
+  state.worldYaw=base+state.yaw;
   if(!parts.parent){body.layers.disable(0);body.add(parts);}
   gun.rotation.x=-state.el;
   turret.rotation.y=rig.hasTurret?state.yaw:0;
-  // The fixed launcher turns its displayed chassis when stopped. The track still owns moving bodies.
-  parts.rotation.y=!rig.hasTurret&&!moving?state.yaw:0;
+  parts.rotation.y=rig.hasTurret?0:state.yaw;
+}
+function groundVisualBodyAimDraw(body,moves,aim,heading,dt,flying){
+  const data=body.userData,base=heading+body.rotation.y;
+  // 飛行中は姿勢を飛行側に任せる。銃身と目標の差は描画上の弾道で吸収する。
+  data.visualAimYaw=flying?base:groundAimTurn(data.visualAimYaw??base,aim?.yaw??base,GROUND_RIG_TURN.chassis*dt);
+  if(flying)return;
+  data.baseYaw=body.rotation.y;
+  body.rotation.y=groundWrap(data.visualAimYaw-heading);
+  for(const mesh of moves)mesh.rotation.y=body.rotation.y;
 }
 function groundWasVisualPose(f,shot,moving,guard){
   if(f.bandTo)return groundBandHeight(f.bandTo)>groundBandHeight(f.band)?'wasFlyUp':'wasFlyDown';
@@ -204,22 +303,19 @@ function groundWasPlume(body,now,config,calves=false,transitionPower=0){
   }
 }
 // 通過中は銃口の光と曳光を描く。実弾の発射と着弾は通常の射撃処理で起きる。
-function groundWasPassFlash(body,f,t,heading,now){
-  const local=body.geometry.userData.guns?.[0];
-  if(!local)return;
-  const muzzle=new THREE.Vector3().fromArray(local).multiply(body.scale).applyQuaternion(body.quaternion)
-    .add(body.position).applyAxisAngle(groundFxUp,heading).add(f.pos);
-  muzzle.y+=GROUND_BODY_LIFT;
-  const index=body.userData.wasPassTarget;
+function groundWasPassFlash(body,f,t,now){
+  const from=groundDrawnMuzzle(body,'guns');
+  if(!from)return;
+  const {muzzle,direction}=from,index=body.userData.wasPassTarget;
   const track=f.groundWasFlight;
   if(index!=null&&(!track?.dogfight&&track?.swarm!==t||!t.alive||!t.bodies?.[index]?.alive))return;
   const at=index==null?t.pos.clone():groundVisualHitPoint(t,index,groundBodyPosition(t,index));
   if(index==null&&t.band==='ground')at.y+=GROUND_BODY_LIFT;
   if(index!=null&&!groundClearLine(muzzle,at))return;
-  const direction=at.clone().sub(muzzle),g=GFX.gatling;
+  const g=GFX.gatling;
   groundFxAdd('direct',now,g.flashLife,()=>groundFxPlace(
     GFX.muzzle(g.flash,{life:g.flashLife,detail:groundFxDetail(muzzle,g.flash*2,5)}),muzzle,direction));
-  if(groundFxSeen(t))groundFxAdd('direct',now,g.fly,()=>GFX.shot(u=>muzzle.clone().lerp(at,u),g.fly,'tracer',g.tracer));
+  if(groundFxSeen(t))groundFxAdd('direct',now,g.fly,()=>GFX.shot(groundVisualShotPath(muzzle,direction,at),g.fly,'tracer',g.tracer));
 }
 // The ground lift is shared with groundDraw. For aircraft with centred hit tests,
 // use the displayed body offsets for the picture of the shot.
@@ -243,13 +339,13 @@ function groundVisualAim(f,i,from,to,{missile=false,indirect=false,gatling=false
   const heading=f.heading?Math.atan2(f.heading.x,f.heading.z):0;
   const body=form?.bodies[i],relativeYaw=body?.userData.baseYaw??body?.rotation.y??0;
   const geometry=groundBodyPositions(f),bodyYaw=geometry.yaws?.[i]??heading+relativeYaw;
-  let yaw=Math.atan2(to.x-base.x,to.z-base.z),el=0,muzzle,direction,guns;
+  let yaw=Math.atan2(to.x-base.x,to.z-base.z),aimYaw=yaw,el=0,muzzle,direction,guns;
   if(rig){
     // Solve elevation at the trunnion. Axis offsets follow the turret, or the stopped chassis.
     const pivot=new THREE.Vector3().fromArray(rig.turretAt).multiplyScalar(size);
     if(rig.hasTurret){
       pivot.applyAxisAngle(groundFxUp,bodyYaw);
-      yaw=Math.atan2(to.x-base.x-pivot.x,to.z-base.z-pivot.z);
+      yaw=aimYaw=Math.atan2(to.x-base.x-pivot.x,to.z-base.z-pivot.z);
     }else{
       if(groundMove)yaw=bodyYaw;
       pivot.applyAxisAngle(groundFxUp,yaw);
@@ -289,13 +385,104 @@ function groundVisualAim(f,i,from,to,{missile=false,indirect=false,gatling=false
       base.add(new THREE.Vector3(Math.sin(bodyYaw)*size*.5,f.band==='ground'?size*.4:0,Math.cos(bodyYaw)*size*.5));
     direction=to.clone().sub(muzzle).normalize();
   }
-  if((rig||data?.special?.size||infantry)&&f.bodies?.[i])f.bodies[i].look={yaw,el,missile,until:gameSec+(indirect?.7:1.05)};
-  return {muzzle,direction,guns};
+  if((rig||data?.special?.size||infantry)&&f.bodies?.[i]){
+    const b=f.bodies[i],hold=indirect?.7:1.05;
+    b.look={yaw,el,missile,until:gameSec+hold};
+    const now=groundRealtimeVisuals?groundVisualSec:gameSec;
+    b.visualLook={yaw:aimYaw,el,missile,until:now+GROUND_VISUAL_AIM_HOLD};
+  }
+  const mount=gatling?'guns':missile&&f.groundKind==='heavyInfantry'?'launcher':rocket&&f.groundKind==='was'?'rockets':'barrel';
+  return {muzzle,direction,guns,source:f,index:i,mount,delay:0};
+}
+function groundFiringMesh(f,i){
+  if(!f.groundModel?.visible)return null;
+  const {formation,pose}=f.groundModel.userData,body=formation?.bodies[i];
+  return body?.visible?body:pose?.move[i]?.find(mesh=>mesh.visible);
+}
+const groundMuzzleMatrix=new THREE.Matrix4();
+const groundBarrelForward=[0,0,1],groundFxRight=new THREE.Vector3(1,0,0);
+function groundDrawnMuzzle(mesh,mount,index=0){
+  if(!mesh)return null;
+  const state=mesh.userData.aimParts,rig=state?.rig,geo=mesh.geometry.userData;
+  const muzzle=new THREE.Vector3(),direction=new THREE.Vector3();
+  if(rig){
+    direction.copy(groundFxForward);
+    muzzle.fromArray(rig.muzzlePoint);
+    if(state.parts?.parent===mesh)mesh=state.gun;
+    else{
+      muzzle.applyAxisAngle(groundFxRight,-rig.built).add(new THREE.Vector3(...rig.gunAt)).add(new THREE.Vector3(...rig.turretAt));
+      direction.applyAxisAngle(groundFxRight,-rig.built);
+    }
+  }else{
+    const rockets=mount==='rockets'&&geo.rockets;
+    const guns=mount==='guns'||mount==='rockets'&&!rockets;
+    const points=rockets||guns&&geo.guns;
+    const local=points?.[index%points.length]??(mount==='launcher'?geo.launcherMuzzle:geo.barrelMuzzle??geo.muzzle);
+    if(!local)return null;
+    const axis=rockets?geo.rocketAxis:guns?geo.gunAxis:mount==='launcher'?geo.launcherAxis:geo.barrelAxis;
+    muzzle.fromArray(local);direction.fromArray(axis??groundBarrelForward);
+  }
+  // Use the matrices written by groundDraw, including pitch, bank and interpolation.
+  mesh.updateWorldMatrix(true,false);
+  groundMuzzleMatrix.copy(groundVisuals.matrixWorld).invert().multiply(mesh.matrixWorld);
+  return {muzzle:muzzle.applyMatrix4(groundMuzzleMatrix),direction:direction.transformDirection(groundMuzzleMatrix)};
+}
+function groundVisualPrepareShot(f,i,shot,at){
+  const body=f.groundModel?.userData.formation?.bodies[i],rig=body?.userData.aimParts?.rig;
+  // 固定銃は描画中の銃口からすぐ撃つ。砲塔・車体の旋回を待つのは可動砲だけ。
+  if(!rig)return 0;
+  const drawn=groundDrawnMuzzle(groundFiringMesh(f,i),shot.mount,i);
+  if(!drawn)return 0;
+  const want=at.clone().sub(drawn.muzzle);
+  if(want.lengthSq()<1e-10)return 0;
+  const angle=Math.acos(THREE.MathUtils.clamp(drawn.direction.dot(want.normalize()),-1,1));
+  if(angle<=GROUND_FIRE_AIM_TOLERANCE)return 0;
+  const rate=rig.hasTurret?GROUND_RIG_TURN.turret:GROUND_RIG_TURN.chassis;
+  shot.delay=Math.min(GROUND_FIRE_AIM_MAX_DELAY,angle/rate);
+  return shot.delay;
+}
+function groundVisualShotPath(muzzle,direction,target){
+  const start=muzzle.clone(),end=target.clone();
+  const dir=direction&&direction.lengthSq()>1e-10?direction.clone().normalize():null;
+  const toTarget=end.clone().sub(start),dist=toTarget.length();
+  if(!dir||dist<1e-6)return u=>start.clone().lerp(end,u);
+  const targetDir=toTarget.clone().divideScalar(dist);
+  if(dir.dot(targetDir)>1-1e-7)return u=>start.clone().lerp(end,u);
+  // u <= 0.015 は銃身の向きのまま（GFX.shot が u+0.01 で向きを取るため）。そこから最初の数十 m で目標へ寄せる。
+  const uStart=.015,uBlend=Math.min(.45,Math.max(.08,GROUND_SHOT_BLEND_WORLD/dist));
+  return u=>{
+    if(u<=uStart)return start.clone().addScaledVector(dir,u*dist);
+    if(u>=uBlend)return start.clone().lerp(end,u);
+    const s=(u-uStart)/(uBlend-uStart),w=s*s*(3-2*s);
+    return start.clone().addScaledVector(dir,u*dist).lerp(start.clone().lerp(end,u),w);
+  };
+}
+function groundVisualArcPath(muzzle,direction,basePath,totalDist){
+  const start=muzzle.clone();
+  const dir=direction&&direction.lengthSq()>1e-10?direction.clone().normalize():null;
+  if(!dir||!(totalDist>1e-6))return basePath;
+  const uStart=.015,uBlend=Math.min(.35,Math.max(.08,GROUND_SHOT_BLEND_WORLD/totalDist));
+  return u=>{
+    const pBase=basePath(u);
+    if(u<=uStart)return start.clone().addScaledVector(dir,u*totalDist);
+    if(u>=uBlend)return pBase;
+    const s=(u-uStart)/(uBlend-uStart),w=s*s*(3-2*s);
+    return start.clone().addScaledVector(dir,u*totalDist).lerp(pBase,w);
+  };
+}
+function groundResolveMuzzle(shot){
+  if(!shot.source)return shot;
+  const f=shot.source,mesh=groundFiringMesh(f,shot.index);
+  const drawn=groundDrawnMuzzle(mesh,shot.mount,shot.index);
+  if(drawn){shot.muzzle.copy(drawn.muzzle);shot.direction.copy(drawn.direction);}
+  shot.source=null;
+  return shot;
 }
 function groundVisualMuzzle(shot,size,options={}){
-  const {muzzle,direction}=shot;
-  groundFxAdd('direct',gameSec,options.smokeK?2.2:.25,()=>groundFxPlace(
-    GFX.muzzle(size,{...options,detail:groundFxDetail(muzzle,size*2,5)}),muzzle,direction));
+  groundFxAdd('direct',gameSec+(shot.delay||0),options.smokeK?2.2:.25,()=>{
+    const {muzzle,direction}=groundResolveMuzzle(shot);
+    return groundFxPlace(GFX.muzzle(size,{...options,detail:groundFxDetail(muzzle,size*2,5)}),muzzle,direction);
+  });
 }
 function groundVisualDust(point,radius,start,smokeK=1){
   const at=point.clone();
@@ -306,29 +493,16 @@ function groundVisualDust(point,radius,start,smokeK=1){
   }),at));
 }
 function groundVisualGatlingGuns(f,i){
-  if(!f?.alive||f.embarked||groundAbsent(f))return null;
+  if(!f?.alive||f.embarked||groundAbsent(f)||!groundFxSeen(f))return null;
   if(f.bodies&&!f.bodies[i]?.alive)return null;
-  if(!groundFxSeen(f))return null;
-  const model=f.groundModel;
-  if(!model||!model.visible)return null;
-  const data=model.userData,body=data?.formation?.bodies[i];
-  const mesh=body?.visible?body:data?.pose?.move[i]?.find(m=>m.visible);
-  if(!mesh)return null;
-  const guns=mesh.geometry?.userData.guns||data?.special?.get(groundWasVisualPose(f,true,false,false))?.userData.guns;
-  if(!guns?.length)return null;
-  const origin=model.position,heading=model.rotation.y;
-  return guns.map(local=>new THREE.Vector3().fromArray(local)
-    .multiply(mesh.scale)
-    .applyQuaternion(mesh.quaternion)
-    .add(mesh.position)
-    .applyAxisAngle(groundFxUp,heading)
-    .add(origin));
+  const mesh=groundFiringMesh(f,i),guns=mesh?.geometry.userData.guns;
+  return guns?.map((_,index)=>groundDrawnMuzzle(mesh,'guns',index))??null;
 }
-function groundVisualGatling(f,i,guns,at,seenTarget,stray=null){
+function groundVisualGatling(f,i,guns,at,seenTarget,stray=null,delay=0){
   // Reserving a whole burst in the direct queue would evict rounds before they even start.
   if(groundGatlingBursts.length===GROUND_FX_LIMIT.direct)groundGatlingBursts.shift();
   const rnd=GFX.visualRandom,miss=stray&&rnd()<stray.chance?Math.floor(rnd()*GFX.gatling.rounds):-1;
-  groundGatlingBursts.push({start:gameSec,next:0,source:f,bodyIndex:i,hadSource:!!guns?.length,guns,at,seenTarget,stray,miss});
+  groundGatlingBursts.push({start:groundFxStart(gameSec+delay),next:0,source:f,bodyIndex:i,hadSource:!!guns?.length,guns,at,seenTarget,stray,miss});
 }
 function groundVisualDrawGatling(now){
   const g=GFX.gatling,spacing=g.burst/g.rounds;
@@ -355,19 +529,18 @@ function groundVisualGatlingRound({at,seenTarget,stray,miss},guns,k,start,now){
   const impact=!missed&&seenTarget&&k%g.hitEvery===0&&now-start-g.fly<g.hitLife;
   if(!flash&&!fly&&!impact&&!missed)return;
   const hit=at.clone().add(new THREE.Vector3((rnd()-.5)*2*g.spread,(rnd()-g.spreadHeightBias)*g.spread,(rnd()-.5)*2*g.spread));
-  const muzzle=guns?.[k%guns.length];
+  const {muzzle,direction}=guns?.[k%guns.length]??{};
   if(flash){
-    const direction=hit.clone().sub(muzzle);
     const size=g.flash*THREE.MathUtils.lerp(g.flashMin,g.flashMax,rnd());
-    groundFxAdd('direct',start,g.flashLife,()=>groundFxPlace(
+    groundFxAdd('direct',groundFxGameStart(start),g.flashLife,()=>groundFxPlace(
       GFX.muzzle(size,{life:g.flashLife,detail:groundFxDetail(muzzle,g.flash*2,5)}),muzzle,direction));
   }
-  if(missed)groundVisualStray(muzzle,at,start,now,stray);
-  else if(fly)groundFxAdd('direct',start,g.fly,()=>GFX.shot(u=>muzzle.clone().lerp(hit,u),g.fly,'tracer',g.tracer));
-  if(impact)groundFxAdd('direct',start+g.fly,g.hitLife,()=>groundFxPlace(
+  if(missed)groundVisualStray(muzzle,direction,at,start,now,stray);
+  else if(fly)groundFxAdd('direct',groundFxGameStart(start),g.fly,()=>GFX.shot(groundVisualShotPath(muzzle,direction,hit),g.fly,'tracer',g.tracer));
+  if(impact)groundFxAdd('direct',groundFxGameStart(start+g.fly),g.hitLife,()=>groundFxPlace(
     GFX.hit(g.hit,{detail:groundFxDetail(hit,g.hit*1.4,5)}),hit));
 }
-function groundVisualStray(muzzle,at,start,now,config){
+function groundVisualStray(muzzle,direction,at,start,now,config){
   const rnd=GFX.visualRandom,g=GFX.gatling,duration=g.fly*1.65;
   if(now-start>=duration+g.hitLife)return;
   const dx=at.x-muzzle.x,dz=at.z-muzzle.z,heading=Math.atan2(dx,dz);
@@ -375,13 +548,14 @@ function groundVisualStray(muzzle,at,start,now,config){
   const side=(rnd()<.5?-1:1)*reach*.55;
   const impact=at.clone().add(new THREE.Vector3(Math.sin(heading)*reach+Math.cos(heading)*side,0,Math.cos(heading)*reach-Math.sin(heading)*side));
   impact.y=groundSurfaceHeight(impact.x,impact.z)+.025;
-  const path=u=>{
+  const basePath=u=>{
     const p=muzzle.clone().lerp(impact,u);
     const drop=Math.max(0,at.y-THREE.MathUtils.lerp(muzzle.y,impact.y,.72));
     p.y+=drop*4*u*(1-u);
     return p;
   };
-  groundFxAdd('stray',start,duration+g.hitLife,()=>{
+  const path=groundVisualArcPath(muzzle,direction,basePath,muzzle.distanceTo(impact));
+  groundFxAdd('stray',groundFxGameStart(start),duration+g.hitLife,()=>{
     const tracer=GFX.shot(path,duration,'tracer',g.tracer);
     const hit=groundFxPlace(GFX.hit(config.size),impact);
     const group=new THREE.Group();group.add(tracer.group,hit.group);
@@ -415,8 +589,16 @@ function groundVisualInfraredLaunch(flight,i,from){
     return point;
   };
   if(!seen)return;
+  const delay=shot?Math.min(groundVisualPrepareShot(f,i,shot,at),Math.max(0,duration-.15)):0;
+  if(shot)shot.delay=delay;
+  const flyDuration=Math.max(.1,duration-delay);
   groundVisualMuzzle(shot,size);
-  groundFxAdd('rocket',gameSec,duration+GFX.rocketSmokeSec,()=>GFX.shot(path,duration,'rocket',size),{
+  groundFxAdd('rocket',gameSec+delay,flyDuration+GFX.rocketSmokeSec,()=>{
+    groundResolveMuzzle(shot);mid.copy(muzzle).lerp(at,.5);
+    const guided=groundVisualArcPath(shot.muzzle,shot.direction,path,shot.muzzle.distanceTo(at));
+    return GFX.shot(guided,flyDuration,'rocket',size);
+  },{
+    elapsed:groundRealtimeVisuals?()=>groundVisualFlightAge(gameSec,flight.arrivesAt,duration,flight.visualLandedAt)-delay:null,
     visible:()=>flight.atVisible
   });
 }
@@ -427,6 +609,7 @@ function groundVisualInfraredCountermeasure(flight){
   if(!flight.launchVisible){
     const path=u=>flight.path(1-(1-u)*lead/duration);
     groundFxAdd('rocket',defendsAt,lead+GFX.rocketSmokeSec,()=>GFX.shot(path,lead,'rocket',GROUND_INFRARED_FX_SIZE),{
+      elapsed:groundRealtimeVisuals?()=>groundVisualFlightAge(gameSec,arrivesAt,lead,flight.visualLandedAt):null,
       visible:()=>flight.atVisible
     });
   }
@@ -434,6 +617,7 @@ function groundVisualInfraredCountermeasure(flight){
     const origin=()=>at.clone().add(new THREE.Vector3(0,-size*.2,0));
     const target=age=>flight.path(1-(lead-age)/duration);
     groundFxAdd('direct',defendsAt,lead,()=>GFX.infraredBeam(origin,target,lead),{
+      elapsed:groundRealtimeVisuals?()=>gameSec-defendsAt:null,
       visible:()=>flight.atVisible&&groundInfraredTargetPresent(flight)
     });
     return;
@@ -451,6 +635,7 @@ function groundVisualInfraredCountermeasure(flight){
   }
 }
 function groundVisualInfraredImpact(flight,missed){
+  if(groundRealtimeVisuals)flight.visualLandedAt=groundVisualSec;
   if(!groundVisuals||!flight.atVisible)return;
   const {at,path,decoy,arrivesAt,countermeasure}=flight;
   const size=GROUND_INFRARED_FX_SIZE*4;
@@ -468,12 +653,14 @@ function groundVisualInfraredImpact(flight,missed){
   }else if(missed)impact.y+=size;
   groundFxAdd('direct',start,1.5,()=>groundFxPlace(GFX.airBurst(size),impact));
 }
-function groundVisualFighterGun(muzzle,at){
-  const duration=.12,size=.018;
+function groundVisualFighterGun(shot,at){
+  const duration=.12,size=.018,delay=shot.delay||0;
   for(let i=0;i<3;i++){
     const end=at.clone();end.y+=(i-1)*.08;
-    const path=u=>muzzle.clone().lerp(end,u);
-    groundFxAdd('direct',gameSec+i*.04,duration,()=>GFX.shot(path,duration,'tracer',size));
+    groundFxAdd('direct',gameSec+delay+i*.04,duration,()=>{
+      const {muzzle,direction}=groundResolveMuzzle(shot);
+      return GFX.shot(groundVisualShotPath(muzzle,direction,end),duration,'tracer',size);
+    });
   }
 }
 function groundVisualDirect(f,i,t,j,from,to,aa=false,weapon=null){
@@ -493,9 +680,10 @@ function groundVisualDirect(f,i,t,j,from,to,aa=false,weapon=null){
   const rocket=weapon?.fx==='rocket',smokeTrail=missile||rocket;
   const airborneTarget=groundAATargetable(t);
   const shot=seen?groundVisualAim(f,i,from,at,{missile,gatling,rocket,airborne:airborneTarget}):null;
+  const delay=shot?groundVisualPrepareShot(f,i,shot,at):0;
   if(gatling&&(!seen||shot?.guns?.length)){
     const stray=seen&&seenTarget&&f.groundKind==='was'&&groundWasCruising(t)?groundRuleSet().wasCombat.dogfight.stray:null;
-    groundVisualGatling(f,i,shot?.guns,at,seenTarget,stray);
+    groundVisualGatling(f,i,shot?.guns,at,seenTarget,stray,delay);
     return;
   }
   // ロケットは見えるように、距離から飛ぶ時間を決める（約0.6 km/秒、0.5〜3秒。仮、#525 2026-11-28）。ほかの直射は0.25秒のまま
@@ -512,14 +700,17 @@ function groundVisualDirect(f,i,t,j,from,to,aa=false,weapon=null){
   if(seen){
     groundVisualMuzzle(shot,tank?tank.muzzleSize*GROUND_BODY_SCALE:flashSize,tank?.muzzleOptions);
     if(seenTarget){
-      const path=u=>shot.muzzle.clone().lerp(at,u);
       const tracerSize=tank?tank.tracerSize*GROUND_BODY_SCALE:size;
-      if(f.groundKind==='fighter'&&airborneTarget&&f.bodies?.[i]?.missilesLeft===0)groundVisualFighterGun(shot.muzzle,at);
-      else groundFxAdd(smokeTrail?'rocket':'direct',gameSec,smokeTrail?duration+GFX.rocketSmokeSec:duration,()=>GFX.shot(path,duration,smokeTrail?'rocket':'tracer',tracerSize,{smoke:rocket?1.1:1,flame:rocket&&wasShot?.8:1}));
+      if(f.groundKind==='fighter'&&airborneTarget&&f.bodies?.[i]?.missilesLeft===0)groundVisualFighterGun(shot,at);
+      else groundFxAdd(smokeTrail?'rocket':'direct',gameSec+delay,smokeTrail?duration+GFX.rocketSmokeSec:duration,()=>{
+        groundResolveMuzzle(shot);
+        const path=groundVisualShotPath(shot.muzzle,shot.direction,at);
+        return GFX.shot(path,duration,smokeTrail?'rocket':'tracer',tracerSize,{smoke:rocket?1.1:1,flame:rocket&&wasShot?.8:1});
+      });
     }
   }
   if(seenTarget){
-    const start=gameSec+duration,airborne=groundAATargetable(t);
+    const start=gameSec+delay+duration,airborne=groundAATargetable(t);
     if(tank&&t.band==='ground'&&!airborne)groundVisualDust(at,tank.impactRadius*GROUND_BODY_SCALE,start,tank.impactSmoke);
     else groundFxAdd('direct',start,airborne?1.5:.9,()=>groundFxPlace(
       airborne?GFX.airBurst(hitSize*4):GFX.hit(hitSize*1.8,{detail:groundFxDetail(at,hitSize*2,5)}),at));
@@ -535,27 +726,42 @@ function groundVisualLaunch(s,i){
   const direction=aim.clone().sub(origin);
   if(direction.lengthSq()<1e-10)direction.copy(impact).sub(origin);
   const target=s.origin.clone().addScaledVector(direction.normalize(),32);
-  const shot=bomb?{muzzle:origin,direction}:groundVisualAim(f,i,s.origin,target,{indirect:kind!=='vehicle'});
+  const shot=bomb?{muzzle:origin,direction,delay:0}:groundVisualAim(f,i,s.origin,target,{indirect:kind!=='vehicle'});
+  const delay=!bomb&&duration>0?Math.min(groundVisualPrepareShot(f,i,shot,target),Math.max(0,duration-.15)):0;
+  if(shot)shot.delay=delay;
   if(groundFxSeen(f)){
     const heavy=!bomb&&projectile!=='rocket';
     if(kind==='vehicle')groundVisualMuzzle(shot,GFX.tank.muzzleSize*GROUND_BODY_SCALE,GFX.tank.muzzleOptions);
     else groundVisualMuzzle(shot,bomb?.09:kind==='guidedRocket'?.16:.22,heavy?{side:true,smokeK:.7}:undefined);
   }
   if(!(duration>0))return;
-  const offset=shot.muzzle.clone().sub(origin),path=u=>flight?groundBallisticAt(flight,u*duration).addScaledVector(offset,1-u):shot.muzzle.clone().lerp(impact,u);
+  const flyDuration=Math.max(.1,duration-delay);
+  const offset=shot.muzzle.clone().sub(origin);
+  const basePath=u=>{
+    if(!flight)return shot.muzzle.clone().lerp(impact,u);
+    const t=delay+u*flyDuration;
+    return groundBallisticAt(flight,t).addScaledVector(offset,1-u);
+  };
+  let path=basePath;
   const size=bomb?.23:projectile==='rocket'?.16:projectile==='tracer'?GFX.tank.tracerSize*GROUND_BODY_SCALE:.22;
   const tail=projectile==='rocket'?GFX.rocketSmokeSec:0;
   let checked=-Infinity,seen=false;
-  groundFxAdd('flight',gameSec,duration+tail,()=>GFX.shot(path,duration,projectile,size),{
-    elapsed:()=>duration-s.left+(s.visualLandedAt===undefined?0:Math.max(0,gameSec-s.visualLandedAt)),
+  groundFxAdd('flight',gameSec+delay,flyDuration+tail,()=>{
+    groundResolveMuzzle(shot);offset.subVectors(shot.muzzle,origin);
+    path=bomb?basePath:groundVisualArcPath(shot.muzzle,shot.direction,basePath,shot.muzzle.distanceTo(impact));
+    return GFX.shot(path,flyDuration,projectile,size);
+  },{
+    elapsed:groundRealtimeVisuals?()=>duration-s.left-delay+(s.visualLandedAt===undefined?0:Math.max(0,groundVisualSec-s.visualRealLandedAt)):
+      now=>duration-s.left-delay+(now-(s.visualLandedAt??gameSec)),
     visible:f.team===0?null:age=>{
-      if(age<checked||age-checked>=.2){checked=age;seen=groundPointSeenBy(0,path(Math.min(1,age/duration)));}
+      if(age<checked||age-checked>=.2){checked=age;seen=groundPointSeenBy(0,path(Math.min(1,age/flyDuration)));}
       return seen;
     }
   });
 }
 function groundVisualBlast(s){
   s.visualLandedAt=gameSec;
+  if(groundRealtimeVisuals)s.visualRealLandedAt=groundVisualSec;
   if(!groundVisuals||s.team!==0&&!groundPointSeenBy(0,s.impact))return;
   groundVisualDust(s.impact,s.radius,gameSec,s.kind==='vehicle'?GFX.tank.impactSmoke:1);
 }
@@ -591,9 +797,9 @@ function groundVisualLoss(f,at,i,showLoss=true){
 function groundWreckQueue(life,create){
   const start=gameSec;
   let endedAt,ageAtEnd;
-  groundFxAdd('wreck',start,life,create,{elapsed:()=>{
+  groundFxAdd('wreck',start,life,create,{elapsed:now=>{
     // 作戦が終わって時計が止まっても、落下と残骸の消失は最後まで描く。
-    if(!over)return gameSec-start;
+    if(!over)return (groundRealtimeVisuals?gameSec:now)-start;
     if(endedAt===undefined){endedAt=performance.now();ageAtEnd=gameSec-start;}
     return ageAtEnd+(performance.now()-endedAt)/1000;
   }});

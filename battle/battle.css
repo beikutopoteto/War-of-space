@@ -396,6 +396,8 @@ body.inmenu #rtip{display:none}
 #camView button,#speed button,#view button{border:0;padding:3px 13px;font-size:11px;background:rgba(127,200,255,.08);color:var(--ink-dim);clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}
 #camView button[aria-pressed="true"]{background:var(--blue);color:var(--void)}
 #speed button[aria-pressed="true"]{background:var(--brass);color:var(--void)}
+#speed[data-ground] button{padding-inline:6px}
+#speedActual{display:block;margin:1px 0 0;white-space:nowrap}
 #view button[aria-pressed="true"]{background:rgba(127,200,255,.24);color:var(--ink)}
 #view button:disabled{opacity:.4}
 #tlBtns button{border:0;padding:3px 12px 3px 10px;font-size:11px;clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px)}

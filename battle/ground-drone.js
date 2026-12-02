@@ -400,10 +400,14 @@ function groundDroneDraw(f,picked){
     const [x,z]=spec.offsets[i];body.position.set(x*spec.size,0,z*spec.size);
     body.rotation.set(0,0,0);
   });
-  for(const frame of d.mission?.frames??[]){
-    const body=bodies[f.bodies.indexOf(frame.body)];
-    body.position.copy(frame.pos).sub(f.pos).applyAxisAngle(groundFxUp,-model.rotation.y);
-    body.rotation.set(frame.pitch,frame.yaw-model.rotation.y,0,'YXZ');
+  const saved=groundPreviousDraw(f),previous=saved?.drone===d.mission?saved:null;
+  const at=groundDisplayPosition(f),frames=d.mission?.frames;
+  if(frames)for(let i=0;i<frames.length;i++){
+    const frame=frames[i],body=bodies[f.bodies.indexOf(frame.body)];
+    const p=groundDisplayBody(previous,'drone',i,frame.pos);
+    body.position.copy(p).sub(at).applyAxisAngle(groundFxUp,-model.rotation.y);
+    const pitch=groundDisplayBodyAngle(previous,'drone',i,4,frame.pitch),yaw=groundDisplayBodyAngle(previous,'drone',i,3,frame.yaw);
+    body.rotation.set(pitch,yaw-model.rotation.y,0,'YXZ');
   }
   const show=model.visible&&(picked.includes(f)||picked.includes(d.scout));
   if(!show){if(d.fiber)d.fiber.visible=false;return;}
@@ -421,7 +425,7 @@ function groundDroneDraw(f,picked){
   const index=d.scout.bodies.findIndex(b=>b.alive),from=groundBodyPosition(d.scout,index);from.y+=.12;
   d.fiber.children.forEach((line,i)=>{
     line.visible=f.bodies[i].alive;if(!line.visible)return;
-    const to=bodies[i].position.clone().applyAxisAngle(groundFxUp,model.rotation.y).add(f.pos);
+    const to=bodies[i].position.clone().applyAxisAngle(groundFxUp,model.rotation.y).add(at);
     const position=line.geometry.attributes.position;
     for(let k=0;k<position.count;k++){
       const t=k/(position.count-1),p=from.clone().lerp(to,t);p.y-=Math.sin(Math.PI*t)*.12;

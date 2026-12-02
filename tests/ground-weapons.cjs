@@ -84,17 +84,18 @@ function nodeChecks(){
    return t.alive&&t.groundMorale===0&&t.groundRout==='routing';
   });`);
  check('携帯対戦車弾の実被弾は正面より側面で重く、森の待ち伏せは側面扱い',`
-  const f=weaponsUnit('infantry',0,-2),t=weaponsUnit('vehicle',1,0),scale=groundRuleSet().combat.damageScale;
-  const hit=()=>{
+  const f=weaponsUnit('infantry',0,-2),scale=groundRuleSet().combat.damageScale;
+  const hit=(x,z)=>{
+   // 1発ずつ無傷の体に当て、前の被弾による残り耐久の上限を混ぜない。
+   const t=weaponsUnit('vehicle',1,0);t.heading.set(x,0,z);
    const hp=t.hpPool,random=Math.random;Math.random=()=>.99;
    try{groundFireDirect(f,t,1);}finally{Math.random=random;}
    return hp-t.hpPool;
   };
-  const want=plate=>10*scale*(.03+.97/(1+(plate/700)**4));
-  t.heading.set(-1,0,0);const front=hit();
-  t.heading.set(0,0,1);const side=hit();
-  t.heading.set(-1,0,0);groundForests=[{x:f.pos.x,z:f.pos.z,r:.1}];
-  return weaponsClose(front,want(2200))&&weaponsClose(side,want(500))&&side>front&&weaponsClose(hit(),side);
+  const want=plate=>40*scale*(.03+.97/(1+(plate/700)**4));
+  const front=hit(-1,0),side=hit(0,1);
+  groundForests=[{x:f.pos.x,z:f.pos.z,r:.1}];
+  return weaponsClose(front,want(2200))&&weaponsClose(side,want(500))&&side>front&&weaponsClose(hit(-1,0),side);
  `);
  check('重強化歩兵の上面ミサイルは戦車の向きによらず、装輪装甲車は耐久225・直射3',`
   const f=weaponsUnit('heavyInfantry'),t=weaponsUnit('vehicle',1,0),apc=weaponsUnit('apc');

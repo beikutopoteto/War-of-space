@@ -100,6 +100,7 @@ function forestBandWidth(b,y){const t=Math.max(0,Math.min(1,(y-b.yMin)/(b.fadeSt
 function groundForestSampler(d,random){
  const spec=d.objects.forest,inside=groundInside;
  function bankCandidate(){
+  if(!spec.bands?.length)return null;
   const band=spec.bands[Math.floor(random()*spec.bands.length)],river=d.water.rivers.find(r=>r.id===band.river),i=Math.floor(random()*(river.points.length-1)),a=river.points[i],b=river.points[i+1],t=random(),cx=a[0]+(b[0]-a[0])*t,cy=a[1]+(b[1]-a[1])*t;
   if(cy<band.yMin||cy>band.yMax||cy>spec.terraceMaxYKm)return null;
   const fade=Math.max(0,Math.min(1,(cy-band.yMin)/(band.fadeStartYKm-band.yMin)));if(random()>.18+.82*fade)return null;
@@ -125,13 +126,57 @@ function groundForestSampler(d,random){
 // 描画と同じ樹冠・建物の位置を地上の索敵に渡す（戦闘単位）。
 let groundForests=[], groundBuildings=[];
 function groundInside(x,y,poly){ let hit=false; for(let i=0,j=poly.length-1;i<poly.length;j=i++){ const a=poly[i],b=poly[j]; if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]) hit=!hit; } return hit; }
-function groundDistance(x,y,points){ let best=Infinity; for(let i=0;i<points.length-1;i++){ const a=points[i],b=points[i+1],dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy))); best=Math.min(best,Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy)); } return best; }
+// 端に乗った部隊は円と同じく拠点内。多角形の座標は地図上の km。
+function groundSiteAreaContains(area,x,y){
+ if(groundInside(x,y,area))return true;
+ return area.some((a,i)=>townSegDist(x,y,a,area[(i+1)%area.length])<=1e-8);
+}
+function groundSiteRatio(s,x,y){
+ if(s.area&&!groundSiteAreaContains(s.area,x,y))return Infinity;
+ const ratio=Math.hypot(x-s.x,y-s.y)/s.radiusKm;
+ return s.area?Math.min(1,ratio):ratio;
+}
+// 道や補給への経路を拠点の輪郭で切る。渡す値は線分 a→b 上の比率。
+function groundSiteAreaCuts(area,a,b,add){
+ const dx=b[0]-a[0],dy=b[1]-a[1],length2=dx*dx+dy*dy;
+ if(length2===0)return;
+ for(const [i,p] of area.entries()){
+  const q=area[(i+1)%area.length],ex=q[0]-p[0],ey=q[1]-p[1],x=p[0]-a[0],y=p[1]-a[1],den=dx*ey-dy*ex;
+  if(Math.abs(den)<1e-10){
+   if(Math.abs(dx*y-dy*x)<1e-10){
+    add((x*dx+y*dy)/length2);
+    add(((q[0]-a[0])*dx+(q[1]-a[1])*dy)/length2);
+   }
+   continue;
+  }
+  const u=(x*dy-y*dx)/den;
+  if(u>=0&&u<=1)add((x*ey-y*ex)/den);
+ }
+}
+function groundDistance(x,y,points){
+  // 地形の陰影を作るときも多用する。線分ごとにグローバルの Math を引き直さない。
+  const {max,min,hypot}=Math;
+  let best=Infinity;
+  for(let i=0;i<points.length-1;i++){
+    const a=points[i],b=points[i+1],dx=b[0]-a[0],dy=b[1]-a[1];
+    const t=max(0,min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy)));
+    best=min(best,hypot(x-a[0]-t*dx,y-a[1]-t*dy));
+  }
+  return best;
+}
 function groundElevation(x,y,d=groundData()){
   const spec=d.height;
   if(groundInside(x,y,d.water.sea))return 0;
-  let sum=0,weight=0;
-  for(const p of spec.points){const w=1/(1+((x-p.x)**2+(y-p.y)**2)/spec.interpolationRadiusKm**2);sum+=p.m*w;weight+=w;}
-  let h=weight?sum/weight:spec.baseM;
+  let h;
+  if(spec.grid){
+   // 標高の格子（設計図の height.grid、m）を双一次で読む。格子の外は端の値。
+   const g=spec.grid,u=Math.max(0,Math.min(g.cols-1.001,(x-g.x0)/g.stepKm)),v=Math.max(0,Math.min(g.rows-1.001,(y-g.y0)/g.stepKm)),i=Math.floor(u),j=Math.floor(v),fu=u-i,fv=v-j,m=g.m,k=j*g.cols+i;
+   h=(m[k]*(1-fu)+m[k+1]*fu)*(1-fv)+(m[k+g.cols]*(1-fu)+m[k+g.cols+1]*fu)*fv;
+  }else{
+   let sum=0,weight=0;
+   for(const p of spec.points){const w=1/(1+((x-p.x)**2+(y-p.y)**2)/spec.interpolationRadiusKm**2);sum+=p.m*w;weight+=w;}
+   h=weight?sum/weight:spec.baseM;
+  }
   const l=spec.levee,river=l&&d.water.rivers.find(r=>r.id===l.river);
   if(river){const dist=groundDistance(x,y,river.points);h+=l.heightM*Math.exp(-(((dist-l.bankOffsetKm)/l.widthKm)**2))-l.channelCutM*Math.exp(-((dist/l.channelHalfWidthKm)**2));}
   const t=spec.terrace;if(t)h+=t.heightM/(1+Math.exp(-(y-t.edgeYKm)/t.widthKm));
@@ -237,6 +282,352 @@ function townLen(pts){let L=0;for(let i=0;i<pts.length-1;i++)L+=Math.hypot(pts[i
 // 折れ線の上を一定の間隔で歩き、その点と向きを返す
 function townAlong(pts,s0,step,s1=Infinity){const out=[];let acc=0,next=s0;for(let i=0;i<pts.length-1;i++){const [ax,ay]=pts[i],[bx,by]=pts[i+1],L=Math.hypot(bx-ax,by-ay);if(L<1e-9)continue;while(next<=acc+L&&next<=s1){const t=(next-acc)/L;out.push({x:ax+(bx-ax)*t,y:ay+(by-ay)*t,tx:(bx-ax)/L,ty:(by-ay)/L,s:next});next+=step;}acc+=L;}return out;}
 
+// 地区を1つの町として埋める（docs/terrain.md 3.5「市街地・工場は範囲を埋める」）。
+// 向き o.angle の集散路を D おきに地区の端から端まで通し、あいだに生活道路を .48 km おき（列ごとに半分ずらして T 字）に張る。
+// 道は水と地区の外（o.wet）で切り、地図の幹線に当たる所は幹線の縁までで止める（幹線とつながる）。
+// 建物は道の両側と、指定のある地区では街区の奥にも置く。遮蔽は 2.4 km の升（p.zone）ごとに分ける。
+// 返す形は townPlan と同じ。
+function districtPlan(o){
+ const rnd=townRng(o.seed),T=o.tier,Wc=TOWN_W.col[T],Wl=TOWN_W.loc[T],a=o.angle??0,u=[Math.cos(a),Math.sin(a)],n=[-u[1],u[0]];
+ const rules=o.rules||{},clean=!!rules.roadCleanup,indBlocks=!!(rules.industrialBlocks&&o.industrial),addTrees=!!rules.trees;
+ const poly=o.clip,wet=o.wet,D=indBlocks?1.0:[.8,.9,.95,1][T],STEP=indBlocks?.96:.48;
+ const toST=([x,y])=>[x*u[0]+y*u[1],x*n[0]+y*n[1]],toXY=(s,t)=>[u[0]*s+n[0]*t,u[1]*s+n[1]*t];
+ const st=poly.map(toST),s0=Math.min(...st.map(p=>p[0])),s1=Math.max(...st.map(p=>p[0])),t0=Math.min(...st.map(p=>p[1])),t1=Math.max(...st.map(p=>p[1]));
+ // 地図の幹線の辺を 0.5 km の升に入れる
+ const BIN=.5,mapBins=new Map(),addBin=(bins,key,v)=>{let l=bins.get(key);if(!l)bins.set(key,l=[]);l.push(v);};
+ for(const pts of o.mapRoads)for(let i=0;i<pts.length-1;i++){const A=pts[i],B=pts[i+1];for(let bx=Math.floor((Math.min(A[0],B[0])-.3)/BIN);bx<=Math.floor((Math.max(A[0],B[0])+.3)/BIN);bx++)for(let by=Math.floor((Math.min(A[1],B[1])-.3)/BIN);by<=Math.floor((Math.max(A[1],B[1])+.3)/BIN);by++)addBin(mapBins,bx*65536+by,[A,B]);}
+ const mapDist=(x,y)=>{let best=9;for(const [A,B] of mapBins.get(Math.floor(x/BIN)*65536+Math.floor(y/BIN))||[])best=Math.min(best,townSegDist(x,y,A,B));return best;};
+ const snapMap=(x,y,lim)=>{let best=null;for(const [A,B] of mapBins.get(Math.floor(x/BIN)*65536+Math.floor(y/BIN))||[]){const dx=B[0]-A[0],dy=B[1]-A[1],l2=dx*dx+dy*dy;if(!l2)continue;const t=Math.max(0,Math.min(1,((x-A[0])*dx+(y-A[1])*dy)/l2)),px=A[0]+dx*t,py=A[1]+dy*t,d=Math.hypot(x-px,y-py);if(d<lim&&(!best||d<best.d)){const l=Math.sqrt(l2);best={x:px,y:py,d,tx:dx/l,ty:dy/l};}}return best;};
+ // 路面同士が接する位置まで枝道を伸ばす。
+ const MAIN=.05+Wl*.68/2;
+ let roads=[];
+ // 線を .04 km ごとに歩き、水・地区の外・幹線の帯で切る。幹線で切れた端は幹線の縁まで延ばす。
+ function lay(sA,tA,sB,tB,cls){const N=Math.max(2,Math.ceil(Math.hypot(sB-sA,tB-tA)/.04));let start=null,end=null,prevMain=false,prev=null;
+  const pA=toXY(sA,tA),pB=toXY(sB,tB),dL=Math.hypot(pB[0]-pA[0],pB[1]-pA[1])||1,ddx=(pB[0]-pA[0])/dL,ddy=(pB[1]-pA[1])/dL;
+  const minLen=clean?.205:.2;
+  const close=()=>{if(start&&end&&Math.hypot(end[0]-start[0],end[1]-start[1])>minLen)roads.push({cls,pts:[start,end]});start=end=null;};
+  for(let k=0;k<=N;k++){const f=k/N,p=toXY(sA+(sB-sA)*f,tA+(tB-tA)*f);
+   if(wet(p[0],p[1])){close();prevMain=false;prev=p;continue;}
+   if(mapDist(p[0],p[1])<MAIN){
+    if(start){
+     if(clean){const hit=snapMap(p[0],p[1],MAIN+.08);if(hit&&Math.abs(ddx*hit.tx+ddy*hit.ty)<=.866&&(!o.water||!o.water(hit.x,hit.y)))end=[hit.x,hit.y];}
+     else end=p;
+     close();
+    }
+    prevMain=true;prev=p;continue;
+   }
+   if(!start){
+    if(clean&&prevMain&&prev){const hit=snapMap(prev[0],prev[1],MAIN+.08);start=hit&&Math.abs(ddx*hit.tx+ddy*hit.ty)<=.866&&(!o.water||!o.water(hit.x,hit.y))?[hit.x,hit.y]:p;}
+    else start=prevMain&&prev?prev:p;
+   }
+   end=p;prevMain=false;prev=p;}
+  close();}
+ const rows=[];for(let t=Math.ceil(t0/D)*D;t<=t1;t+=D)rows.push(t);
+ for(const t of rows)lay(s0-.2,t,s1+.2,t,'col');
+ // 生活道路: 集散路の列と列のあいだ（端の外側の帯も）に、列ごとに半分ずらして張る
+ const bands=[t0-.01,...rows,t1+.01];
+ for(let b=0;b<bands.length-1;b++){const ta=bands[b],tb=bands[b+1],off=(b%2)*STEP/2;
+  for(let s=Math.floor(s0/STEP)*STEP+off;s<=s1;s+=STEP)lay(s,ta,s,tb,'loc');}
+ // 地区の外にある外周道路まで、指定された側の集散路だけを直進させる。
+ const extensions=[];
+ if(o.edgeLinks||clean){
+  const limit=o.edgeLinks?.maxKm??.65;
+  for(const road of roads){
+   const links=road.cls==='col'?o.edgeLinks:o.edgeLinks?.local;
+   const autoCol=clean&&road.cls==='col';
+   if(!links&&!autoCol)continue;
+   const axis=road.cls==='col'?u:n;
+   for(const [side,direction,idx] of [['south',-1,0],['north',1,road.pts.length-1]]){
+    const point=road.pts[idx];
+    const target=links?.[side];
+    if(!target&&!autoCol)continue;
+    if(mapDist(...point)<(clean?.03:MAIN))continue;
+    const [x,y]=point,[dx,dy]=axis.map(v=>v*direction);
+    let nearest=null;
+    for(const {id,pts} of o.mapRoadSpecs||[])for(let i=1;i<pts.length;i++){
+     const [ax,ay]=pts[i-1],ex=pts[i][0]-ax,ey=pts[i][1]-ay;
+     const cross=dx*ey-dy*ex;
+     if(Math.abs(cross)<1e-8)continue;
+     if(!target){const el=Math.hypot(ex,ey)||1;if(Math.abs((dx*ex+dy*ey)/el)>.906)continue;}
+     const distance=((ax-x)*ey-(ay-y)*ex)/cross;
+     const position=((ax-x)*dy-(ay-y)*dx)/cross;
+     if(distance>0&&distance<=limit&&position>=0&&position<=1&&(!nearest||distance<nearest.distance)){
+      nearest={id,distance};
+     }
+    }
+    if(!nearest)continue;
+    if(target&&!(Array.isArray(target)?target.includes(nearest.id):nearest.id===target))continue;
+    const steps=Math.ceil(nearest.distance/.025);
+    let clear=true;
+    for(let i=1;i<=steps;i++){
+     const d=nearest.distance*i/steps;
+     if(o.water&&o.water(x+dx*d,y+dy*d)){clear=false;break;}
+    }
+    if(clear){
+     const dest=[x+dx*nearest.distance,y+dy*nearest.distance];
+     if(clean)road.pts[idx]=dest;
+     else extensions.push({cls:road.cls,pts:[point,dest]});
+    }
+   }
+  }
+ }
+ // 行き先のない行き止まりと短道を整理（roadCleanup 有効時のみ）
+ const clipRing=[...poly,poly[0]];
+ const nearClipEdge=p=>townNear(p[0],p[1],clipRing,.2).d<.16;
+ const nearWaterPt=p=>!!o.water&&(o.water(p[0],p[1])||[[.2,0],[-.2,0],[0,.2],[0,-.2]].some(([dx,dy])=>o.water(p[0]+dx,p[1]+dy)));
+ const onBoardEdge=p=>o.boardW!=null&&(p[0]<.3||p[1]<.3||p[0]>o.boardW-.3||p[1]>o.boardH-.3);
+ function trimRoads(list,blds){
+  for(let iter=0;iter<(blds?6:8);iter++){
+   let changed=false;
+   const next=[];
+   for(const r of list){
+    const A=r.pts[0],B=r.pts[r.pts.length-1],dx=B[0]-A[0],dy=B[1]-A[1],L=Math.hypot(dx,dy);
+    if(L<.205){changed=true;continue;}
+    const l2=dx*dx+dy*dy,ts=[];
+    if(onBoardEdge(A))ts.push(0);
+    if(onBoardEdge(B))ts.push(1);
+    const addSeg=(P,Q)=>{
+     const ex=Q[0]-P[0],ey=Q[1]-P[1],den=dx*ey-dy*ex;
+     if(Math.abs(den)>1e-8){
+      const t=((P[0]-A[0])*ey-(P[1]-A[1])*ex)/den,s=((P[0]-A[0])*dy-(P[1]-A[1])*dx)/den;
+      if(t>=-.025/L&&t<=1+.025/L&&s>=-.025/(Math.hypot(ex,ey)||1)&&s<=1+.025/(Math.hypot(ex,ey)||1))ts.push(Math.max(0,Math.min(1,t)));
+     }
+     for(const q of [P,Q]){const t=Math.max(0,Math.min(1,((q[0]-A[0])*dx+(q[1]-A[1])*dy)/l2));if(Math.hypot(A[0]+dx*t-q[0],A[1]+dy*t-q[1])<.028)ts.push(t);}
+     if(townSegDist(A[0],A[1],P,Q)<.028)ts.push(0);
+     if(townSegDist(B[0],B[1],P,Q)<.028)ts.push(1);
+    };
+    for(const q of list){if(q===r)continue;for(let i=1;i<q.pts.length;i++)addSeg(q.pts[i-1],q.pts[i]);}
+    const minBx=Math.floor((Math.min(A[0],B[0])-.3)/BIN),maxBx=Math.floor((Math.max(A[0],B[0])+.3)/BIN);
+    const minBy=Math.floor((Math.min(A[1],B[1])-.3)/BIN),maxBy=Math.floor((Math.max(A[1],B[1])+.3)/BIN);
+    for(let bx=minBx;bx<=maxBx;bx++)for(let by=minBy;by<=maxBy;by++)for(const [P,Q] of mapBins.get(bx*65536+by)||[])addSeg(P,Q);
+    let t0n=0,t1n=1;
+    if(!blds){
+     if(!ts.length){changed=true;continue;}
+     const tMin=Math.min(...ts),tMax=Math.max(...ts);
+     if(r.cls==='col'){if(tMin>1e-4)t0n=tMin;if(tMax<1-1e-4)t1n=tMax;}
+     else{
+      if(tMin>1e-4&&nearWaterPt(A))t0n=tMin;
+      if(tMax<1-1e-4&&nearWaterPt(B))t1n=tMax;
+     }
+    }else{
+     const tMin=ts.length?Math.min(...ts):1,tMax=ts.length?Math.max(...ts):0;
+     const hasB=p=>blds.some(b=>Math.hypot(b.b.x-p[0],b.b.y-p[1])<.145);
+     const bts=[];
+     for(const b of blds){const t=Math.max(0,Math.min(1,((b.b.x-A[0])*dx+(b.b.y-A[1])*dy)/l2));if(Math.hypot(A[0]+dx*t-b.b.x,A[1]+dy*t-b.b.y)<.14)bts.push(t);}
+     if(tMin>1e-4&&!hasB(A)){
+      const candT=bts.filter(t=>t<tMin);
+      const tCand=candT.length?Math.min(...candT):tMin;
+      const pt=[A[0]+dx*tCand,A[1]+dy*tCand];
+      t0n=(!hasB(pt)||nearWaterPt(pt))?tMin:tCand;
+     }
+     if(tMax<1-1e-4&&!hasB(B)){
+      const candT=bts.filter(t=>t>tMax);
+      const tCand=candT.length?Math.max(...candT):tMax;
+      const pt=[A[0]+dx*tCand,A[1]+dy*tCand];
+      t1n=(!hasB(pt)||nearWaterPt(pt))?tMax:tCand;
+     }
+    }
+    const newL=(t1n-t0n)*L;
+    if(newL<.205){changed=true;continue;}
+    if(t0n>1e-4||t1n<1-1e-4){
+     r.pts=[[A[0]+dx*t0n,A[1]+dy*t0n],[A[0]+dx*t1n,A[1]+dy*t1n]];
+     changed=true;
+    }
+    next.push(r);
+   }
+   list=next;
+   if(!changed)break;
+  }
+  return list;
+ }
+ if(clean)roads=trimRoads(roads,null);
+ // 道の辺を升に入れ、建物が道にかからないようにする
+ const W=r=>r.cls==='col'?Wc:Wl,roadBins=new Map();
+ for(const r of [...roads,...extensions])for(let i=0;i<r.pts.length-1;i++){const A=r.pts[i],B=r.pts[i+1];for(let bx=Math.floor((Math.min(A[0],B[0])-.3)/BIN);bx<=Math.floor((Math.max(A[0],B[0])+.3)/BIN);bx++)for(let by=Math.floor((Math.min(A[1],B[1])-.3)/BIN);by<=Math.floor((Math.max(A[1],B[1])+.3)/BIN);by++)addBin(roadBins,bx*65536+by,[A,B,W(r)]);}
+ const roadClear=(x,y,m)=>{for(const [A,B,w] of roadBins.get(Math.floor(x/BIN)*65536+Math.floor(y/BIN))||[])if(townSegDist(x,y,A,B)<w/2+m)return false;return mapDist(x,y)>=TOWN_W.art/2+m;};
+ // 小公園（住宅地区・trees 有効時のみ。建物を置く前に区画を確保する）
+ const blocks=[],parks=[];
+ const inPark=(x,y,m=0)=>blocks.some(b=>{const dx=x-b.x,dy=y-b.y,bu=dx*b.u[0]+dy*b.u[1],bv=-dx*b.u[1]+dy*b.u[0];return Math.abs(bu)<b.hu+m&&Math.abs(bv)<b.hv+m;});
+ if(addTrees&&o.detail&&!o.industrial){
+  const isAhmadi=o.id==='ahmadi',isKhiran=o.id==='khiran';
+  const parkTarget=Math.max(1,Math.min(20,Math.round(o.target/(isAhmadi?65:isKhiran?110:105))));
+  const pRnd=townRng(o.seed+7717),pCands=[];
+  for(let band=0;band<bands.length-1;band++){
+   const ta=bands[band],tb=bands[band+1],start=Math.floor(s0/STEP)*STEP+(band%2)*STEP/2;
+   for(let block=0;start+block*STEP<s1;block++){
+    const [x,y]=toXY(start+block*STEP+STEP/2,(ta+tb)/2);
+    pCands.push({x,y,k:pRnd()});
+   }
+  }
+  pCands.sort((A,B)=>A.k-B.k);
+  const hu=.13,hv=.12;
+  for(const q of pCands){
+   if(parks.length>=parkTarget)break;
+   if(parks.some(p=>Math.hypot(p.x-q.x,p.y-q.y)<(isAhmadi?.48:.62)))continue;
+   const pts=[[-1,-1],[1,-1],[1,1],[-1,1],[0,0]].map(([i,j])=>[q.x+u[0]*hu*i+n[0]*hv*j,q.y+u[1]*hu*i+n[1]*hv*j]);
+   if(!pts.every(([x,y])=>!wet(x,y)&&roadClear(x,y,.03)))continue;
+   const pk={kind:'park',x:q.x,y:q.y,u:[u[0],u[1]],hu,hv,ang:a};
+   blocks.push(pk);parks.push(pk);
+  }
+ }
+ // 詳細地区では生活道路の間の街区を列で埋める。既存の街路とその接続は上で確定済み。
+ const cand=[];
+ const detail=o.detail;
+ if(detail){
+  const offsets=indBlocks?[.14,.34,.62,.82]:o.industrial?[.12,.36]:[.105,.24,.375],spacing=o.industrial?.18:.115;
+  for(let band=0;band<bands.length-1;band++){
+   const ta=bands[band],tb=bands[band+1],start=Math.floor(s0/STEP)*STEP+(band%2)*STEP/2;
+   for(let block=0;start+block*STEP<s1;block++)for(const [row,offset] of offsets.entries()){
+    const s=start+block*STEP+offset;
+    for(let t=ta+.075;t<tb-.065;t+=spacing){
+     const [x,y]=toXY(s,t+(rnd()-.5)*.02);
+     if(!wet(x,y)&&roadClear(x,y,.045)&&(!blocks.length||!inPark(x,y,.02)))cand.push({x,y,ang:a+(row===0?-1:1)*Math.PI/2,k:rnd(),row,block,band});
+    }
+   }
+  }
+ }else{
+  for(const r of roads){const offs=r.cls==='loc'?[W(r)/2+.1,W(r)/2+.29]:[W(r)/2+.1];
+   for(const p of townAlong(r.pts,.06,.1)){const ang=Math.atan2(p.ty,p.tx);for(const sd of [-1,1])for(const off of offs)cand.push({x:p.x-p.ty*off*sd,y:p.y+p.tx*off*sd,ang,k:rnd()});}}
+ }
+ cand.sort((A,B)=>A.k-B.k);
+ const keys=o.industrial?[['obTanks',.3],['obWarehouse',.32],['obHangar',.14],['obDepot',.12],['obContainers',.12]]:null;
+ const foot=o.foot,heights=o.heights,shapeRnd=townRng(o.seed+100003),hr=townRng(o.seed+9133);
+ function shapeFor(h){const ratio=h/.17,choice=shapeRnd();shapeRnd();
+  if(keys){let k=0,acc=keys[0][1];while(choice>acc&&k<keys.length-1)acc+=keys[++k][1];return {key:keys[k][0],vertical:1};}
+  let pair,first;if(ratio<.85){pair=['obHouseFlat','obBlockFlat'];first=choice<.75?0:1;}else if(ratio<1.2){pair=['obBlockFlat','obDome'];first=choice<.7?0:1;}else if(ratio<1.6){pair=['obDome','obOffice'];first=choice<.5?0:1;}else{pair=['obOffice','obTowerME'];first=choice<.55?0:1;}
+  const scale=k=>ratio/heights[k],valid=k=>scale(k)>=.7&&scale(k)<=1.35;let key=pair[first];if(!valid(key)){const ot=pair[1-first];key=valid(ot)?ot:(Math.abs(scale(key)-1)<=Math.abs(scale(ot)-1)?key:ot);}
+  return {key,vertical:Math.max(.7,Math.min(1.35,scale(key)))};}
+ const box=(x,y,ang,w,d)=>({x,y,u:[Math.cos(ang),Math.sin(ang)],v:[-Math.sin(ang),Math.cos(ang)],hw:w/2,hd:d/2,ang});
+ const corners=b=>[[-1,-1],[1,-1],[1,1],[-1,1],[0,0]].map(([i,j])=>[b.x+b.u[0]*b.hw*i+b.v[0]*b.hd*j,b.y+b.u[1]*b.hw*i+b.v[1]*b.hd*j]);
+ const overlap=(p,q,m)=>{for(const ax of [p.u,p.v,q.u,q.v]){const dist=Math.abs((q.x-p.x)*ax[0]+(q.y-p.y)*ax[1]);const rp=(p.hw+m)*Math.abs(p.u[0]*ax[0]+p.u[1]*ax[1])+(p.hd+m)*Math.abs(p.v[0]*ax[0]+p.v[1]*ax[1]);const rq=(q.hw+m)*Math.abs(q.u[0]*ax[0]+q.u[1]*ax[1])+(q.hd+m)*Math.abs(q.v[0]*ax[0]+q.v[1]*ax[1]);if(dist>rp+rq)return false;}return true;};
+ const placed=[],placedBins=new Map(),ZONE=2.4;
+ function placeBuilding(q,key,scale,vertical,h,tint){
+  const b=box(q.x,q.y,q.ang,foot[key][0]*scale,foot[key][1]*scale),margin=detail&&!o.industrial?.006:.012;
+  if(!corners(b).every(([x,y])=>!wet(x,y)&&roadClear(x,y,margin)&&(!blocks.length||!inPark(x,y,margin))))return false;
+  const bk=Math.floor(b.x/BIN)*65536+Math.floor(b.y/BIN);let hit=false;
+  for(let dx=-1;dx<=1&&!hit;dx++)for(let dy=-1;dy<=1&&!hit;dy++)for(const p of placedBins.get(bk+dx*65536+dy)||[])if(overlap(p.b,b,margin)){hit=true;break;}
+  if(hit)return false;
+  const [s,t]=toST([b.x,b.y]),zone=o.id+':'+Math.floor(s/ZONE)+','+Math.floor(t/ZONE);
+  const p={key,b,s:scale,vertical,h,damage:0,zone,tint};placed.push(p);addBin(placedBins,bk,p);return true;
+ }
+ if(detail&&!o.industrial){
+  const landmarks=[['obDome',.145,1,0xe5caaa],['obSchool',.18,1,0xc7bca4],['obWaterTower',.10,1.55,0xd0d8ce]];
+  for(const q of cand){
+   if(placed.length>=Math.min(detail.landmarks??0,o.target))break;
+   if(placed.some(p=>Math.hypot(p.b.x-q.x,p.b.y-q.y)<1.25))continue;
+   const [key,scale,vertical,tint]=landmarks[placed.length%landmarks.length];
+   placeBuilding(q,key,scale,vertical,heights[key]*scale*vertical,tint);
+  }
+ }
+ const works=[
+  ['obTanks','obPipeRack'],['obWarehouse','obWarehouse'],['obPipeRack','obFactory'],['obFactory','obTanks'],
+ ];
+ const indSets=[
+  ['obTanks','obTanks','obTanks','obPipeRack'],
+  ['obWarehouse','obWarehouse','obWarehouse','obFactory'],
+  ['obPipeRack','obFactory','obPipeRack','obTanks'],
+  ['obFactory','obWarehouse','obTanks','obPipeRack']
+ ];
+ const stucco=[0xe1c9aa,0xd3b99a,0xcbb89b,0xdad0be,0xe8d7b7,0xbca992];
+ for(const q of cand){
+  if(placed.length>=o.target)break;
+  if(detail){
+   const r=shapeRnd(),scale=o.industrial?.12+r*.028:.077+r*.025;
+   const key=indBlocks?indSets[(q.block+q.band*3)%indSets.length][q.row%4]:o.industrial?works[(q.block+q.band*3)%works.length][q.row]:r<.52?'obCourtyardHouse':'obCourtyardVilla';
+   const tint=o.industrial?(key==='obTanks'?0xc4c6b7:key==='obPipeRack'?0xc7ac84:0xc2b9a7):stucco[Math.floor(shapeRnd()*stucco.length)];
+   placeBuilding(q,key,scale,1,heights[key]*scale,tint);
+  }else{
+   const h0=(.16+hr()*.2)*(T>=2?.75:.5),{key,vertical}=shapeFor(h0);
+   placeBuilding(q,key,.17,vertical,keys?heights[key]*.17:h0);
+  }
+ }
+ if(clean)roads=trimRoads(roads,placed);
+ // 工業地区の外周柵（見た目のみ）
+ const fences=[];
+ if(indBlocks){
+  for(let i=0;i<poly.length;i++){
+   const A=poly[i],B=poly[(i+1)%poly.length],L=Math.hypot(B[0]-A[0],B[1]-A[1]),steps=Math.max(1,Math.ceil(L/.14));
+   for(let k=0;k<steps;k++){
+    const p=[A[0]+(B[0]-A[0])*k/steps,A[1]+(B[1]-A[1])*k/steps],q=[A[0]+(B[0]-A[0])*(k+1)/steps,A[1]+(B[1]-A[1])*(k+1)/steps];
+    const mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2;
+    if((!o.water||!o.water(mx,my))&&roadClear(mx,my,.05))fences.push([p,q]);
+   }
+  }
+ }
+ // 街路樹・中庭の木・小公園の木・キラン水際のヤシ並木（見た目のみ。groundForests には入れない）
+ const trees=[];
+ if(addTrees&&!o.industrial){
+  const tRnd=townRng(o.seed+49157),isAhmadi=o.id==='ahmadi',isKhiran=o.id==='khiran';
+  const bldClear=(x,y,m)=>{const bk=Math.floor(x/BIN)*65536+Math.floor(y/BIN);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const p of placedBins.get(bk+dx*65536+dy)||[]){const b=p.b,vx=x-b.x,vy=y-b.y,bu=vx*b.u[0]+vy*b.u[1],bv=vx*b.v[0]+vy*b.v[1];if(Math.abs(bu)<b.hw+m&&Math.abs(bv)<b.hd+m)return false;}return true;};
+  const treeBins=new Map();
+  const tryTree=(x,y,kind,minGap=.048)=>{
+   const isPalm=kind==='palm';
+   if(wet(x,y)||!roadClear(x,y,isPalm?.022:.016)||!bldClear(x,y,isPalm?.015:.009))return false;
+   const bk=Math.floor(x/BIN)*65536+Math.floor(y/BIN);
+   for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const t of treeBins.get(bk+dx*65536+dy)||[]){
+    const g=(isPalm&&t.kind==='palm')?minGap:(!isPalm&&t.kind!=='palm')?minGap*.52:minGap*.72;
+    if(Math.hypot(t.x-x,t.y-y)<g)return false;
+   }
+   const item={x,y,kind,s:isPalm?.049+tRnd()*.02:.012+tRnd()*.008,rot:tRnd()*Math.PI*2};
+   trees.push(item);addBin(treeBins,bk,item);return true;
+  };
+  // 1) 小公園内のヤシと低木（公園は木を密に）
+  for(const pk of parks){
+   for(let i=0;i<10;i++){
+    const lx=(tRnd()*2-1)*(pk.hu-.022),ly=(tRnd()*2-1)*(pk.hv-.022);
+    const x=pk.x+pk.u[0]*lx-pk.u[1]*ly,y=pk.y+pk.u[1]*lx+pk.u[0]*ly;
+    tryTree(x,y,'palm',.044);
+   }
+   for(let i=0;i<48;i++){
+    const lx=(tRnd()*2-1)*(pk.hu-.015),ly=(tRnd()*2-1)*(pk.hv-.015);
+    const x=pk.x+pk.u[0]*lx-pk.u[1]*ly,y=pk.y+pk.u[1]*lx+pk.u[0]*ly;
+    tryTree(x,y,'shrub',.042);
+   }
+  }
+  // 2) 街路樹（集散路と生活道路の両側。生活道路はまばら）
+  for(const r of roads){
+   if(r.cls!=='col'&&r.cls!=='loc')continue;
+   const isCol=r.cls==='col';
+   const step=isCol?(isAhmadi?.085:isKhiran?.11:.12):(isAhmadi?.13:isKhiran?.19:.22);
+   const prob=isCol?(isAhmadi?.92:isKhiran?.82:.78):(isAhmadi?.85:isKhiran?.62:.55);
+   const palmP=isCol?.6:.4,off=W(r)/2+.03;
+   for(const p of townAlong(r.pts,.06,step)){
+    for(const sd of [-1,1]){
+     if(tRnd()>prob)continue;
+     const kind=tRnd()<palmP?'palm':'shrub';
+     const x=p.x-p.ty*off*sd+(tRnd()-.5)*.012,y=p.y+p.tx*off*sd+(tRnd()-.5)*.012;
+     tryTree(x,y,kind,isAhmadi?.042:.048);
+    }
+   }
+  }
+  // 3) 中庭の木（建物の周囲・街区内の空き地）
+  const yardTries=isAhmadi?3:2,yardProb=isAhmadi?.85:isKhiran?.55:.42,yardPalmP=isAhmadi?.38:isKhiran?.42:.35;
+  for(const p of placed){
+   const b=p.b;
+   for(let k=0;k<yardTries;k++){
+    if(tRnd()>yardProb)continue;
+    const kind=tRnd()<yardPalmP?'palm':'shrub';
+    const ang=tRnd()*Math.PI*2,dist=Math.max(b.hw,b.hd)+(kind==='palm'?.026:.015)+tRnd()*.034;
+    const x=b.x+Math.cos(ang)*dist,y=b.y+Math.sin(ang)*dist;
+    tryTree(x,y,kind,isAhmadi?.042:.05);
+   }
+  }
+  // 4) キランの水際ヤシ並木
+  if(isKhiran&&o.water){
+   const xs=poly.map(p=>p[0]),ys=poly.map(p=>p[1]);
+   const xMin=Math.min(...xs),xMax=Math.max(...xs),yMin=Math.min(...ys),yMax=Math.max(...ys);
+   for(let x=xMin;x<=xMax;x+=.095)for(let y=yMin;y<=yMax;y+=.095){
+    if(wet(x,y))continue;
+    const nearW=[[.12,0],[-.12,0],[0,.12],[0,-.12],[.09,.09],[-.09,.09],[.09,-.09],[-.09,-.09]].some(([dx,dy])=>o.water(x+dx,y+dy));
+    if(nearW)tryTree(x+(tRnd()-.5)*.028,y+(tRnd()-.5)*.028,tRnd()<.8?'palm':'shrub',.068);
+   }
+  }
+ }
+ const xs=poly.map(p=>p[0]),ys=poly.map(p=>p[1]),c=[(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2],Redge=Math.max(...poly.map(p=>Math.hypot(p[0]-c[0],p[1]-c[1])));
+ const tee=roads.filter(r=>r.cls==='loc').length;
+ return {c,R0:Redge/1.24,Redge,grow:1,arms:[],roads:[...roads,...extensions],blocks,plaza:null,compound:null,parks,fences,trees,facilities:[],buildings:placed,tee,dead:0,W:{art:TOWN_W.art,col:Wc,loc:Wl}};
+}
+
 function townPlan(o){
  const grow=o.grow||1,rnd=townRng(o.seed),T=o.tier,layout=o.layout,Wc=TOWN_W.col[T],Wl=TOWN_W.loc[T];
  const R0=Math.sqrt(o.target*.19*.17/(.42*Math.PI))*grow,Redge=R0*1.24,wob=[rnd()*6.3,rnd()*6.3];
@@ -248,7 +639,8 @@ function townPlan(o){
   for(const dir of [1,-1]){const pts=[p];let L=0,i=dir>0?n.i+1:n.i;while(i>=0&&i<r.pts.length&&L<reach){const q=r.pts[i],last=pts[pts.length-1],d=Math.hypot(q[0]-last[0],q[1]-last[1]);if(d<1e-9){i+=dir;continue;}if(L+d>reach){const f=(reach-L)/d;pts.push([last[0]+(q[0]-last[0])*f,last[1]+(q[1]-last[1])*f]);L=reach;break;}pts.push(q);L+=d;i+=dir;}
    if(L>.4){const q=townAlong(pts,Math.min(.8,L*.5),1)[0];arms.push({pts,ang:Math.atan2(q.y-cy,q.x-cx),main:r.type==='main',id:r.id});}}}
  arms.sort((a,b)=>(b.main-a.main)||(townLen(b.pts)-townLen(a.pts)));
- const mainAng=arms.length?arms[0].ang:rnd()*Math.PI*2;
+ // 地区を埋める町（o.angle あり）は、隣の区画と街路の向きを揃える。
+ const mainAng=o.angle??(arms.length?arms[0].ang:rnd()*Math.PI*2);
  const roads=arms.map(a=>({cls:'art',pts:a.pts,map:true}));
  const W=r=>r.cls==='art'?TOWN_W.art:r.cls==='col'?Wc:Wl;
  const edge=(x,y)=>{const t=Math.atan2(y-cy,x-cx);return Redge*(1+.07*Math.sin(2*t+wob[0])+.05*Math.sin(3*t+wob[1]));};
@@ -334,7 +726,10 @@ function townPlan(o){
 
  // ④ 建物
  const keys=o.keys,foot=o.foot,heights=o.heights,shapeRnd=townRng(o.seed+100003),hr=townRng(o.seed+9133);
+ const INDUSTRY=[['obTanks',.3],['obWarehouse',.32],['obHangar',.14],['obDepot',.12],['obContainers',.12]];
  function shapeFor(h){const ratio=h/.17,choice=shapeRnd();shapeRnd();let pair,first;
+  // 工場の地区: タンク・倉庫・格納庫・集積所を割合で選ぶ（高さは模型のまま）
+  if(o.industrial){let k=0,acc=INDUSTRY[0][1];while(choice>acc&&k<INDUSTRY.length-1)acc+=INDUSTRY[++k][1];return {key:INDUSTRY[k][0],vertical:1};}
   if(ratio<.85){pair=['obHouseFlat','obBlockFlat'];first=choice<.75?0:1;}else if(ratio<1.2){pair=['obBlockFlat','obDome'];first=choice<.7?0:1;}else if(ratio<1.6){pair=['obDome','obOffice'];first=choice<.5?0:1;}else{pair=['obOffice','obTowerME'];first=choice<.55?0:1;}
   const scale=k=>ratio/heights[k],valid=k=>scale(k)>=.7&&scale(k)<=1.35;let key=pair[first];if(!valid(key)){const ot=pair[1-first];key=valid(ot)?ot:(Math.abs(scale(key)-1)<=Math.abs(scale(ot)-1)?key:ot);}
   return {key,vertical:Math.max(.7,Math.min(1.35,scale(key)))};}
@@ -350,9 +745,39 @@ function townPlan(o){
   for(const p of townAlong(r.pts,.06,.1)){if(r.map&&Math.hypot(p.x-cx,p.y-cy)>Redge)continue;const ang=Math.atan2(p.ty,p.tx);for(const sd of [-1,1])offs.forEach((off,row)=>{const x=p.x-p.ty*off*sd,y=p.y+p.tx*off*sd;cand.push({x,y,ang,k:Math.hypot(x-cx,y-cy)+pri[r.cls]+row*.1+rnd()*.15});});}}
  cand.sort((a,b)=>a.k-b.k);
  const placed=[];
- for(const q of cand){if(placed.length>=o.target)break;if(outside(q.x,q.y))continue;const r=hr(),h=(.16+r*.2)*(T>=2?.75:.5),{key,vertical}=shapeFor(h),b=box(q.x,q.y,q.ang,foot[key][0]*.17,foot[key][1]*.17);
+ for(const q of cand){if(placed.length>=o.target)break;if(outside(q.x,q.y))continue;const r=hr(),h0=(.16+r*.2)*(T>=2?.75:.5),{key,vertical}=shapeFor(h0),h=o.industrial?heights[key]*.17:h0,b=box(q.x,q.y,q.ang,foot[key][0]*.17,foot[key][1]*.17);
   if(!clear(b,.012))continue;if(placed.some(p=>overlap(p.b,b,.012))||facilities.some(f=>overlap(f.b,b,.03)))continue;placed.push({key,b,s:.17,vertical,h,damage:0});}
  if(placed.length<o.target&&grow<1.9)return townPlan({...o,grow:grow*1.12});
+ if(o.rules?.roadCleanup){
+  const allB=[...placed,...facilities].map(p=>p.b);
+  const keep=[];
+  for(const r of roads){
+   if(r.map){keep.push(r);continue;}
+   let pts=r.pts.slice();
+   const others=roads.filter(q=>q!==r).map(q=>q.pts);
+   const isConn=p=>others.some(q=>townNear(p[0],p[1],q,.03).d<.03);
+   const hasB=p=>allB.some(b=>Math.hypot(b.x-p[0],b.y-p[1])<.145);
+   // 建物のない自由端（末尾）を、道に沿う最後の建物まで切り詰める
+   if(!isConn(pts[pts.length-1])&&!hasB(pts[pts.length-1])){
+    const L=townLen(pts);
+    let maxS=0,acc=0;
+    for(let i=1;i<pts.length;i++){
+     const a=pts[i-1],b=pts[i],dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy,l=Math.sqrt(l2)||1;
+     for(const bl of allB){
+      const t=Math.max(0,Math.min(1,((bl.x-a[0])*dx+(bl.y-a[1])*dy)/l2));
+      if(Math.hypot(a[0]+dx*t-bl.x,a[1]+dy*t-bl.y)<.14)maxS=Math.max(maxS,acc+t*l);
+     }
+     acc+=l;
+    }
+    if(maxS>=.205&&maxS<L){
+     const trimmed=townAlong(pts,0,.04,maxS).map(p=>[p.x,p.y]);
+     if(trimmed.length>=2)pts=trimmed;
+    }else if(maxS<.205)pts=[];
+   }
+   if(pts.length>=2&&townLen(pts)>=.205)keep.push({...r,pts});
+  }
+  roads.length=0;roads.push(...keep);
+ }
  const tee=roads.filter(r=>r.cls==='loc'&&r.end==='tee').length,dead=roads.filter(r=>r.end==='dead').length;
  return {c,R0,Redge,grow,arms,roads,blocks,plaza,compound,parks,facilities,buildings:placed,tee,dead,W:{art:TOWN_W.art,col:Wc,loc:Wl}};
 }
@@ -367,19 +792,27 @@ function groundSetup(id){
   if(groundBoard){
     if(typeof groundFxReset==='function')groundFxReset();
     scene.remove(groundBoard);
-    const geometries=new Set();
+    const geometries=new Set(),materials=new Set(),textures=new Set();
     groundBoard.traverse(o=>{
+      if(o.isInstancedMesh)o.dispose();
       if(o.geometry)geometries.add(o.geometry);
       for(const g of o.userData.geometries||[])geometries.add(g);
-      if(o.material){if(o.material.map)o.material.map.dispose();o.material.dispose();}
+      if(o.material){materials.add(o.material);if(o.material.map)textures.add(o.material.map);}
     });
     for(const g of geometries)g.dispose();
+    for(const material of materials)material.dispose();
+    for(const texture of textures)texture.dispose();
     groundBoard=null;
   }
   groundForests=[]; groundBuildings=[];
   const active=!!id; groundConfigure(active);
+  scene.fog=null;
   grid.visible=!active; starField.visible=!active; skyObj.visible=!active; fieldRocks.visible=!active; debrisObj.visible=!active; cloudObj.visible=!active; if(active) farPlanet.visible=false;
-  renderer.shadowMap.enabled=active; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled=active&&!groundRuleSet().visual?.terrainShadowsOff;
+  renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  // Ground shadow casters are static scenery. Clear and repaint whenever the board is rebuilt.
+  sun.shadow.autoUpdate=!active;
+  sun.shadow.needsUpdate=active;
   renderer.toneMapping=active?THREE.NoToneMapping:THREE.ACESFilmicToneMapping;
   ambient.color.setHex(active?0xb7cbd0:0x3a4a66); ambient.intensity=active?.5:.9;
   sun.intensity=active?1.1:1.6; sun.castShadow=active; rim.visible=!active;
@@ -391,8 +824,26 @@ function groundSetup(id){
   const d=groundData(),W=d.meta.widthKm,H=d.meta.heightKm,seaMode='real',inside=groundInside,segmentDistance=groundDistance,elevation=(x,y)=>groundElevation(x,y)/GROUND_SCALE,toX=x=>groundWorldX(x)/GROUND_SCALE,toZ=y=>groundWorldZ(y)/GROUND_SCALE;
   function nearestRoadPoint(x,y){let best=Infinity,result={x,y,dx:1,dy:0};for(const road of d.objects.roads)for(let i=0;i<road.points.length-1;i++){const a=road.points[i],b=road.points[i+1],dx=b[0]-a[0],dy=b[1]-a[1],len=dx*dx+dy*dy,t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/len)),px=a[0]+t*dx,py=a[1]+t*dy,dist=Math.hypot(x-px,y-py);if(dist<best){best=dist;result={x:px,y:py,dx:dx/Math.sqrt(len),dy:dy/Math.sqrt(len)}}}return result}
   const world=groundBoard=new THREE.Group(); world.scale.setScalar(GROUND_SCALE); scene.add(world);
+  if(d.scenery){
+   const horizon=new THREE.Color(0xa7bbc6);
+   scene.fog=new THREE.Fog(horizon,430,1520);
+   const sky=new THREE.Mesh(new THREE.SphereGeometry(620,16,8),new THREE.ShaderMaterial({
+    side:THREE.BackSide,depthWrite:false,
+    uniforms:{horizon:{value:horizon},zenith:{value:new THREE.Color(0x5689b5)}},
+    vertexShader:`varying vec3 skyPoint;
+      void main(){vec4 p=modelMatrix*vec4(position,1.0);skyPoint=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
+    fragmentShader:`uniform vec3 horizon,zenith; varying vec3 skyPoint;
+      void main(){float h=normalize(skyPoint-cameraPosition).y;
+        gl_FragColor=vec4(mix(horizon,zenith,smoothstep(0.0,0.55,h)),1.0);}`
+   }));
+   sky.renderOrder=-4;world.add(sky);
+  }
+
   // 同じ形を町ごとにまとめる。底面と高さは見本と同じく実際の頂点から測る。
   const buildingKeys=['obHouseFlat','obBlockFlat','obDome','obOffice','obTowerME','obHQ','obWarehouse','obHangar','obTanks','obRadar','obDepot','obContainers'],buildingGeos={},buildingHeights={},buildingFoot={};
+  if(d.objects.settlements.some(s=>s.detail)||d.scenery?.districts?.some(s=>s.detail)){
+   buildingKeys.push('obCourtyardHouse','obCourtyardVilla','obSchool','obWaterTower','obFactory','obPipeRack');
+  }
   for(const key of buildingKeys){const geo=groundShapeGeo(key);geo.computeBoundingBox();const b=geo.boundingBox;
    buildingFoot[key]=[b.max.x-b.min.x,b.max.z-b.min.z];buildingHeights[key]=b.max.y-b.min.y;
    geo.translate(-(b.min.x+b.max.x)/2,-b.min.y,-(b.min.z+b.max.z)/2);geo.userData.groundShapeKey=key;
@@ -416,10 +867,15 @@ function groundSetup(id){
    boundary([0,0],[W,0],step);boundary([0,H],[W,H],step);boundary([0,0],[0,H],step);boundary([W,0],[W,H],step);
    return (x,y)=>{const ix=Math.floor(x/step)-x0,iy=Math.floor(y/step)-y0;if(ix<0||iy<0||ix>=cols||iy>=rows||x<0||x>=W||y<0||y>=H)return wetExact(x,y);const value=cells[iy*cols+ix];return value===3?wetExact(x,y):value===2;};
   }
-  const townLayouts=new Map(),mapRoads=d.objects.roads.map(r=>({id:r.id,type:r.type,pts:r.points}));
+  const townLayouts=new Map(),mapRoads=d.objects.roads.map(r=>({id:r.id,type:r.type,pts:r.points})),townRules=d.scenery?.townRules||null;
   for(const spec of d.objects.settlements){const site=d.sites.find(s=>s.id===spec.site)||spec,id=spec.site||spec.id,target=groundTownCount(spec),tier=spec.tier??(target>=60?2:target>=30?1:0);
+   const seed=d.meta.seed+Array.from(id).reduce((n,c)=>n+c.charCodeAt(0),0);
+   // 地区（spec.clip）は1つの町として地区全体に街路網を張る（districtPlan）。
+   if(spec.clip){const xs=spec.clip.map(p=>p[0]),ys=spec.clip.map(p=>p[1]),cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2,ext=Math.max(Math.max(...xs)-cx,Math.max(...ys)-cy)+.5,water=townWater(cx,cy,ext);
+    const t=districtPlan({id,clip:spec.clip,wet:(x,y)=>water(x,y)||!inside(x,y,spec.clip),water,boardW:W,boardH:H,rules:townRules,edgeLinks:spec.edgeLinks,mapRoadSpecs:mapRoads,angle:spec.angle,tier,target,industrial:!!spec.industrial,detail:spec.detail,mapRoads:mapRoads.map(r=>r.pts),seed,foot:buildingFoot,heights:buildingHeights});
+    t.R=t.Redge;townLayouts.set(spec,t);continue;}
    const nearest=nearestRoadPoint(site.x,site.y),center=Math.hypot(nearest.x-site.x,nearest.y-site.y)<.6?[nearest.x,nearest.y]:[site.x,site.y],redge=Math.sqrt(target*.19*.17/(.42*Math.PI))*1.24,wet=townWater(...center,redge*1.9+1.2);
-   const t=townPlan({site:[site.x,site.y],roads:mapRoads,layout:spec.layout||['roadside','organic','radial','radial'][tier],tier,target,wet,seed:d.meta.seed+Array.from(id).reduce((n,c)=>n+c.charCodeAt(0),0),hq:(spec.facilities||[]).includes('depot'),foot:buildingFoot,heights:buildingHeights});
+   const t=townPlan({site:[site.x,site.y],roads:mapRoads,layout:spec.layout||['roadside','organic','radial','radial'][tier],tier,target,wet,seed,rules:townRules,hq:(spec.facilities||[]).includes('depot'),angle:spec.angle,industrial:!!spec.industrial,foot:buildingFoot,heights:buildingHeights});
    t.R=Math.max(0,...t.buildings.map(p=>Math.hypot(p.b.x-t.c[0],p.b.y-t.c[1])))+.25;townLayouts.set(spec,t);
   }
   const townList=[...townLayouts.values()],vegetationBins=new Map();
@@ -437,34 +893,163 @@ function groundSetup(id){
   function denseRoad(pts){if(denseRoadCache.has(pts))return denseRoadCache.get(pts);const out=[{p:pts[0],s:0}],L=townLen(pts);let acc=0;
    for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(len/.03));for(let k=1;k<=n;k++)out.push({p:[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],s:acc+len*k/n});acc+=len;}const result={points:out,L};denseRoadCache.set(pts,result);return result;
   }
-function polyPath(ctx,points,scale){ctx.beginPath();points.forEach(([x,y],i)=>{const px=x*scale,py=(H-y)*scale;i?ctx.lineTo(px,py):ctx.moveTo(px,py)});ctx.closePath()}
-function smoothPath(ctx,points,scale){ctx.beginPath();const n=points.length;for(let i=0;i<n;i++){const a=points[(i+n-1)%n],b=points[i],c=points[(i+1)%n],start=[(a[0]+b[0])/2,(a[1]+b[1])/2],end=[(b[0]+c[0])/2,(b[1]+c[1])/2];if(i===0)ctx.moveTo(start[0]*scale,(H-start[1])*scale);ctx.quadraticCurveTo(b[0]*scale,(H-b[1])*scale,end[0]*scale,(H-end[1])*scale)}ctx.closePath()}
+const scenery=d.scenery,margin=scenery?.marginKm??0,renderW=W+2*margin,renderH=H+2*margin;
+const renderCoast=scenery?.coast??d.water.coast,renderSea=scenery?.sea??d.water.sea;
+const farLand=scenery?.farLand??[],harbor=scenery?.harbor,portDeckHeight=.15;
+const quayOutline=harbor&&[...harbor.quay,harbor.quay[0]];
+const portBounds=harbor&&{
+ minX:Math.min(...harbor.quay.map(p=>p[0])),maxX:Math.max(...harbor.quay.map(p=>p[0])),
+ minY:Math.min(...harbor.quay.map(p=>p[1])),maxY:Math.max(...harbor.quay.map(p=>p[1]))
+};
+const inFarLand=(x,y)=>farLand.some(poly=>inside(x,y,poly));
+const farCoasts=farLand.map(poly=>[...poly,poly[0]]);
+const renderWet=(x,y)=>inside(x,y,renderSea)&&!inFarLand(x,y);
+function renderElevation(x,y){
+ if(!scenery)return elevation(x,y);
+ if(renderWet(x,y))return 0;
+ if(!inFarLand(x,y)){
+  const h=elevation(x,y);
+  if(!portBounds||!groundPathWithin(x,y,portBounds,1.05))return h;
+  const distance=inside(x,y,harbor.quay)?0:segmentDistance(x,y,quayOutline);
+  const blend=1-THREE.MathUtils.smoothstep(distance,.44,1.05);
+  return h+(Math.min(h,portDeckHeight-.025)-h)*blend;
+ }
+ return (scenery.farRidges||[]).reduce((h,r)=>{
+  const t=((x-r.x)/r.widthXKm)**2+((y-r.y)/r.widthYKm)**2;
+  return h+r.heightKm*Math.max(0,Math.exp(-t)-.15);
+ },0);
+}
+// 盤外へ続く地区は街路と建物だけを描き、戦闘用の地形データには登録しない。
+for(const spec of scenery?.districts??[]){
+ const clip=spec.polygon,seed=d.meta.seed+Array.from(spec.id).reduce((n,c)=>n+c.charCodeAt(0),0);
+ const t=districtPlan({
+  id:spec.id,clip,tier:spec.tier,angle:spec.angle,seed,target:groundTownCount(spec),detail:spec.detail,rules:townRules,
+  wet:(x,y)=>renderWet(x,y)||!inside(x,y,clip),water:renderWet,
+  mapRoads:scenery.detailRoads??[],foot:buildingFoot,heights:buildingHeights
+ });
+ townLayouts.set({...spec,sceneryOnly:true},t);
+}
+const px=(x,scale)=>(x+margin)*scale,py=(y,scale)=>(H+margin-y)*scale;
+function polyPath(ctx,points,scale,append=false){if(!append)ctx.beginPath();points.forEach(([x,y],i)=>{const cx=px(x,scale),cy=py(y,scale);i?ctx.lineTo(cx,cy):ctx.moveTo(cx,cy)});ctx.closePath()}
+function smoothPath(ctx,points,scale){ctx.beginPath();const n=points.length;for(let i=0;i<n;i++){const a=points[(i+n-1)%n],b=points[i],c=points[(i+1)%n],start=[(a[0]+b[0])/2,(a[1]+b[1])/2],end=[(b[0]+c[0])/2,(b[1]+c[1])/2];if(i===0)ctx.moveTo(px(start[0],scale),py(start[1],scale));ctx.quadraticCurveTo(px(b[0],scale),py(b[1],scale),px(end[0],scale),py(end[1],scale))}ctx.closePath()}
 function smoothOutline(points){const curve=new THREE.CatmullRomCurve3(points.map(([x,y])=>new THREE.Vector3(...onGround(x,y,.03))),true,'centripetal');return curve.getPoints(points.length*8).map(p=>[p.x,p.y,p.z])}
-function drawLine(ctx,points,width,color,scale){ctx.beginPath();points.forEach(([x,y],i)=>{const px=x*scale,py=(H-y)*scale;i?ctx.lineTo(px,py):ctx.moveTo(px,py)});ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=width*scale;ctx.strokeStyle=color;ctx.stroke()}
+function drawLine(ctx,points,width,color,scale){ctx.beginPath();points.forEach(([x,y],i)=>{const cx=px(x,scale),cy=py(y,scale);i?ctx.lineTo(cx,cy):ctx.moveTo(cx,cy)});ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=width*scale;ctx.strokeStyle=color;ctx.stroke()}
 const outlineControl=d.display.board.filter((_,i)=>i%3===0),outlineCurve=new THREE.CatmullRomCurve3(outlineControl.map(([x,y])=>new THREE.Vector3(x,y,0)),true,'centripetal'),boardOutline=outlineCurve.getPoints(320).map(p=>[p.x,p.y]);
-const scale=dimensions.texture.scale,canvas=document.createElement('canvas');canvas.width=dimensions.texture.width;canvas.height=dimensions.texture.height;const ctx=canvas.getContext('2d');ctx.fillStyle='#988e64';ctx.fillRect(0,0,canvas.width,canvas.height);
+const textureLimit=Math.min(renderer.capabilities.maxTextureSize??GROUND_TEXTURE_MAX_SIZE,4096);
+const scale=margin?Math.min(dimensions.texture.scale,textureLimit/Math.max(renderW,renderH)):dimensions.texture.scale,canvas=document.createElement('canvas');
+canvas.width=Math.ceil(renderW*scale);canvas.height=Math.ceil(renderH*scale);
+const ctx=canvas.getContext('2d');ctx.fillStyle=scenery?'#b9ae8d':'#988e64';ctx.fillRect(0,0,canvas.width,canvas.height);
+ctx.save();if(scenery)ctx.filter='blur(14px)';
+for(const surface of scenery?.surfaces??[]){
+ polyPath(ctx,surface.polygon,scale);ctx.fillStyle=surface.color;ctx.fill();
+}
+ctx.restore();
+function seaPath(ctx,points,scale){
+ if(!scenery){smoothPath(ctx,points,scale);return;}
+ polyPath(ctx,points,scale);
+ for(const land of farLand)polyPath(ctx,land,scale,true);
+}
 // Draw cell colours to an offscreen map, then interpolate for continuous ground texture.
-const cell=d.meta.cellKm,ground=document.createElement('canvas');ground.width=d.terrain.cols;ground.height=d.terrain.rows;const groundCtx=ground.getContext('2d');groundCtx.fillStyle='#a29c75';groundCtx.fillRect(0,0,ground.width,ground.height);
+const cell=d.meta.cellKm,ground=document.createElement('canvas');ground.width=d.terrain.cols;ground.height=d.terrain.rows;const groundCtx=ground.getContext('2d');if(!scenery){groundCtx.fillStyle='#a29c75';groundCtx.fillRect(0,0,ground.width,ground.height);}
 const terrainColors={'平地':'#a4aa7b','沼地':'#526e59','山岳':'#85818e','砂漠':'#c4b69a'};
-for(let row=0;row<d.terrain.rows;row++)for(let col=0;col<d.terrain.cols;col++){const type=d.terrain.cells[row*d.terrain.cols+col];if(!type)continue;const x=(col+.5)*cell,y=(row+.5)*cell,surface=d.surface.find(v=>v.as===type&&inside(x,y,v.polygon));let color=terrainColors[type];if(type==='平地'&&surface&&surface.type==='field'){let v=(Math.floor(col/10)*7+Math.floor(row/3)*11)%4;color=['#a99e70','#8c9968','#b1aa78','#948c68'][v]}else if(type==='沼地'&&surface&&surface.type==='reed')color='#496550';else if(type==='砂漠'&&surface&&surface.type==='salt')color='#c5bda6';groundCtx.fillStyle=color;groundCtx.fillRect(col,d.terrain.rows-1-row,1,1)}
-ctx.save();ctx.imageSmoothingEnabled=true;ctx.filter='blur(5px)';ctx.drawImage(ground,0,0,canvas.width,canvas.height);ctx.restore();
-// Seeded, clipped texture preserves each surface's designed extent.
-function textureNoise(poly,seed,count,palette){let state=seed;function next(){state=state*16807%2147483647;return (state-1)/2147483646}ctx.save();if(poly){polyPath(ctx,poly,scale);ctx.clip()}for(let i=0;i<count;i++){const x=next()*canvas.width,y=next()*canvas.height;ctx.fillStyle=palette[Math.floor(next()*palette.length)];const size=1+next()*5;ctx.fillRect(x,y,size,size*(.4+next()))}ctx.restore()}
-textureNoise(null,d.meta.seed,55000,['rgba(58,79,47,.12)','rgba(230,218,164,.15)','rgba(74,68,43,.09)']);
+function surfaceColor(type,surface,col=0,row=0){
+ if(surface?.color&&surface.type!=='field')return surface.color;
+ if(type==='平地'&&surface?.type==='field'){
+  const pc=surface.plotCells,v=pc?((Math.floor(col/pc)*73856093^Math.floor(row/pc)*19349663)>>>0)%4:(Math.floor(col/10)*7+Math.floor(row/3)*11)%4;
+  return ['#a99e70','#8c9968','#b1aa78','#948c68'][v];
+ }
+ if(type==='平地'&&surface?.type==='urban')return '#a09886';
+ if(type==='平地'&&surface?.type==='gravel')return '#b9ae8d';
+ if(type==='沼地'&&surface?.type==='reed')return '#496550';
+ if(type==='砂漠'&&surface?.type==='salt')return '#c5bda6';
+ return terrainColors[type];
+}
+const blendKm=scenery?.surfaceBlendKm,cellSurfaces=blendKm?d.surface.filter(s=>s.cellPalette):d.surface;
+for(let row=0;row<d.terrain.rows;row++)for(let col=0;col<d.terrain.cols;col++){
+ const type=d.terrain.cells[row*d.terrain.cols+col];if(!type)continue;
+ const x=(col+.5)*cell,y=(row+.5)*cell,surface=cellSurfaces.find(s=>s.as===type&&inside(x,y,s.polygon));
+ groundCtx.fillStyle=surfaceColor(type,surface,col,row);groundCtx.fillRect(col,d.terrain.rows-1-row,1,1);
+}
+ctx.save();ctx.imageSmoothingEnabled=true;ctx.filter=`blur(${blendKm?blendKm*scale:5}px)`;
+ctx.drawImage(ground,px(0,scale),py(H,scale),margin?W*scale:canvas.width,margin?H*scale:canvas.height);ctx.restore();
+if(blendKm){
+ // 描画専用の地表は、セルを拾う代わりに設計図の輪郭を直接塗る。
+ ctx.save();polyPath(ctx,d.display.board,scale);ctx.clip();
+ for(const surface of d.surface.slice().reverse()){
+  if(surface.cellPalette)continue;
+  polyPath(ctx,surface.polygon,scale);
+  if(surface.type!=='field'){
+   ctx.fillStyle=surfaceColor(surface.as,surface);ctx.fill();continue;
+  }
+  ctx.save();ctx.clip();
+  const xs=surface.polygon.map(p=>p[0]),ys=surface.polygon.map(p=>p[1]),cols=surface.plotCells??10,rows=surface.plotCells??3;
+  const left=Math.floor(Math.min(...xs)/cell/cols)*cols,right=Math.ceil(Math.max(...xs)/cell);
+  const bottom=Math.floor(Math.min(...ys)/cell/rows)*rows,top=Math.ceil(Math.max(...ys)/cell);
+  for(let row=bottom;row<top;row+=rows)for(let col=left;col<right;col+=cols){
+   ctx.fillStyle=surfaceColor(surface.as,surface,col,row);
+   ctx.fillRect(px(col*cell,scale),py((row+rows)*cell,scale),cols*cell*scale,rows*cell*scale);
+  }
+  ctx.restore();
+ }
+ ctx.restore();
+}
+// 盤外まで広い盤は小さな点描を繰り返し使い、全面サイズのキャンバスでの多数の描画を避ける。
+const noisePalette=['rgba(58,79,47,.12)','rgba(230,218,164,.15)','rgba(74,68,43,.09)'];
+function textureNoise(target,w,h,count){
+ const next=townRng(d.meta.seed);
+ for(let i=0;i<count;i++){
+  const x=next()*w,y=next()*h;target.fillStyle=noisePalette[Math.floor(next()*noisePalette.length)];
+  const size=1+next()*5;target.fillRect(x,y,size,size*(.4+next()));
+ }
+}
+if(blendKm){
+ const tile=document.createElement('canvas');tile.width=tile.height=512;
+ textureNoise(tile.getContext('2d'),tile.width-6,tile.height-9,Math.round(55000*tile.width*tile.height/(canvas.width*canvas.height)));
+ ctx.fillStyle=ctx.createPattern(tile,'repeat');ctx.fillRect(0,0,canvas.width,canvas.height);
+}else textureNoise(ctx,canvas.width,canvas.height,55000);
 // A low-angle relief shade makes metre-scale banks and hollows readable at map scale.
-const shade=document.createElement('canvas');const shadeScale=Math.min(5,512/Math.max(W,H));shade.width=Math.ceil(W*shadeScale);shade.height=Math.ceil(H*shadeScale);const sh=shade.getContext('2d'),shadePixels=sh.createImageData(shade.width,shade.height);for(let py=0;py<shade.height;py++)for(let px=0;px<shade.width;px++){const x=px/shade.width*W,y=H-py/shade.height*H,k=(py*shade.width+px)*4;if(inside(x,y,d.water.sea))continue;const h=elevation(x,y),slope=(elevation(x+.18,y)-h)*38+(elevation(x,y+.18)-h)*24;let light=Math.max(-.22,Math.min(.22,slope));shadePixels.data[k]=light>0?240:25;shadePixels.data[k+1]=light>0?229:38;shadePixels.data[k+2]=light>0?190:29;shadePixels.data[k+3]=Math.round(Math.abs(light)*255)}sh.putImageData(shadePixels,0,0);ctx.save();ctx.globalAlpha=.85;ctx.drawImage(shade,0,0,canvas.width,canvas.height);ctx.restore();
+const shade=document.createElement('canvas');const shadeScale=Math.min(5,512/Math.max(renderW,renderH));shade.width=Math.ceil(renderW*shadeScale);shade.height=Math.ceil(renderH*shadeScale);const sh=shade.getContext('2d'),shadePixels=sh.createImageData(shade.width,shade.height);for(let py=0;py<shade.height;py++)for(let px=0;px<shade.width;px++){const x=px/shade.width*renderW-margin,y=H+margin-py/shade.height*renderH,k=(py*shade.width+px)*4;if(renderWet(x,y))continue;const h=renderElevation(x,y),slope=(renderElevation(x+.18,y)-h)*38+(renderElevation(x,y+.18)-h)*24;let light=Math.max(-.22,Math.min(.22,slope));shadePixels.data[k]=light>0?240:25;shadePixels.data[k+1]=light>0?229:38;shadePixels.data[k+2]=light>0?190:29;shadePixels.data[k+3]=Math.round(Math.abs(light)*255)}sh.putImageData(shadePixels,0,0);ctx.save();ctx.globalAlpha=.85;ctx.drawImage(shade,0,0,canvas.width,canvas.height);ctx.restore();
 // Light undergrowth follows the same discontinuous river bands as the trees.
 ctx.save();ctx.filter='blur(5px)';for(const band of d.objects.forest.bands){const river=d.water.rivers.find(r=>r.id===band.river);for(let i=0;i<river.points.length-1;i++){const a=river.points[i],b=river.points[i+1],y=(a[1]+b[1])/2;if(y<band.yMin||y>band.yMax||y>d.objects.forest.terraceMaxYKm)continue;const fade=Math.max(0,Math.min(1,(y-band.yMin)/(band.fadeStartYKm-band.yMin)));ctx.globalAlpha=.08+.15*fade;drawLine(ctx,[a,b],2*(band.bankMinKm+(band.bankMaxNorthKm-band.bankMinKm)*fade),'#30563e',scale)}}ctx.restore();
 ctx.save();ctx.globalAlpha=.2;
 for(const row of d.objects.forest.windbreaks||[])drawLine(ctx,row.points,row.widthKm,'#30563e',scale);
 for(const patch of d.objects.forest.islands||[]){polyPath(ctx,patch.polygon,scale);ctx.fillStyle='#30563e';ctx.fill();}
 ctx.restore();
-ctx.save();smoothPath(ctx,d.water.sea,scale);ctx.clip();
+ctx.save();seaPath(ctx,renderSea,scale);ctx.clip('evenodd');
 if(seaMode==='board'){
   // Four stepped depth bands measured outwards from the coastline.
   ctx.fillStyle='#081d35';ctx.fillRect(0,0,canvas.width,canvas.height);
   for(const [width,color] of [[9,'#10354c'],[6.2,'#195365'],[3.6,'#28777b'],[1.5,'#54a4a0']])drawLine(ctx,d.water.coast,width,color,scale);
   for(const offset of [.7,1.8,3.1,4.4])drawLine(ctx,d.water.coast.map(([x,y])=>[x,y-offset]),.045,'rgba(153,232,222,.72)',scale);
+}else if(d.water.coastDistanceMode==='segment'){
+  const seaCanvas=document.createElement('canvas');const seaScale=Math.min(10,1024/Math.max(renderW,renderH));seaCanvas.width=Math.ceil(renderW*seaScale);seaCanvas.height=Math.ceil(renderH*seaScale);const seaCtx=seaCanvas.getContext('2d'),seaPixels=seaCtx.createImageData(seaCanvas.width,seaCanvas.height);
+  const mouths=d.water.rivers.map(r=>{const a=r.points[r.points.length-2]||r.points[r.points.length-1],end=r.points[r.points.length-1],len=Math.hypot(end[0]-a[0],end[1]-a[1])||1;return {x:end[0]+(end[0]-a[0])/len*.7,y:end[1]+(end[1]-a[1])/len*.7};});
+  const cols=Array.from({length:seaCanvas.width},(_,px)=>{const x=(px+.5)/seaCanvas.width*renderW-margin;return {x,sunX:((x-W*39/48)/8)**2};});
+  // 海岸線の辺を 4 km の升に分け、8 km より近い辺だけ測る（8 km より沖は色が変わらない）。海の内外は行ごとの交点で決める。
+  const BIN=4,CAP=8,bins=new Map();
+  for(const line of [renderCoast,...farCoasts])for(let i=0;i<line.length-1;i++){const a=line[i],b=line[i+1];if(a[0]===b[0]&&a[1]===b[1])continue;
+    for(let bx=Math.floor((Math.min(a[0],b[0])-CAP)/BIN);bx<=Math.floor((Math.max(a[0],b[0])+CAP)/BIN);bx++)for(let by=Math.floor((Math.min(a[1],b[1])-CAP)/BIN);by<=Math.floor((Math.max(a[1],b[1])+CAP)/BIN);by++){const k=bx+','+by;if(!bins.has(k))bins.set(k,[]);bins.get(k).push([a,b]);}}
+  const coastDepth=(x,y)=>{const list=bins.get(Math.floor(x/BIN)+','+Math.floor(y/BIN));if(!list)return CAP;let best=CAP;for(const [a,b] of list){const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy))),d=Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy);if(d<best)best=d;}return best;};
+  for(let py=0;py<seaCanvas.height;py++){
+    const y=H+margin-(py+.5)/seaCanvas.height*renderH,cross=[];
+    for(let i=0,j=renderSea.length-1;i<renderSea.length;j=i++){const a=renderSea[i],b=renderSea[j];if((a[1]>y)!==(b[1]>y))cross.push((b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]);}
+    cross.sort((a,b)=>a-b);let ci=0;
+    for(let px=0;px<seaCanvas.width;px++){
+      const c=cols[px],x=c.x;
+      while(ci<cross.length&&cross[ci]<x)ci++;
+      if(ci%2===0){const k=(py*seaCanvas.width+px)*4;seaPixels.data[k]=9;seaPixels.data[k+1]=32;seaPixels.data[k+2]=57;seaPixels.data[k+3]=255;continue;}
+      const depth=coastDepth(x,y);
+      const f=Math.max(0,Math.min(1,(depth-1)/2)),t=f*f*(3-2*f),sun=Math.exp(-(c.sunX+((depth-1.5)/2.6)**2))*.34;
+      const shoal=.5+.5*Math.sin(x*.53+y*.91+Math.sin(y*1.64)*.8);
+      const sand=Math.exp(-((depth-.45)**2)/.55)*(.24+.24*shoal);
+      let red=92*(1-t)+15*t,green=185*(1-t)+45*t,blue=169*(1-t)+69*t;
+      red+=(198-red)*sand;green+=(188-green)*sand;blue+=(143-blue)*sand;
+      red=red+(255-red)*sun;green=green+(255-green)*sun;blue=blue+(255-blue)*sun;
+      for(const m of mouths){const plume=Math.exp(-(((x-m.x)/2.5)**2+((y-m.y)/1.2)**2))*.52;red=red*(1-plume)+180*plume;green=green*(1-plume)+158*plume;blue=blue*(1-plume)+118*plume;}
+      const k=(py*seaCanvas.width+px)*4;seaPixels.data[k]=red;seaPixels.data[k+1]=green;seaPixels.data[k+2]=blue;seaPixels.data[k+3]=255;
+    }
+  }
+  seaCtx.putImageData(seaPixels,0,0);ctx.imageSmoothingEnabled=true;ctx.drawImage(seaCanvas,0,0,canvas.width,canvas.height);
 }else{
   // Distances from the local coast control shallow water and deeper offshore colour.
   const seaCanvas=document.createElement('canvas');const seaScale=Math.min(10,1024/Math.max(W,H));seaCanvas.width=Math.ceil(W*seaScale);seaCanvas.height=Math.ceil(H*seaScale);const seaCtx=seaCanvas.getContext('2d'),seaPixels=seaCtx.createImageData(seaCanvas.width,seaCanvas.height);function coastAt(x){const coast=d.water.coast;for(let i=0;i<coast.length-1;i++){const a=coast[i],b=coast[i+1];if(x<=b[0]){const t=Math.max(0,Math.min(1,(x-a[0])/(b[0]-a[0])));return a[1]+(b[1]-a[1])*t}}return coast[coast.length-1][1]}
@@ -482,35 +1067,270 @@ if(seaMode==='board'){
   seaCtx.putImageData(seaPixels,0,0);ctx.imageSmoothingEnabled=true;ctx.drawImage(seaCanvas,0,0,canvas.width,canvas.height);
 
 }
-ctx.restore();if(seaMode==='real'){const shorelineCurve=new THREE.CatmullRomCurve3(d.water.coast.map(([x,y])=>new THREE.Vector3(x,y,0)),false,'centripetal'),foam=shorelineCurve.getPoints(500).map((p,i)=>[p.x,p.y-.06+.035*Math.sin(i*.19)]);drawLine(ctx,foam,.11,'rgba(235,247,232,.96)',scale);drawLine(ctx,foam.map(([x,y],i)=>[x,y-.12+.018*Math.sin(i*.29)]),.035,'rgba(229,246,239,.7)',scale)}
+ctx.restore();if(seaMode==='real'){const shorelineCurve=new THREE.CatmullRomCurve3(renderCoast.map(([x,y])=>new THREE.Vector3(x,y,0)),false,'centripetal'),pts=shorelineCurve.getPoints(500);
+  const offsetSea=(arr,amp,freq,base)=>arr.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;let nx=-dy/len,ny=dx/len;const px=Array.isArray(p)?p[0]:p.x,py=Array.isArray(p)?p[1]:p.y;if(!inside(px+nx*.3,py+ny*.3,renderSea)){nx=-nx;ny=-ny;}const dd=base+amp*Math.sin(i*freq);return [px+nx*dd,py+ny*dd];});
+  const foam=d.water.coastDistanceMode==='segment'?offsetSea(pts,.035,.19,.06):pts.map((p,i)=>[p.x,p.y-.06+.035*Math.sin(i*.19)]);
+  const foam2=d.water.coastDistanceMode==='segment'?offsetSea(foam,.018,.29,.12):foam.map(([x,y],i)=>[x,y-.12+.018*Math.sin(i*.29)]);
+  drawLine(ctx,foam,.11,'rgba(235,247,232,.96)',scale);drawLine(ctx,foam2,.035,'rgba(229,246,239,.7)',scale)}
 for(const pond of d.water.ponds){polyPath(ctx,pond,scale);ctx.fillStyle='#4d8987';ctx.fill()}
 for(const river of d.water.rivers){const path=new THREE.CatmullRomCurve3(river.points.map(p=>new THREE.Vector3(p[0],p[1],0)),false,'centripetal'),points=path.getPoints((river.points.length-1)*8);for(let i=0;i<points.length-1;i++){let t=i/(points.length-1)*(river.widths.length-1),k=Math.floor(t),width=river.widths[k]*(1-(t-k))+river.widths[Math.min(k+1,river.widths.length-1)]*(t-k);drawLine(ctx,[[points[i].x,points[i].y],[points[i+1].x,points[i+1].y]],width,'#4c9fa8',scale)}}
-drawLine(ctx,d.water.deepChannel.points,d.water.deepChannel.widthKm,'#24596b',scale);
+if(!harbor)drawLine(ctx,d.water.deepChannel.points,d.water.deepChannel.widthKm,'#24596b',scale);
+const detailPose=new THREE.Object3D();
+function batch(name,geometry,count,color){
+ const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshLambertMaterial({color,vertexColors:!!geometry.attributes.color}),count);
+ mesh.userData.groundObject=name;world.add(mesh);
+ return mesh;
+}
+function place(mesh,i,x,y,h,rotation,sx,sy,sz){
+ detailPose.position.set(toX(x),h,toZ(y));detailPose.rotation.y=rotation;
+ detailPose.scale.set(sx,sy,sz);detailPose.updateMatrix();mesh.setMatrixAt(i,detailPose.matrix);
+}
+if(harbor){
+ // angle は岸壁の向き（地図の x 軸から反時計回り）。指定がなければ前の地図の斜め45°。
+ const angle=harbor.angle??-Math.PI/4,deckHeight=portDeckHeight,ca=Math.cos(angle),sa=Math.sin(angle),detail=harbor.detail;
+ const box=new THREE.BoxGeometry(1,1,1);
+ // 基部と先端に同じ岸壁方向の幅を持たせ、斜めに張り出す平行四辺形を作る。
+ const piers=harbor.piers.map(({from,to,widthKm})=>{
+  const half=widthKm/2;
+  const shift=([x,y],side)=>[x+side*half*ca,y+side*half*sa];
+  return [shift(from,-1),shift(to,-1),shift(to,1),shift(from,1)];
+ });
+ const footprints=[harbor.quay,...piers];
+ const shapes=footprints.map(points=>new THREE.Shape(points.map(([x,y])=>new THREE.Vector2(toX(x),-toZ(y)))));
+ const deckGeometry=new THREE.ExtrudeGeometry(shapes,{depth:deckHeight,bevelEnabled:false});
+ deckGeometry.rotateX(-Math.PI/2);
+ const decks=new THREE.Mesh(deckGeometry,new THREE.MeshLambertMaterial({color:0x999386}));
+ decks.userData.groundObject='sceneryPiers';decks.receiveShadow=true;world.add(decks);
+
+ const craneRows=[];
+ if(detail){
+  const fascia=[],piles=[],fenders=[],bollards=[];
+  const segment=(a,b)=>{
+   const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
+   return [(a[0]+b[0])/2,(a[1]+b[1])/2,Math.atan2(dy,dx),length];
+  };
+  function waterfront(a,b,insidePoint,pier=false,crane=false){
+   const length=Math.hypot(b[0]-a[0],b[1]-a[1]),rx=(b[0]-a[0])/length,ry=(b[1]-a[1])/length;
+   const sign=Math.sign((insidePoint[0]-a[0])*-ry+(insidePoint[1]-a[1])*rx),nx=-ry*sign,ny=rx*sign;
+   const rotation=Math.atan2(ry,rx);
+   const along=(t,offset)=>[a[0]+rx*t+nx*offset,a[1]+ry*t+ny*offset];
+   fascia.push([...along(length/2,-.003),deckHeight-.024,rotation,length,.035,.023]);
+   fascia.push([...along(length/2,-.002),deckHeight-.076,rotation,length,.024,.016]);
+   for(let t=.055;t<length-.035;t+=.095){
+    if(!pier&&piers.some(poly=>inside(...along(t,-.025),poly)))continue;
+    piles.push([...along(t,.011),.053,rotation,.037,.129,.053]);
+    fenders.push([...along(t,-.018),deckHeight-.053,rotation,.022,.066,.018]);
+    bollards.push([...along(t,.025),deckHeight,rotation,.026,.038,.026]);
+   }
+   if(crane)for(let t=.12;t<length-.08;t+=.21){
+    craneRows.push({at:along(t,.05),rotation:Math.atan2(-nx,ny),scale:[.106,.145,.15]});
+   }
+  }
+  const [q0,q1,q2,q3]=harbor.quay;
+  waterfront(q0,q1,q2);waterfront(q1,q2,q0);waterfront(q2,q3,q1);
+  for(const [a,b,c,e] of piers){
+   waterfront(a,b,c,true,true);waterfront(c,e,b,true,true);waterfront(b,c,a,true);
+  }
+  const fences=[];
+  for(const line of detail.fences){
+   for(let i=1;i<line.length;i++){
+    const a=line[i-1],b=line[i],n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/.10);
+    const point=k=>a.map((v,j)=>v+(b[j]-v)*k/n);
+    for(let k=0;k<n;k++){
+     const [x,y,rotation,length]=segment(point(k),point(k+1));
+     fences.push([x,y,inside(x,y,harbor.quay)?deckHeight:renderElevation(x,y),rotation,length,.03,.04]);
+    }
+   }
+  }
+  const gates=detail.gates.flatMap(([a,b])=>{
+   const [x,y,rotation,length]=segment(a,b),h=inside(x,y,harbor.quay)?deckHeight:renderElevation(x,y);
+   return [[x,y,h+.045,rotation,length,.015,.017],...[a,b].map(([x,y])=>[x,y,h+.026,rotation,.028,.052,.027])];
+  });
+  const lights=detail.lights.map(([x,y])=>[x,y,deckHeight,angle,.095,.16,.095]);
+  for(const [name,shape,color,instances] of [
+   ['sceneryPortFascia',null,0x77736a,fascia],['sceneryPortPiles',null,0x8a8274,piles],
+   ['sceneryFenders',null,0x393e3e,fenders],['sceneryBollards','obMooringBollard',0x4b4b44,bollards],
+   ['sceneryPortLights','obPortLight',0xc3c5b8,lights],['sceneryPortFences','obPortFence',0x676c63,fences],
+   ['sceneryPortGates',null,0x696e65,gates]
+  ]){
+   if(!instances.length)continue;
+   const mesh=batch(name,shape?groundShapeGeo(shape):box,instances.length,color);
+   for(const [i,pose] of instances.entries())place(mesh,i,...pose);
+  }
+ }
+
+ const ferry=harbor.ferry;
+ const ramp=batch('sceneryFerryRamp',box,1,0x656867);
+ place(ramp,0,...ferry.at,deckHeight+.007,ferry.rotation,.23,.014,.18);
+ const berthMarks=batch('sceneryBerthMarks',box,harbor.quayBerths.length,0xc6b889);
+ for(const [i,berth] of harbor.quayBerths.entries()){
+  const [x,y]=berth.from,[u,v]=berth.to,inset=.045;
+  place(berthMarks,i,(x+u)/2-inset,(y+v)/2-inset,deckHeight+.003,Math.atan2(v-y,u-x),Math.hypot(u-x,v-y)-.19,.006,.016);
+ }
+
+ const queueMarks=batch('sceneryFerryQueue',box,ferry.queue.length,0xc6b889);
+ for(const [i,[[x,y],[u,v]]] of ferry.queue.entries()){
+  place(queueMarks,i,(x+u)/2,(y+v)/2,deckHeight+.004,Math.atan2(v-y,u-x),Math.hypot(u-x,v-y),.007,.018);
+ }
+
+ const laneSegments=harbor.lanes.flatMap(lane=>lane.slice(1).map((end,i)=>[lane[i],end]));
+ const lanes=batch('sceneryPortLanes',box,laneSegments.length,0x595b57);
+ for(const [i,[[x,y],[u,v]]] of laneSegments.entries()){
+  place(lanes,i,(x+u)/2,(y+v)/2,deckHeight+.006,Math.atan2(v-y,u-x),Math.hypot(u-x,v-y)+.09,.01,.12);
+ }
+
+ const warehouses=batch('sceneryWarehouses',buildingGeos.obWarehouse,harbor.warehouses.length,0xcac0ab);
+ const warehouse=buildingGeos.obWarehouse.boundingBox;
+ for(const [i,[x,y,length,width]] of harbor.warehouses.entries()){
+  const floor=inside(x,y,harbor.quay)?deckHeight:renderElevation(x,y);
+  place(warehouses,i,x,y,floor,angle,length/(warehouse.max.x-warehouse.min.x),.25,width/(warehouse.max.z-warehouse.min.z));
+ }
+ const cranePlan=[...harbor.cranes,...craneRows];
+ const cranes=batch('sceneryCranes',groundShapeGeo('obCrane'),cranePlan.length,0xe3bd73);
+ for(const [i,{at,rotation,scale=[.21,.20,.28]}] of cranePlan.entries())place(cranes,i,...at,deckHeight,rotation,...scale);
+ const yards=batch('sceneryYards',box,harbor.yards.length,0xb2a591);
+ const containerCapacity=detail?harbor.yards.reduce((n,yard)=>n+yard[2]*yard[3]*3,0):harbor.yards.length*25;
+ const containers=batch('sceneryContainers',detail?groundShapeGeo('obPortContainer'):box,containerCapacity,0xffffff);
+ const paint=[0x9b5845,0x638292,0xb69259,0x5c776f,0xc3b9a2].map(c=>new THREE.Color(c));
+ let count=0;
+ for(const [i,[x,y,rows=4,slots=5,rotation=angle]] of harbor.yards.entries()){
+  const stepX=detail?.075:.16,stepZ=detail?.058:.115,halfRows=(rows-1)/2,halfSlots=(slots-1)/2;
+  const uy=Math.sin(rotation),ux=Math.cos(rotation),height=detail?.026:.038;
+  place(yards,i,x,y,deckHeight+.005,rotation,detail?slots*stepX+.04:.91,.01,detail?rows*stepZ+.02:.65);
+  for(let row=0;row<rows;row++)for(let slot=0;slot<slots;slot++){
+   const u=(slot-halfSlots)*stepX,v=(row-halfRows)*stepZ+(detail?0:row>=2?.028:-.028);
+   const cx=x+u*ux-v*uy,cy=y+u*uy+v*ux;
+   const pattern=(row*slots+slot+i*3)%8;
+   const tiers=detail?(pattern<2?3:pattern<5?2:1):pattern%4===0?2:1;
+   for(let tier=0;tier<tiers;tier++){
+    place(containers,count,cx,cy,deckHeight+.01+(tier+.5)*height,rotation,detail?.062:.13,height,detail?.045:.07);
+    containers.setColorAt(count++,paint[(row*3+slot+i+tier)%paint.length]);
+   }
+  }
+ }
+ containers.count=count;
+}
+if(scenery?.oilPads?.length){
+ const pads=scenery.oilPads,parts={
+  pump:[['obPumpjack',0,0,.13,.14,.13]],
+  station:[['obTanks',-.09,.045,.145,.13,.145],['obPipeRack',0,-.025,.12,.15,.12],['obWarehouse',.10,-.068,.12,.125,.12]]
+ };
+ const slab=batch('sceneryOilPads',new THREE.BoxGeometry(1,1,1),pads.length,0x9a8c70),poses=new Map();
+ for(const [i,{x,y,angle,kind}] of pads.entries()){
+  const large=kind==='station',u=Math.cos(angle),v=Math.sin(angle);
+  place(slab,i,x,y,renderElevation(x,y)+.006,angle,large?.38:.23,.012,large?.30:.17);
+  for(const [key,along,across,sx,sy,sz] of parts[kind]){
+   const px=x+u*along-v*across,py=y+v*along+u*across;
+   if(!poses.has(key))poses.set(key,[]);
+   poses.get(key).push([px,py,renderElevation(px,py)+.012,angle,sx,sy,sz]);
+  }
+ }
+ for(const [key,instances] of poses){
+  const model=batch('sceneryOilEquipment',groundShapeGeo(key),instances.length,key==='obPumpjack'?0x735d46:0xbab09e);
+  for(const [i,pose] of instances.entries())place(model,i,...pose);
+ }
+}
 // 地図の幹線も町の道も、全てのふち → 全ての路面の順に描く。
 for(const t of townLayouts.values())for(const r of t.roads.filter(r=>!r.map))drawLine(ctx,r.pts,roadWidth(t,r,false),EDGE[r.cls],scale);
 for(const road of d.objects.roads)drawLine(ctx,road.points,.19,EDGE.art,scale);
+for(const road of scenery?.roads??[])drawLine(ctx,road,.19,EDGE.art,scale);
 for(const t of townLayouts.values())for(const r of t.roads.filter(r=>!r.map)){const {points,L}=denseRoad(r.pts),colorAt=roadColors(t,r);
  // 同色の路面は折れ線を一度だけ描く。色が変わる接続端だけ細分する。
  drawLine(ctx,r.pts,roadWidth(t,r,true),SURF[r.cls],scale);
  for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];if(a.s>=FADE&&L-b.s>=FADE)continue;const ca=colorAt(a.s,L).getHexString(),cb=colorAt(b.s,L).getHexString();if(ca===cb&&ca===SURF[r.cls].slice(1))continue;
-  const gradient=ctx.createLinearGradient(a.p[0]*scale,(H-a.p[1])*scale,b.p[0]*scale,(H-b.p[1])*scale);gradient.addColorStop(0,'#'+ca);gradient.addColorStop(1,'#'+cb);drawLine(ctx,[a.p,b.p],roadWidth(t,r,true),gradient,scale);}}
+  const gradient=ctx.createLinearGradient(px(a.p[0],scale),py(a.p[1],scale),px(b.p[0],scale),py(b.p[1],scale));gradient.addColorStop(0,'#'+ca);gradient.addColorStop(1,'#'+cb);drawLine(ctx,[a.p,b.p],roadWidth(t,r,true),gradient,scale);}}
 for(const road of d.objects.roads)drawLine(ctx,road.points,.1,SURF.art,scale);
+for(const road of scenery?.roads??[])drawLine(ctx,road,.1,SURF.art,scale);
 for(const bridge of d.objects.bridges)drawLine(ctx,[[bridge.x-.45,bridge.y],[bridge.x+.45,bridge.y]],.14,'#eee7d4',scale);
-ctx.save();ctx.globalCompositeOperation='destination-in';polyPath(ctx,boardOutline,scale);ctx.fillStyle='#fff';ctx.fill();ctx.restore();
+ctx.save();
+if(scenery){
+ // 見た目の境界を、移動判定が使う多角形と同じ座標で描く。
+ polyPath(ctx,d.display.board,scale);ctx.lineCap='round';ctx.lineJoin='round';
+ ctx.setLineDash([.20*scale,.66*scale]);
+ ctx.strokeStyle='#183b61';ctx.lineWidth=.39*scale;ctx.stroke();
+ ctx.strokeStyle='#69c9ff';ctx.lineWidth=.24*scale;ctx.stroke();
+}else{
+ ctx.globalCompositeOperation='destination-in';polyPath(ctx,boardOutline,scale);ctx.fillStyle='#fff';ctx.fill();
+}
+ctx.restore();
 const texture=new THREE.CanvasTexture(canvas);texture.anisotropy=renderer.capabilities.getMaxAnisotropy();
-const geometry=new THREE.PlaneGeometry(W,H,dimensions.mesh.segmentsX,dimensions.mesh.segmentsZ);geometry.rotateX(-Math.PI/2);const pos=geometry.attributes.position;for(let i=0;i<pos.count;i++)pos.setY(i,elevation(pos.getX(i)+W/2,H/2-pos.getZ(i)));geometry.computeVertexNormals();const groundMesh=new THREE.Mesh(geometry,new THREE.MeshLambertMaterial({map:texture,transparent:true,alphaTest:.1,side:THREE.DoubleSide}));groundMesh.receiveShadow=true;groundMesh.renderOrder=-3;world.add(groundMesh);   // 半透明の組でいちばん先（町の道の帯 -2・-1 がその上）
+// 戦闘範囲の頂点は当たり判定と共通。周囲だけ粗い格子で描く。
+const coreX=dimensions.mesh.segmentsX,coreZ=dimensions.mesh.segmentsZ;
+const geometry=scenery?new THREE.BufferGeometry():new THREE.PlaneGeometry(W,H,coreX,coreZ);
+if(scenery){
+ const outerSteps=Math.ceil(margin/scenery.meshStepKm),positions=[],uvs=[],indices=[];
+ const tiles=[
+  [0,0,W,H,coreX,coreZ],
+  [-margin,0,0,H,outerSteps,coreZ],
+  [W,0,W+margin,H,outerSteps,coreZ],
+  [-margin,-margin,0,0,outerSteps,outerSteps],
+  [0,-margin,W,0,coreX,outerSteps],
+  [W,-margin,W+margin,0,outerSteps,outerSteps],
+  [-margin,H,0,H+margin,outerSteps,outerSteps],
+  [0,H,W,H+margin,coreX,outerSteps],
+  [W,H,W+margin,H+margin,outerSteps,outerSteps]
+ ];
+ for(const [minX,minZ,maxX,maxZ,cols,rows] of tiles){
+  const offset=positions.length/3,stride=cols+1;
+  for(let row=0;row<=rows;row++)for(let col=0;col<=cols;col++){
+   const x=minX+(maxX-minX)*col/cols,z=minZ+(maxZ-minZ)*row/rows;
+   // 遠景の外周は海面高度へ近づけ、霧の中へつなげる。
+   const falloff=1-THREE.MathUtils.smoothstep(Math.max(-x,x-W,-z,z-H),0,18);
+   const y=H-z;
+   positions.push(x-W/2,renderElevation(x,y)*(inFarLand(x,y)?1:falloff),z-H/2);
+   uvs.push((x+margin)*scale/canvas.width,1-(z+margin)*scale/canvas.height);
+   if(col<cols&&row<rows){const i=offset+row*stride+col;indices.push(i,i+stride,i+1,i+stride,i+stride+1,i+1);}
+  }
+ }
+ geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+ geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+ geometry.setIndex(indices);
+}else{
+ geometry.rotateX(-Math.PI/2);
+ const pos=geometry.attributes.position;
+ for(let i=0;i<pos.count;i++)pos.setY(i,elevation(pos.getX(i)+W/2,H/2-pos.getZ(i)));
+}
+geometry.computeVertexNormals();const groundMesh=new THREE.Mesh(geometry,new THREE.MeshLambertMaterial({map:texture,transparent:true,alphaTest:.1,side:THREE.DoubleSide}));groundMesh.receiveShadow=true;groundMesh.renderOrder=-3;world.add(groundMesh);   // 半透明の組でいちばん先（町の道の帯 -2・-1 がその上）
 
 // Animated specular flecks are masked to the sea and excluded from dry ground.
-const waterMask=document.createElement('canvas');waterMask.width=canvas.width;waterMask.height=canvas.height;const wm=waterMask.getContext('2d');smoothPath(wm,d.water.sea,scale);wm.fillStyle='#fff';wm.fill();wm.globalCompositeOperation='destination-in';polyPath(wm,boardOutline,scale);wm.fill();const waterMaskTexture=new THREE.CanvasTexture(waterMask);const waterGeo=geometry.clone(),wp=waterGeo.attributes.position;for(let i=0;i<wp.count;i++)wp.setY(i,wp.getY(i)+.008);const waterMaterial=groundWaterMaterial=new THREE.ShaderMaterial({uniforms:{mask:{value:waterMaskTexture},time:{value:0}},vertexShader:'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',fragmentShader:'uniform sampler2D mask; uniform float time; varying vec2 vUv; void main(){float m=texture2D(mask,vUv).a; float a=sin(vUv.x*780.0+vUv.y*280.0+time*.65); float b=sin(vUv.y*620.0-vUv.x*120.0-time*.43); float glint=pow(max(0.0,a*b),13.0);gl_FragColor=vec4(.68,.86,.84,m*glint*.25);}',transparent:true,depthWrite:false});const waterLayer=new THREE.Mesh(waterGeo,waterMaterial);waterLayer.visible=seaMode==='real';world.add(waterLayer);
+const waterMask=document.createElement('canvas');waterMask.width=canvas.width;waterMask.height=canvas.height;const wm=waterMask.getContext('2d');seaPath(wm,renderSea,scale);wm.fillStyle='#fff';wm.fill('evenodd');if(!scenery){wm.globalCompositeOperation='destination-in';polyPath(wm,boardOutline,scale);wm.fill();}const waterMaskTexture=new THREE.CanvasTexture(waterMask);const waterMaterial=groundWaterMaterial=new THREE.ShaderMaterial({uniforms:{mask:{value:waterMaskTexture},time:{value:0},haze:{value:scenery?.00145:0},natural:{value:scenery?.harbor?1:0}},vertexShader:'varying vec2 vUv; varying float depth; void main(){vUv=uv;vec4 p=modelViewMatrix*vec4(position+vec3(0.0,0.008,0.0),1.0);depth=-p.z;gl_Position=projectionMatrix*p;}',fragmentShader:'uniform sampler2D mask; uniform float time; uniform float haze; uniform float natural; varying vec2 vUv; varying float depth; void main(){float m=texture2D(mask,vUv).a;if(m<0.01)discard; float a=sin(vUv.x*780.0+vUv.y*280.0+time*.65); float b=sin(vUv.y*620.0-vUv.x*120.0-time*.43); float glint=pow(max(0.0,a*b),13.0); if(natural>0.5){float drift=sin(vUv.x*1970.0+vUv.y*3060.0+time*.31);glint=pow(max(0.0,.5*a+.31*b+.19*drift),9.0)*.38;}gl_FragColor=vec4(.68,.86,.84,m*glint*.25*exp(-haze*haze*depth*depth));}',transparent:true,depthWrite:false});const waterLayer=new THREE.Mesh(geometry,waterMaterial);waterLayer.visible=seaMode==='real';world.add(waterLayer);
+
+// 景観だけの集落。建物とヤシを各1描画にまとめ、索敵・遮蔽に登録しない。
+if(scenery?.settlements?.length){
+ const sites=scenery.settlements,houseCount=32,palmCount=18;
+ const houses=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshLambertMaterial({color:0xd9c5a5}),sites.length*houseCount);
+ const palms=new THREE.InstancedMesh(groundShapeGeo('obPalm'),new THREE.MeshLambertMaterial({color:0x60815b,vertexColors:true}),sites.length*palmCount);
+ const dummy=new THREE.Object3D();
+ let houseIndex=0,palmIndex=0;
+ for(const site of sites){
+  const random=townRng(site.seed),cos=Math.cos(site.angle),sin=Math.sin(site.angle);
+  for(let i=0;i<houseCount+palmCount;i++){
+   const house=i<houseCount,u=(random()-.5)*1.8,v=(random()-.5)*1.4;
+   const x=site.x+cos*u-sin*v,y=site.y+sin*u+cos*v;
+   if(renderWet(x,y))continue;
+   const height=.035+random()*.04;
+   dummy.position.set(toX(x),renderElevation(x,y)+(house?height/2:0),toZ(y));
+   dummy.rotation.y=house?-site.angle:random()*Math.PI;
+   if(house)dummy.scale.set(.07+random()*.11,height,.07+random()*.11);
+   else dummy.scale.setScalar(.07+random()*.03);
+   dummy.updateMatrix();
+   if(house)houses.setMatrixAt(houseIndex++,dummy.matrix);
+   else palms.setMatrixAt(palmIndex++,dummy.matrix);
+  }
+ }
+ houses.count=houseIndex;palms.count=palmIndex;
+ houses.userData.groundObject='sceneryHouses';palms.userData.groundObject='sceneryPalms';
+ world.add(houses,palms);
+}
 
 function rng(seed){return function(){seed=seed*16807%2147483647;return (seed-1)/2147483646}}
 // Reeds are a surface detail and appear only on wet cells.
 function populateReeds(){const spec=d.objects.reeds,random=rng(spec.seed),polys=d.surface.filter(s=>spec.coverIds.includes(s.id)).map(s=>s.polygon),mesh=new THREE.InstancedMesh(new THREE.ConeBufferGeometry(.07,.17,4),new THREE.MeshLambertMaterial({color:0xb2aa63}),spec.count),dummy=new THREE.Object3D();let count=0;for(let i=0;i<spec.count*120&&count<spec.count;i++){let x=random()*W,y=random()*H;if(!polys.some(p=>inside(x,y,p))||inside(x,y,d.water.sea)||d.terrain.cells[Math.floor(y/cell)*d.terrain.cols+Math.floor(x/cell)]!=='沼地')continue;if(spec.roadClearanceKm){const road=nearestRoadPoint(x,y);if(Math.hypot(x-road.x,y-road.y)<spec.roadClearanceKm)continue;}dummy.position.set(toX(x),elevation(x,y)+.075,toZ(y));dummy.scale.setScalar(.65+random()*.5);dummy.rotation.y=random()*Math.PI;dummy.updateMatrix();mesh.setMatrixAt(count++,dummy.matrix)}mesh.count=count;mesh.userData.groundObject='reeds';mesh.castShadow=true;world.add(mesh)}
 // Place trees from each actual channel outwards, in reproducible interrupted banks.
 function populateForest(){
- const spec=d.objects.forest,random=rng(spec.seed),treeCount=Math.round(spec.count*(spec.renderFactor??.55)),mesh=new THREE.InstancedMesh(groundShapeGeo('obTreeBroad'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),treeCount),dummy=new THREE.Object3D();
+ const spec=d.objects.forest,random=rng(spec.seed),treeCount=Math.round(spec.count*(spec.renderFactor??.55)),mesh=new THREE.InstancedMesh(groundShapeGeo(spec.kind==='palm'?'obPalm':'obTreeBroad'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),treeCount),dummy=new THREE.Object3D();
  mesh.geometry.computeBoundingBox();const forestBox=mesh.geometry.boundingBox,forestCanopyRadius=Math.hypot(Math.max(Math.abs(forestBox.min.x),Math.abs(forestBox.max.x)),Math.max(Math.abs(forestBox.min.z),Math.abs(forestBox.max.z)));
- const candidate=groundForestSampler(d,random);
+ const candidate=groundForestSampler(d,random),planted=[];
  let count=0;
  for(let attempt=0;attempt<treeCount*80&&count<treeCount;attempt++){
   const p=candidate(count,treeCount);if(!p)continue;const {x,y,zone}=p;
@@ -521,6 +1341,10 @@ function populateForest(){
   if(townList.some(t=>Math.hypot(x-t.c[0],y-t.c[1])<t.R)){random();random();random();random();continue;} // 町の円では必ず4回引いて飛ばす。
   const sx=.85+random()*.5,sz=.85+random()*.5,angle=random()*Math.PI,shade=random()<.5?1:.86;
   if(nearTownBuilding(x,y,forestCanopyRadius*.308/.9*Math.max(sx,sz)))continue;
+  if(spec.minSpacingKm){
+   if(planted.some(([a,b])=>Math.hypot(x-a,y-b)<spec.minSpacingKm))continue;
+   planted.push([x,y]);
+  }
   dummy.position.set(toX(x),elevation(x,y),toZ(y));dummy.scale.set(sx,height/.35,sz);dummy.rotation.y=angle;
   groundForests.push({x:toX(x)*GROUND_SCALE,z:toZ(y)*GROUND_SCALE,r:.154*Math.max(dummy.scale.x,dummy.scale.z)*GROUND_SCALE,...(spec.windbreaks||spec.islands?{zone}:{})});
   dummy.position.y=elevation(x,y);dummy.scale.set(.308*dummy.scale.x/.9,(height*.455+.154*height/.35)/1.32,.308*dummy.scale.z/.9);dummy.updateMatrix();mesh.setMatrixAt(count,dummy.matrix);mesh.setColorAt(count,new THREE.Color().setRGB(shade,shade,shade));count++;
@@ -531,12 +1355,40 @@ function populateForest(){
 function populateShrubs(){
  const spec={...d.objects.shrubs,count:d.objects.shrubs.renderCount??(d.meta.id==='exercise2'?650:d.objects.shrubs.count)},random=rng(spec.seed),geo=new THREE.IcosahedronBufferGeometry(1,spec.geometryDetail??1),positions=geo.attributes.position;
  // One fixed irregular low-poly shape is varied in scale, rotation and colour per lobe.
- const jitter=rng(spec.seed+313);for(let i=0;i<positions.count;i++){const f=.78+jitter()*.44;positions.setXYZ(i,positions.getX(i)*f,positions.getY(i)*f,positions.getZ(i)*f)}geo.computeVertexNormals();
+ const jitter=rng(spec.seed+313);for(let i=0;i<positions.count;i++){
+  const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i);
+  // 同じ位置の頂点には同じ変形を与え、稜線で面が離れないようにする。
+  const f=spec.varied?1+.2*Math.sin(x*8+y*5+z*9+spec.seed):.78+jitter()*.44;
+  positions.setXYZ(i,x*f,y*f,z*f);
+ }geo.computeVertexNormals();
  geo.computeBoundingBox();const shrubBox=geo.boundingBox,shrubRadius=.12+Math.hypot(.16*Math.max(Math.abs(shrubBox.min.x),Math.abs(shrubBox.max.x)),.08*Math.max(Math.abs(shrubBox.min.y),Math.abs(shrubBox.max.y)),.2*Math.max(Math.abs(shrubBox.min.z),Math.abs(shrubBox.max.z)));
  const mesh=new THREE.InstancedMesh(geo,new THREE.MeshLambertMaterial({color:0xffffff}),spec.count*7),shadow=new THREE.InstancedMesh(new THREE.CircleBufferGeometry(.17,8),new THREE.MeshBasicMaterial({color:0x122017,transparent:true,opacity:.22,depthWrite:false,side:THREE.DoubleSide}),spec.count),dummy=new THREE.Object3D();let plants=0,lobes=0;
  function cluster(x,y){let gx=Math.floor(x/spec.clusterKm),gy=Math.floor(y/spec.clusterKm),n=Math.sin(gx*127.1+gy*311.7+spec.seed)*43758.5453;return n-Math.floor(n)}
  function eligible(x,y){if(nearTownBuilding(x,y,shrubRadius))return false;if(y>spec.terraceMaxYKm||!inside(x,y,d.display.board)||inside(x,y,d.water.sea))return false;let valid=false;for(const zone of spec.zones){if(zone.kind==='bank'){const dist=Math.min(...zone.riverIds.map(id=>segmentDistance(x,y,d.water.rivers.find(r=>r.id===id).points)));if(dist>=zone.minKm&&dist<=zone.maxKm&&random()<zone.density)valid=true}else if(inside(x,y,zone.polygon)&&cluster(x,y)>.58&&random()<zone.density)valid=true}if(!valid)return false;const road=nearestRoadPoint(x,y);return Math.hypot(x-road.x,y-road.y)>=spec.roadClearanceKm}
- for(let attempt=0;attempt<spec.count*100&&plants<spec.count;attempt++){const cx=random()*W,cy=random()*H;if(!eligible(cx,cy))continue;const groupSize=2+Math.floor(random()*4);for(let n=0;n<groupSize&&plants<spec.count;n++){const angle=random()*Math.PI*2,r=n?(.12+random()*.38):0,x=cx+Math.cos(angle)*r,y=cy+Math.sin(angle)*r;if(n&&!eligible(x,y))continue;const base=elevation(x,y),shadeColors=[0x8b9a7a,0x929a67,0xaca378,0x8d7e67,0x78947c],color=new THREE.Color(shadeColors[Math.floor(random()*shadeColors.length)]),lobeCount=(spec.lobeMin??3)+Math.floor(random()*((spec.lobeMax??7)-(spec.lobeMin??3)+1));dummy.position.set(toX(x),base+.012,toZ(y));dummy.rotation.set(-Math.PI/2,0,random()*Math.PI);dummy.scale.set(1.05,.75,1);dummy.updateMatrix();shadow.setMatrixAt(plants,dummy.matrix);for(let j=0;j<lobeCount;j++){const a=random()*Math.PI*2,dist=j===0?0:random()*.12,wide=.07+random()*.09,high=.035+random()*.045;dummy.position.set(toX(x)+Math.cos(a)*dist,base+high*.75,toZ(y)+Math.sin(a)*dist);dummy.rotation.set(random()*.25,random()*Math.PI,random()*.25);dummy.scale.set(wide,high,wide*(.75+random()*.5));dummy.updateMatrix();mesh.setMatrixAt(lobes,dummy.matrix);mesh.setColorAt(lobes,color.clone().multiplyScalar(.88+random()*.24));lobes++}plants++}}
+ const colors=spec.varied?[0x737e58,0x9da26f,0xaea581,0x8e805f,0x778c78]:[0x8b9a7a,0x929a67,0xaca378,0x8d7e67,0x78947c];
+ const forms=[[1.10,.65,1],[.71,1.55,.52],[.91,.62,1.12],[.76,1.18,.62],[.78,1.42,.68]];
+ for(let attempt=0;attempt<spec.count*100&&plants<spec.count;attempt++){
+  const cx=random()*W,cy=random()*H;if(!eligible(cx,cy))continue;
+  const groupSize=2+Math.floor(random()*4);
+  for(let n=0;n<groupSize&&plants<spec.count;n++){
+   const angle=random()*Math.PI*2,r=n?(.12+random()*.38):0,x=cx+Math.cos(angle)*r,y=cy+Math.sin(angle)*r;
+   if(n&&!eligible(x,y))continue;
+   const base=elevation(x,y),variant=Math.floor(random()*colors.length),color=new THREE.Color(colors[variant]);
+   const [spread,vertical,splay]=spec.varied?forms[variant]:[1,1,1];
+   const lobeCount=(spec.lobeMin??3)+Math.floor(random()*((spec.lobeMax??7)-(spec.lobeMin??3)+1));
+   dummy.position.set(toX(x),base+.012,toZ(y));dummy.rotation.set(-Math.PI/2,0,random()*Math.PI);
+   dummy.scale.set(1.05*spread,.75*spread,1);dummy.updateMatrix();shadow.setMatrixAt(plants,dummy.matrix);
+   for(let j=0;j<lobeCount;j++){
+    const a=random()*Math.PI*2,dist=j===0?0:random()*.12*splay;
+    const wide=(.07+random()*.09)*spread,high=(.035+random()*.045)*vertical*(spec.varied&&j>0?.75:1);
+    dummy.position.set(toX(x)+Math.cos(a)*dist,base+high*.75,toZ(y)+Math.sin(a)*dist);
+    dummy.rotation.set(random()*.25,random()*Math.PI,random()*.25);
+    dummy.scale.set(wide,high,wide*(.75+random()*.5)*Math.min(1,splay));dummy.updateMatrix();
+    mesh.setMatrixAt(lobes,dummy.matrix);mesh.setColorAt(lobes,color.clone().multiplyScalar(.88+random()*.24));lobes++;
+   }
+   plants++;
+  }
+ }
  mesh.count=lobes;shadow.count=plants;mesh.userData.groundObject='shrubLobes';shadow.userData.groundObject='shrubs';if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=true;mesh.receiveShadow=true;world.add(shadow);world.add(mesh)
 }
 
@@ -549,7 +1401,13 @@ populateReeds();populateForest();populateShrubs();
 // （ユーザー 2026-11-16「ここのようなつなぎ目はなくして」）。透ける所でふちと路面が重なると色が濁るので、
 // 幹線のふちは路面の両わきの2本の帯にする（重ならなければ、同じ色の絵の上で透けても色は変わらない）。
 const ART_FADE=.8;
-for(const [spec,t] of townLayouts){
+const detailRoads=[
+ ...d.objects.roads.filter(r=>r.detail).map(r=>r.points),
+ ...(scenery?.detailRoads??[])
+].map(pts=>({cls:'art',pts,map:true}));
+const streetLayouts=[...townLayouts];
+if(detailRoads.length)streetLayouts.push([{id:'mapRoads'},{roads:detailRoads,blocks:[],Redge:Infinity}]);
+for(const [spec,t] of streetLayouts){
  const sampled=t.roads.map(r=>{const d=denseRoad(r.pts);for(const p of d.points)p.h=elevation(...p.p);return {r,...d,corners:r.pts.map(p=>elevation(...p))};}).sort((a,b)=>RANK[a.r.cls]-RANK[b.r.cls]);
  const reach=t.Redge+1.2,verts=sampled.reduce((n,d)=>n+(d.points.length-1)*12+d.r.pts.length*24,0);
  for(const layer of ['edge','surf']){const P=new Float32Array(verts*3),C=new Float32Array(verts*4),surface=layer==='surf';let pi=0,ci=0;
@@ -574,27 +1432,104 @@ for(const [spec,t] of townLayouts){
   if(b.kind==='hq'){const material=new THREE.MeshLambertMaterial({color:0x8d8a7c}),mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,.025,.012),material,3),dummy=new THREE.Object3D();
    for(let k=0;k<3;k++){const a=corners[k],q=corners[(k+1)%4],x=(a[0]+q[0])/2,y=(a[1]+q[1])/2;dummy.position.set(toX(x),elevation(x,y)+.0125,toZ(y));dummy.scale.set(Math.hypot(q[0]-a[0],q[1]-a[1]),1,1);dummy.rotation.y=Math.atan2(q[1]-a[1],q[0]-a[0]);dummy.updateMatrix();mesh.setMatrixAt(k,dummy.matrix);}mesh.castShadow=true;mesh.userData.groundObject='hqWalls';world.add(mesh);
   }
-  if(b.kind==='park'){const trees=[],random=townRng(7);for(let i=0;i<40&&trees.length<7;i++){const x=(random()*2-1)*(b.hu-.04),y=(random()*2-1)*(b.hv-.04);if(trees.every(([a,c])=>Math.hypot(a-x,c-y)>.07))trees.push([x,y]);}
+  if(b.kind==='park'&&!(t.trees?.length)){const trees=[],random=townRng(7);for(let i=0;i<40&&trees.length<7;i++){const x=(random()*2-1)*(b.hu-.04),y=(random()*2-1)*(b.hv-.04);if(trees.every(([a,c])=>Math.hypot(a-x,c-y)>.07))trees.push([x,y]);}
    const mesh=new THREE.InstancedMesh(groundShapeGeo('obTreeBroad'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),trees.length),dummy=new THREE.Object3D();trees.forEach(([a,c],i)=>{const x=b.x+u[0]*a+v[0]*c,y=b.y+u[1]*a+v[1]*c;dummy.position.set(toX(x),elevation(x,y),toZ(y));dummy.scale.setScalar(.075+random()*.02);dummy.rotation.y=random()*6;dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);});mesh.castShadow=true;mesh.userData.groundObject='parkTrees';world.add(mesh);
   }
  }
+}
+// 工業地区の外周柵（見た目のみ）
+const indFences=[...townLayouts.values()].flatMap(t=>t.fences||[]);
+if(indFences.length){
+ const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,.022,.01),new THREE.MeshLambertMaterial({color:0x7a786e}),indFences.length),dummy=new THREE.Object3D();
+ indFences.forEach(([a,b],i)=>{const x=(a[0]+b[0])/2,y=(a[1]+b[1])/2;dummy.position.set(toX(x),renderElevation(x,y)+.011,toZ(y));dummy.scale.set(Math.hypot(b[0]-a[0],b[1]-a[1]),1,1);dummy.rotation.y=Math.atan2(b[1]-a[1],b[0]-a[0]);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);});
+ mesh.userData.groundObject='industrialFences';world.add(mesh);
+}
+// 住宅地区の街路樹・中庭の木・小公園の木・水際ヤシ並木（見た目のみ。groundForests に入れない）
+const townPalms=[],townShrubs=[];
+for(const t of townLayouts.values())for(const tr of t.trees||[])(tr.kind==='palm'?townPalms:townShrubs).push(tr);
+if(townPalms.length){
+ const mesh=new THREE.InstancedMesh(groundShapeGeo('obPalm'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),townPalms.length),dummy=new THREE.Object3D();
+ townPalms.forEach((tr,i)=>{dummy.position.set(toX(tr.x),renderElevation(tr.x,tr.y),toZ(tr.y));dummy.rotation.set(0,tr.rot,0);dummy.scale.setScalar(tr.s);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);const shade=i%2?1:.88;mesh.setColorAt(i,new THREE.Color().setRGB(shade,shade,shade));});
+ if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData.groundObject='townPalms';world.add(mesh);
+}
+if(townShrubs.length){
+ const geo=new THREE.IcosahedronBufferGeometry(1,0),pos=geo.attributes.position;
+ for(let i=0;i<pos.count;i++){const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),f=1+.18*Math.sin(x*8+y*5+z*9+31);pos.setXYZ(i,x*f,y*f,z*f);}geo.computeVertexNormals();
+ const mesh=new THREE.InstancedMesh(geo,new THREE.MeshLambertMaterial({color:0xffffff}),townShrubs.length),dummy=new THREE.Object3D();
+ const cols=[0x5f7a49,0x6e8550,0x76895a,0x5a734c];
+ townShrubs.forEach((tr,i)=>{const h=tr.s*.65;dummy.position.set(toX(tr.x),renderElevation(tr.x,tr.y)+h*.7,toZ(tr.y));dummy.rotation.set(0,tr.rot,0);dummy.scale.set(tr.s,h,tr.s*(.85+(i%3)*.12));dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,new THREE.Color(cols[i%cols.length]));});
+ if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=false;mesh.receiveShadow=true;mesh.userData.groundObject='townShrubs';world.add(mesh);
 }
 const buildingMaterial=new THREE.MeshLambertMaterial({color:0xb6bab4,vertexColors:true});
 for(const [spec,t] of townLayouts){const id=spec.site||spec.id;
  for(const [kind,items] of [['buildings',t.buildings],['hqFacilities',t.facilities]]){
   const groups={};for(const p of items)(groups[p.key]||(groups[p.key]=[])).push(p);
-  for(const [key,list] of Object.entries(groups)){const mesh=new THREE.InstancedMesh(buildingGeos[key],buildingMaterial,list.length),dummy=new THREE.Object3D();
+  for(const [key,list] of Object.entries(groups)){const mesh=new THREE.InstancedMesh(buildingGeos[key],buildingMaterial,list.length),dummy=new THREE.Object3D(),tint=new THREE.Color();
    list.forEach((p,i)=>{const {x,y,ang,hw,hd}=p.b,base=elevation(x,y)+.02,h=buildingHeights[key]*p.s*p.vertical,c=Math.abs(Math.cos(ang)),s=Math.abs(Math.sin(ang)),ex=c*hw+s*hd,ez=s*hw+c*hd;
     dummy.position.set(toX(x),base,toZ(y));dummy.rotation.set(0,ang,0);dummy.scale.set(p.s,p.s*p.vertical,p.s);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
-    groundBuildings.push({minX:(toX(x)-ex)*GROUND_SCALE,maxX:(toX(x)+ex)*GROUND_SCALE,minZ:(toZ(y)-ez)*GROUND_SCALE,maxZ:(toZ(y)+ez)*GROUND_SCALE,bottom:base*GROUND_SCALE,top:(base+h)*GROUND_SCALE,x:toX(x)*GROUND_SCALE,z:toZ(y)*GROUND_SCALE,ang,w:hw*2*GROUND_SCALE,d:hd*2*GROUND_SCALE,key,settlement:id,damage:0});
+    if(p.tint!==undefined)mesh.setColorAt(i,tint.setHex(p.tint));
+    if(!spec.sceneryOnly)groundBuildings.push({minX:(toX(x)-ex)*GROUND_SCALE,maxX:(toX(x)+ex)*GROUND_SCALE,minZ:(toZ(y)-ez)*GROUND_SCALE,maxZ:(toZ(y)+ez)*GROUND_SCALE,bottom:base*GROUND_SCALE,top:(base+h)*GROUND_SCALE,x:toX(x)*GROUND_SCALE,z:toZ(y)*GROUND_SCALE,ang,w:hw*2*GROUND_SCALE,d:hd*2*GROUND_SCALE,key,settlement:p.zone??id,damage:0});
    });mesh.userData={groundObject:kind,settlement:id};mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);
   }
  }
 }
+// r128 disables frustum culling on InstancedMesh by default. Give each opaque batch
+// bounds for all of its instances. Town vegetation is split into local cells to cull off-screen trees.
+const bounds=()=>groundBoundScenery(world,d.meta.id==='kuwaitSouth');
+if(typeof groundWithVisualRandom==='function'&&typeof GFX!=='undefined')groundWithVisualRandom(bounds);else bounds();
 // Shape geometries not used by this map have no mesh to dispose them on the next setup.
-for(const [key,g] of Object.entries(buildingGeos))if(!groundBuildings.some(b=>b.key===key))g.dispose();
+for(const [key,g] of Object.entries(buildingGeos))if(![...townLayouts.values()].some(t=>t.buildings.some(b=>b.key===key)||t.facilities.some(b=>b.key===key)))g.dispose();
 
 }
+function groundBoundScenery(world,splitTownTrees){
+  const pose=new THREE.Matrix4(),local=new THREE.Box3(),bounds=new THREE.Box3(),color=new THREE.Color();
+  const source=world.children.slice();
+  for(const mesh of source){
+    mesh.updateMatrix();mesh.matrixAutoUpdate=false;
+    if(!mesh.isInstancedMesh||mesh.material.transparent||!mesh.count)continue;
+    const geometry=mesh.geometry;
+    geometry.computeBoundingBox();
+    if(splitTownTrees&&['townPalms','townShrubs'].includes(mesh.userData.groundObject)){
+      const bins=new Map();
+      for(let i=0;i<mesh.count;i++){
+        mesh.getMatrixAt(i,pose);
+        const key=Math.floor(pose.elements[12]/12)*65536+Math.floor(pose.elements[14]/12);
+        let list=bins.get(key);if(!list)bins.set(key,list=[]);
+        list.push(i);
+      }
+      for(const list of bins.values()){
+        // Only the bounds and instance buffers differ. The vertex data is shared.
+        const g=new THREE.BufferGeometry();
+        g.index=geometry.index;g.attributes=geometry.attributes;
+        g.groups=geometry.groups;g.drawRange=geometry.drawRange;g.boundingBox=geometry.boundingBox;
+        const batch=new THREE.InstancedMesh(g,mesh.material,list.length);
+        batch.userData=mesh.userData;batch.castShadow=mesh.castShadow;batch.receiveShadow=mesh.receiveShadow;
+        batch.matrixAutoUpdate=false;
+        bounds.makeEmpty();
+        for(let i=0;i<list.length;i++){
+          mesh.getMatrixAt(list[i],pose);batch.setMatrixAt(i,pose);
+          if(mesh.instanceColor){mesh.getColorAt(list[i],color);batch.setColorAt(i,color);}
+          bounds.union(local.copy(geometry.boundingBox).applyMatrix4(pose));
+        }
+        g.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
+        batch.frustumCulled=true;world.add(batch);
+      }
+      world.remove(mesh);geometry.dispose();mesh.dispose();
+    }else{
+      bounds.makeEmpty();
+      for(let i=0;i<mesh.count;i++){
+        mesh.getMatrixAt(i,pose);bounds.union(local.copy(geometry.boundingBox).applyMatrix4(pose));
+      }
+      // Some scenery batches share a base geometry but have different bounds.
+      const g=new THREE.BufferGeometry();
+      g.index=geometry.index;g.attributes=geometry.attributes;
+      g.groups=geometry.groups;g.drawRange=geometry.drawRange;g.boundingBox=geometry.boundingBox;g.userData=geometry.userData;
+      g.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
+      mesh.geometry=g;mesh.userData.geometries=[geometry];mesh.frustumCulled=true;
+    }
+  }
+}
+
 // 8方向のマス経路。辺と近道を検査し、細い川や海岸を飛び越えない。
 // セルの中心と実際の出発・到着点を結ぶ線も、海岸や盤の切れ込みを横切らせない。
 function groundSeaLeg(a,b){

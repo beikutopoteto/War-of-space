@@ -38,15 +38,15 @@ function runMenuChecks(){
     const expected=JSON.parse(run("JSON.stringify([...OPS.filter(o=>!o.hidden).map(o=>o.id),'tutorial','tutorial2'].sort())"));
     assert.deepEqual(actual,expected,'一覧はhidden以外の作戦とチュートリアル2件だけ（重複なし）');count++;
     const secondChapter=node('opList').innerHTML.match(/<section[^>]*data-section="第二章"[\s\S]*?<\/section>/)[0];
-    assert.match(secondChapter,/準備中/);count++;
-    assert.doesNotMatch(secondChapter,/\bdata-op=/);count++;
+    assert.match(secondChapter,/data-op="gulfWar3"[^>]*disabled[\s\S]*?ホルムズ撤退/);count++;
+    assert.doesNotMatch(secondChapter,/準備中/);count++;
     assert.equal(node('opList').querySelectorAll('[data-op-section]').length,3);count++;
   };
   run('renderSortie()');
   checkOpList();
   assert.match(node('opList').innerHTML,/<button[^>]*data-op="tutorial2"[^>]*disabled/);count++;
   check("!opOpen(TUT2)&&!opOpen(TUT2_BASE)",'新規保存では両方に鍵');
-  run("prog().tutorialCleared=true;prog().cleared=CAMP.filter(o=>o.id!=='denaliBreak').map(o=>o.id)");
+  run("prog().tutorialCleared=true;prog().cleared=CAMP.filter(o=>o.chapter.startsWith('第一章')&&o.id!=='denaliBreak').map(o=>o.id)");
   check("!opOpen(TUT2)&&!opOpen(TUT2_BASE)",'第一章最終節前は両方に鍵');
   run("prog().cleared.push('denaliBreak');sortieOp='tutorial2';renderSortie()");
   checkOpList();
@@ -94,10 +94,10 @@ function runMenuChecks(){
   check("(()=>{const before=JSON.stringify(save);migrate(save);return JSON.stringify(save)===before;})()",'移行を再実行しても変わらない');
   run("prog().cleared=prog().cleared.filter(id=>id!=='denaliBreak')");
   check("!opOpen(TUT2)&&!opOpen(TUT2_BASE)",'旧案内クリアだけでもデナリ破砕前は両方に鍵');
-  run("save=defaults();prog().tutorialCleared=true;prog().cleared=CAMP.filter(o=>o.id!=='denaliBreak').map(o=>o.id);renderSortie()");
+  run("save=defaults();prog().tutorialCleared=true;prog().cleared=CAMP.filter(o=>o.chapter.startsWith('第一章')&&o.id!=='denaliBreak').map(o=>o.id);renderSortie()");
   const clickTab=id=>node('opList').querySelectorAll('[data-op-section]').find(b=>b.dataset.opSection===id).onclick();
   const clickOp=id=>node('opList').querySelectorAll('[data-op]').find(b=>b.dataset.op===id).onclick();
-  assert.match(section('第二章'),/第二章　重力[\s\S]*準備中/);count++;
+  assert.match(section('第二章'),/第二章　重力[\s\S]*ホルムズ撤退/);count++;
   // Acknowledge the currently open exercises, then fold every section before the unlock.
   clickTab('演習');clickTab('演習');
   check("!sortieSections().find(s=>s.id==='演習').ops.some(sortieUnseen)&&!save.sortieMenu.seen.includes('tutorial2')",'開いた段の解放済み作戦だけ既読にする');
@@ -120,6 +120,7 @@ function runMenuChecks(){
   check("!sortieUnseen(TUT2)&&!save.sortieMenu.closed['演習']",'開閉と既読を読み直して維持');
   run("prog().cleared.push('tutorial2');renderSortie()");
   check("opOpen(TUT2_BASE)&&sortieUnseen(TUT2_BASE)",'案内をクリアすると開いている段にも通常演習の新規通知');
+  check("opOpen(OPS.find(o=>o.id==='gulfWar3'))&&sortieUnseen(OPS.find(o=>o.id==='gulfWar3'))",'チュートリアル2をクリアすると第二章 第1節も解放され新規通知');
   clickOp('baikonur');
   check("!sortieUnseen(TUT2_BASE)&&sortieOp==='baikonur'",'作戦を選ぶとその作戦が既読になる');
   run("save.sortieMenu.seen=[];renderSortie()");clickTab('演習');mapChoose('baikonur');

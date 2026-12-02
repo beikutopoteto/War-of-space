@@ -22,6 +22,58 @@ function groundSeaDeploy(){
   }
   fleets.push(...cargo,...ships);
 }
+/* 地上作戦の味方を初期配備する。自軍編成 groundOrg には入れない。 */
+function groundAlliesDeploy(){
+  const allies=(op.groundAllies||[]).map(u=>groundUnitSpec({team:0,stance:'engage',...u,ally:true,ward:true})).map(s=>makeFleet(0,s));
+  for(const f of allies)fleets.push(f);
+  const c=op.groundConvoy;
+  if(c?.route?.length&&c.ships?.length&&!(c.startSec>0))groundConvoyDeploy(c);
+}
+function groundConvoyDeploy(c){
+  const convoy=[];
+  for(const ship of c.ships){
+    const [dx,dy]=ship.offsetKm||[0,0];
+    const pts=c.route.map(([x,y])=>{const p=groundPoint(x+dx,y+dy);p.y=0;return p;});
+    let total=0;
+    for(let i=1;i<pts.length;i++)total+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z);
+    const start=c.route[0],spec=groundUnitSpec({team:0,kind:'sea',band:'sea',type:ship.type,name:ship.name,
+      at:[start[0]+dx,start[1]+dy],ally:true,ward:true,stance:'evade',groundConvoy:true,groundAAEnabled:false,groundHoldFire:true});
+    const f=makeFleet(0,spec);
+    f.groundConvoyRoute=pts;f.groundConvoyLength=total;
+    if(pts.length>=2){
+      const vx=pts[1].x-pts[0].x,vz=pts[1].z-pts[0].z,len=Math.hypot(vx,vz);
+      if(len>1e-6){f.heading.set(vx/len,0,vz/len);f.march.copy(f.heading);}
+    }
+    fleets.push(f);
+    convoy.push(f);
+  }
+  return convoy;
+}
+function groundConvoyStep(){
+  const c=op.groundConvoy;
+  if(!op.ground||!c?.route?.length||!c.ships?.length)return;
+  const elapsed=gameSec-(c.startSec??0);
+  if(elapsed<-1e-8)return;
+  if(!fleets.some(f=>f.groundConvoy))for(const f of groundConvoyDeploy(c))groundInitUnit(f);
+  const progress=Math.min(1,Math.max(0,elapsed)/Math.max(1,c.durationSec||480));
+  for(const f of fleets){
+    const pts=f.groundConvoyRoute;
+    if(!f.groundConvoy||!f.alive||!pts||pts.length<2)continue;
+    let rem=f.groundConvoyLength*progress,placed=false;
+    for(let i=1;i<pts.length;i++){
+      const a=pts[i-1],b=pts[i],dx=b.x-a.x,dz=b.z-a.z,seg=Math.hypot(dx,dz);
+      if(seg<=1e-6)continue;
+      if(rem<=seg||i===pts.length-1){
+        const r=Math.min(1,Math.max(0,rem/seg));
+        f.pos.set(a.x+dx*r,0,a.z+dz*r);
+        f.heading.set(dx/seg,0,dz/seg);f.march.copy(f.heading);
+        placed=true;break;
+      }
+      rem-=seg;
+    }
+    if(!placed){const last=pts[pts.length-1];f.pos.set(last.x,0,last.z);}
+  }
+}
 function groundTransportInit(){
   for(const ship of fleets)if(groundLandingShip(ship))for(const f of groundPassengers(ship)){
     groundCancelWork(f);groundClearOrders(f);f.embarked=ship;

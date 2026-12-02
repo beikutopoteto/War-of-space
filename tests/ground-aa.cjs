@@ -105,7 +105,20 @@ function nodeChecks(){
   check('命令優先・自動交戦・停止防御のいずれでも迎撃',`(()=>{for(const stance of ['engage','evade']){const {f}=scene();f.stance=stance;f.order={type:'hold'};groundAutoAAStep(.05);if(hits[hits.length-1]?.source!==f||f.stance!==stance||f.order.type!=='hold')return false;}return hits.length===2;})()`);
   check('対空装備のない兵科へ能力を足さない',`(()=>{for(const kind of ['artillery','guidedRocket','scout','engineer','supply']){const {f,t}=scene(kind,1);if(groundAARange(f)!==0||groundAASolution(f,t))return false;groundAutoAAStep(.05);if(hits.length)return false;}return true;})()`);
   check('航空機は通常戦闘に残し自動対空へ入れない',`(()=>{for(const kind of ['fighter','attack','supportAircraft']){const {f,t}=scene(kind,1);groundAutoAAStep(.05);if(groundAASolution(f,t)||groundAARange(f)||hits.length)return false;}return true;})()`);
-  check('歩兵の低空0.5倍と秒間火力を維持し高空対象を追加しない',`(()=>{const {f,t}=scene('infantry',1);groundAutoAAStep(.05);if(hits.length!==1||f.groundAATimer!==6||!close(hits[0].amount/f.groundAATimer,f.dmg*.5))return false;t.band='high';return !groundAASolution(f,t);})()`);
+  check('歩兵12体のうち対空ロケット担当3人だけが撃ち、低空0.5倍と秒間火力を維持する',`(()=>{
+    const {f,t}=scene('infantry',.5);
+    op.groundHQ=null; // 基本の秒間火力を、補給の消費による威力低下と分けて確認する。
+    groundVisuals=new THREE.Group();groundInitUnit(f);
+    t.pos.y=GROUND_SCALE;
+    for(const b of f.bodies)b.aaT=0;
+    groundAutoAAStep(.05);
+    const carriers=f.bodies.flatMap((b,i)=>b.aaT===6?[i]:[]);
+    const total=hits.reduce((sum,hit)=>sum+hit.amount,0);
+    t.band='high';
+    return carriers.join()==='2,6,10'&&hits.length===3&&shots.length===3&&
+      shots.every(s=>s.aa&&s.weapon.power===48&&s.weapon.fx==='rocket')&&
+      close(total/6,f.dmg*.5)&&!groundAASolution(f,t);
+  })()`);
   check('WASは空中で15kmの自動対空へ切り替わる',`(()=>{const {f,t}=scene('was',40);if(groundAASolution(f,t))return false;f.band='high';f.pos.y=groundRules().heights.high;groundAutoAAStep(.05);return hits.length===1&&groundAASolution(f,t)&&f.groundAATarget===t;})()`);
   check('訓練敵は対空でも味方へ打撃しない',`(()=>{const f=unit('mobileAA',1),t=unit('fighter',0,4);fleets=[f,t];op.groundDrill=true;const hp=t.hpPool;groundAutoAAStep(.05);return !groundAASolution(f,t)&&hits.length===0&&t.hpPool===hp&&supplyShots===0;})()`);
   check('デバッグ敵固定では自発対空も停止',`(()=>{const f=unit('mobileAA',1),t=unit('fighter',0,4);fleets=[f,t];op.groundStaticEnemies=true;groundAutoAAStep(.05);return !groundAASolution(f,t)&&hits.length===0;})()`);

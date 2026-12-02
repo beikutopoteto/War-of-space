@@ -4,7 +4,7 @@ function groundSupplyRules(){return groundRuleSet().supply;}
 function groundSupplyActive(){return !!(op.ground&&op.groundHQ&&(!op.groundDrill||typeof tutorial!=='undefined'&&(tutorial?.skipped||groundDrillRow()?.section>=10)));}
 function groundSupplyLand(f){return !!f&&!['sea','drone','fighter','attack','supportAircraft'].includes(f.groundKind);}
 function groundSupplyAir(f){return !!f&&['fighter','attack','supportAircraft'].includes(f.groundKind);}
-function groundAbsent(f){return !!f.groundExited||f.groundAirState==='base'||!!f.groundAirTransit&&!groundAirInside(f.pos);}
+function groundAbsent(f){return !!f.groundApproach||!!f.groundExited||f.groundAirState==='base'||!!f.groundAirTransit&&!groundAirInside(f.pos);}
 function groundCommandAllowed(f,type){return (!groundSupplyActive()||f.groundMorale!==0||f.groundRout==='regroup')&&!groundAbsent(f)&&!f.groundAirState&&!(typeof groundScriptDescending==='function'&&groundScriptDescending(f))&&f.groundRout!=='routing'&&(!f.groundRout||['move','board'].includes(type));}
 function groundSupplyInitUnit(f){
   if(groundSupplyLand(f)||groundSupplyAir(f))f.groundSupply=groundSupplyUnitMax(f);
@@ -16,7 +16,7 @@ function groundSupplyInitUnit(f){
 function groundSupplyReset(){groundRoadLabelsClear();groundSupplyLinksClear();groundSupplyMapClear();groundSupplyNet=null;groundSupplyAiming=false;groundSupplyMessage='';}
 function groundCircleAt(x,y){
   let best=null,weight=Infinity;
-  for(const s of groundSites){const k=Math.hypot(x-s.x,y-s.y)/s.radiusKm;if(k<=1&&k<weight){best=s;weight=k;}}
+  for(const s of groundSites){const k=groundSiteRatio(s,x,y);if(k<=1&&k<weight){best=s;weight=k;}}
   return best;
 }
 // 道の折れ曲がりは同じ区切りのpathに保持。セル境界では切らない。
@@ -50,8 +50,9 @@ function groundSupplyBuild(){
       if(t>=0&&t<=1&&u>=0&&u<=1){add(s,t);add(q,u);}
     }
     for(const section of groundTerritory?.sections||[])for(const p of [section.path[0],section.path.at(-1)])cut(s,...p);
-    // 拠点の円の境界と、恒久橋の通行範囲の両端。
+    // 拠点の境界と、恒久橋の通行範囲の両端。
     for(const circle of [...groundSites,...d.objects.bridges.map(b=>({...b,radiusKm:.9}))]){
+      if(circle.area){groundSiteAreaCuts(circle.area,s.a,s.b,t=>add(s,t));continue;}
       const x=s.a[0]-circle.x,y=s.a[1]-circle.y,A=s.length*s.length,B=2*(x*dx+y*dy),C=x*x+y*y-circle.radiusKm**2,D=B*B-4*A*C;
       if(D>=0)for(const t of [(-B-Math.sqrt(D))/(2*A),(-B+Math.sqrt(D))/(2*A)])add(s,t);
     }
@@ -79,19 +80,42 @@ function groundSupplyEdgeLength(e){
   if(e.path)return e.path.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p[0]-e.path[i][0],p[1]-e.path[i][1]),0);
   const a=groundSupplyNet.nodes[e.a],b=groundSupplyNet.nodes[e.b];return Math.hypot(a.x-b.x,a.y-b.y);
 }
+const groundRoadBounds=new WeakMap();
+function groundRoadBoundsOf(path){
+  let bounds=groundRoadBounds.get(path);
+  if(!bounds){
+    bounds={minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};
+    for(const [x,y] of path){
+      bounds.minX=Math.min(bounds.minX,x);bounds.maxX=Math.max(bounds.maxX,x);
+      bounds.minY=Math.min(bounds.minY,y);bounds.maxY=Math.max(bounds.maxY,y);
+    }
+    groundRoadBounds.set(path,bounds);
+  }
+  return bounds;
+}
 function groundRoadAt(x,y){
   if(!groundSupplyNet)return null;let found=null,best=groundRuleSet().capture.roadWidthKm/2+1e-8;
-  for(const e of groundSupplyNet.edges){const dist=groundDistance(x,y,e.path);if(dist<best){best=dist;found=e;}}
+  for(const e of groundSupplyNet.edges){
+    const {minX,minY,maxX,maxY}=groundRoadBoundsOf(e.path);
+    if(minX-x>best||x-maxX>best||minY-y>best||y-maxY>best)continue;
+    const dist=groundDistance(x,y,e.path);if(dist<best){best=dist;found=e;}
+  }
   return found;
 }
 function groundCanCaptureRoad(f){return !f.groundExited&&f.alive&&f.hpPool>0&&f.band==='ground'&&!groundWasFlying(f)&&groundBands(f).includes('ground')&&!f.embarked&&!f.groundRout&&(!groundSupplyActive()||f.groundMorale!==0);}
 function groundRoadCaptureSeconds(e,owner=e?.owner){const r=groundRuleSet().capture;return owner===null?r.neutralSeconds:r.roadSeconds;}
 function groundSupplyRoadCapture(dt){
   if(!groundSupplyNet)return;
-  const troops=fleets.filter(groundCanCaptureRoad),width=groundRuleSet().capture.roadWidthKm/2;
+  const troops=fleets.filter(groundCanCaptureRoad).map(f=>({team:f.team,x:groundMapX(f.pos.x),y:groundMapY(f.pos.z)}));
+  const width=groundRuleSet().capture.roadWidthKm/2+1e-8;
   for(const e of groundSupplyNet.edges){
     if(e.circle){e.owner=e.circle.owner;e.contested=!!e.circle.supplyContested;continue;}   // 補給の競合は拠点の supplyContested（両軍とも1点以上）
-    const present=[false,false];for(const f of troops)if(groundDistance(groundMapX(f.pos.x),groundMapY(f.pos.z),e.path)<=width+1e-8)present[f.team]=true;
+    const {minX,minY,maxX,maxY}=groundRoadBoundsOf(e.path);
+    const present=[false,false];
+    for(const {x,y,team} of troops){
+      if(present[team]||minX-x>width||x-maxX>width||minY-y>width||y-maxY>width)continue;
+      if(groundDistance(x,y,e.path)<=width)present[team]=true;
+    }
     e.contested=present[0]&&present[1];e.capturingTeam=e.contested?null:present[0]?0:present[1]?1:null;if(e.contested)continue;
     const team=present[0]?0:present[1]?1:null;if(groundCaptureDecay(e,team,dt))continue;
     const seconds=groundRoadCaptureSeconds(e);
@@ -166,7 +190,7 @@ function groundSupplyMoved(f,a,b){
   if(!Number.isFinite(f.groundMorale)||f.groundRout)return;
   if(flying){f.groundMorale=Math.max(0,f.groundMorale-km*r.terrainMove['平地']);return;}
   const d=WOS_TERRAIN[op.ground],n=Math.max(1,Math.ceil(km/(d.meta.cellKm/4)));let spent=0;
-  for(let i=0;i<n;i++){const t=(i+.5)/n,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t,gx=groundMapX(x),gy=groundMapY(z),type=d.terrain.cells[Math.floor(gy/d.meta.cellKm)*d.terrain.cols+Math.floor(gx/d.meta.cellKm)]||'平地',road=groundRoadAt(gx,gy)||d.objects.roads.some(p=>groundDistance(gx,gy,p.points)<=groundRuleSet().capture.roadWidthKm/2),cover=groundForests.some(p=>Math.hypot(p.x-x,p.z-z)<=p.r)||d.objects.settlements.some(s=>groundInside(gx,gy,s.polygon));spent+=km/n*(r.terrainMove[type]||1)*(road?.5:cover?.75:1);}
+  for(let i=0;i<n;i++){const t=(i+.5)/n,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t,gx=groundMapX(x),gy=groundMapY(z),type=d.terrain.cells[Math.floor(gy/d.meta.cellKm)*d.terrain.cols+Math.floor(gx/d.meta.cellKm)]||'平地',road=groundRoadAt(gx,gy)||d.objects.roads.some(p=>groundDistance(gx,gy,p.points)<=groundRuleSet().capture.roadWidthKm/2),cover=!road&&(groundInForest(x,z)||d.objects.settlements.some(s=>{const poly=s.polygon||s.clip;return poly&&groundInside(gx,gy,poly);}));spent+=km/n*(r.terrainMove[type]||1)*(road?.5:cover?.75:1);}
   f.groundMorale=Math.max(0,f.groundMorale-spent);
 }
 function groundMoraleHit(f,amount,cover,morale,blast){
@@ -218,7 +242,7 @@ function groundRoutStep(f,dt){
   f.groundRoutTarget=best.target;f.groundRoutRepath=r.routRepath;groundSupplyInternalMove(f,best.target.pos,best.path);
 }
 function groundSupplyCanGive(f,t){
-  if(!groundSupplyActive()||!f||!t||f===t||f.groundExited||t.groundExited||f.groundKind!=='supply'||!f.alive||f.locked||f.embarked||f.groundRout||!t.alive||t.embarked||t.team!==f.team||!groundSupplyLand(t)||t.groundKind==='supply'||groundStaticTarget(t))return false;
+  if(!groundSupplyActive()||!f||!t||f===t||f.groundExited||t.groundExited||f.groundApproach||t.groundApproach||f.groundKind!=='supply'||!f.alive||f.locked||f.embarked||f.groundRout||!t.alive||t.embarked||t.team!==f.team||!groundSupplyLand(t)||t.groundKind==='supply'||groundStaticTarget(t))return false;
   return true;
 }
 function groundSupplyStopMove(f){
@@ -520,7 +544,7 @@ function groundSupplyPlan(f,dt,r){
   }
 }
 function groundSupplyGive(dt,netGains){
-  const r=groundSupplyRules(),used=new Set(),trucks=fleets.filter(f=>f.alive&&!f.groundExited&&f.groundKind==='supply');
+  const r=groundSupplyRules(),used=new Set(),trucks=fleets.filter(f=>f.alive&&!f.groundExited&&!f.groundApproach&&f.groundKind==='supply');
   for(const f of trucks){
     f.groundSupplyGiving=false;f.groundMoraleGiving=false;f.groundStockGiving=false;f.groundSupplyCount=0;
     groundSupplyPlan(f,dt,r);
@@ -566,6 +590,7 @@ function groundAirStartInitial(){
     // 案内つきの演習の敵は置いた場所で待つ（手順のあいだ敵を動かさない）。tutorialInit は groundInit の後なので、reset の cfg で見る。
     if(f.team!==0&&op.tutorial&&typeof lastCfg!=='undefined'&&lastCfg?.tutorial)continue;
     f.groundAirExit=groundAirExitPoint(f);
+    if(f.groundAirborneAtStart)continue;
     const task=groundCopyAirTask(f);
     groundClearOrders(f);
     f.groundAirTask=task;
@@ -632,12 +657,12 @@ function groundSupplyAI(f){
 }
 function groundSupplyBefore(dt){
   if(groundAirSupplyActive())for(const f of fleets){
-    if(groundSupplyAir(f)&&f.alive&&!f.groundExited&&!f.embarked&&!f.locked&&!groundStaticTarget(f)&&!groundTrainingEnemy(f)&&!groundScriptDescending(f)&&Number.isFinite(f.groundSupply))groundAirStep(f,dt);
+    if(groundSupplyAir(f)&&f.alive&&!f.groundExited&&!f.groundApproach&&!f.embarked&&!f.locked&&!groundStaticTarget(f)&&!groundTrainingEnemy(f)&&!groundScriptDescending(f)&&Number.isFinite(f.groundSupply))groundAirStep(f,dt);
   }
   if(!groundSupplyActive())return;
   if(op.groundDrill&&!groundSites.some(s=>s.id==='B'))groundSupplyDrillSetup(!!tutorial?.skipped);
   if(!groundSupplyNet)groundSupplyBuild();
-  for(const f of fleets){if(!f.alive||f.groundExited||f.embarked||groundStaticTarget(f)||(typeof groundScriptDescending==='function'&&groundScriptDescending(f)))continue;
+  for(const f of fleets){if(!f.alive||f.groundExited||f.groundApproach||f.embarked||groundStaticTarget(f)||(typeof groundScriptDescending==='function'&&groundScriptDescending(f)))continue;
     if((groundSupplyLand(f)||groundSupplyAir(f))&&!Number.isFinite(f.groundSupply))groundSupplyInitUnit(f);
     f.groundHitLeft=Math.max(0,(f.groundHitLeft||0)-dt);f.groundMoved=false;f.groundSupplyAITimer=Math.max(0,(f.groundSupplyAITimer||0)-dt);
     if(groundSupplyLand(f)){if(f.groundMorale<=0&&!f.groundRout)groundRoutStart(f);groundRoutStep(f,dt);groundSupplyStartTrip(f);if(!op.npc?.[f.team]||op.groundDrill)groundSupplyAI(f);}
@@ -654,7 +679,7 @@ function groundSupplyAfter(dt){
   for(const f of fleets)f.groundSupplySource=null;
   if(!groundSupplyActive())return;
   groundSupplyRoadCapture(dt);groundSupplyRefresh();const r=groundSupplyRules(),netGains=new Map(),d=WOS_TERRAIN[op.ground];
-  for(const f of fleets){if(!f.alive||f.groundExited||f.embarked||!groundSupplyLand(f))continue;
+  for(const f of fleets){if(!f.alive||f.groundExited||f.groundApproach||f.embarked||!groundSupplyLand(f))continue;
     const flying=groundWasFlying(f);
     if(flying){
       if(!f.groundMoved)groundSupplySpend(f,groundRuleSet().wasFlight.idleSupplyPerSec[groundWasCruising(f)?'cruise':'low']*dt);
@@ -731,10 +756,13 @@ function groundSupplyHud(list){
   button.disabled=!groundSupplyActive()||list.length!==1||list[0].groundKind!=='supply'||!groundCommandAllowed(list[0],'give');
   if(button.disabled)groundSupplyAiming=false;
   button.setAttribute('aria-pressed',String(groundSupplyAiming));
-  const net=groundSupplyNet,counts=net?[1,.5,0].map(k=>net.edges.filter(e=>e.owner===0&&e.rates[0]===k).length):[0,0,0],hq=groundSites.find(s=>s.id===op.groundHQ?.[0]);
+  const net=groundSupplyNet,counts=[0,0,0],hq=groundSites.find(s=>s.id===op.groundHQ?.[0]);
+  if(net)for(const e of net.edges)if(e.owner===0){
+    const rate=e.rates[0];if(rate===1)counts[0]++;else if(rate===.5)counts[1]++;else if(rate===0)counts[2]++;
+  }
   const penalty=groundSupplyPenalty?`補給限界 超過 −${groundSupplyPenalty}% / `:'';
   const detail=groundSupplyAiming?'集中補給する味方中隊をクリック（Escで取消）':`${hq?'本営：'+hq.name:'本営なし'} / 接続${counts[0]} 半速${counts[1]} 切断${counts[2]}${list.length===1?' / '+groundSupplyStatus(list[0]):''}`;
-  status.textContent=penalty+detail;
+  if(status.textContent!==penalty+detail)status.textContent=penalty+detail;
 }
 document.querySelectorAll('#groundSupply').forEach(b=>b.addEventListener('click',()=>{
   const list=orderTargets();if(list.length!==1||list[0].groundKind!=='supply'||!groundCommandAllowed(list[0],'give'))return;
@@ -744,7 +772,7 @@ document.querySelectorAll('#groundSupply').forEach(b=>b.addEventListener('click'
 function groundSupplyPlace(list,p){
   const hq=groundSites.find(s=>s.id===op.groundHQ?.[0]&&s.owner===0);if(!hq||!list.length||list.some(f=>f.embarked||groundMoveKind(f)==='air'||f.groundKind==='sea'))return false;
   const lead=list[0],mv=p.clone().sub(lead.pos),positions=list.map(f=>f.pos.clone().add(mv));
-  if(positions.some((p,i)=>groundDistanceTo({pos:p},hq)>hq.radiusKm*GROUND_SCALE||!groundPass(groundMapX(p.x),groundMapY(p.z),groundMoveKind(list[i]))))return false;
+  if(positions.some((p,i)=>groundSiteRatio(hq,groundMapX(p.x),groundMapY(p.z))>1||!groundPass(groundMapX(p.x),groundMapY(p.z),groundMoveKind(list[i]))))return false;
   list.forEach((f,i)=>{f.pos.copy(positions[i]);f.pos.y=groundUnitHeight(f);f.home.copy(f.pos);f.post.copy(f.pos);groundClearOrders(f);for(const s of f.ships)s.pos.copy(f.pos);if(op.groundDrill)groundDrillEvent('supplyPlace',f,p);});return true;
 }
 function groundSupplyTile(f){
@@ -763,13 +791,15 @@ function groundSupplyStartDeploy(only=null){
   if(!groundSupplyActive()||over)return;
   const hq=groundSites.find(s=>s.id===op.groundHQ[0]&&s.owner===0);if(!hq){groundSupplyMessage='本営がないため配置できません';return;}
   const list=(only||fleets).filter(f=>f.team===0&&!f.embarked&&groundMoveKind(f)!=='air'&&f.groundKind!=='sea'),d=WOS_TERRAIN[op.ground],slots=[];
-  for(let y=hq.y-hq.radiusKm;y<=hq.y+hq.radiusKm;y+=d.meta.cellKm)for(let x=hq.x-hq.radiusKm;x<=hq.x+hq.radiusKm;x+=d.meta.cellKm)if(Math.hypot(x-hq.x,y-hq.y)<=hq.radiusKm)slots.push(groundPoint(x,y));
+  const xs=hq.area?.map(p=>p[0])??[hq.x-hq.radiusKm,hq.x+hq.radiusKm],ys=hq.area?.map(p=>p[1])??[hq.y-hq.radiusKm,hq.y+hq.radiusKm];
+  for(let y=Math.min(...ys);y<=Math.max(...ys);y+=d.meta.cellKm)for(let x=Math.min(...xs);x<=Math.max(...xs);x+=d.meta.cellKm)
+    if(groundSiteRatio(hq,x,y)<=1)slots.push(groundPoint(x,y));
   slots.sort((a,b)=>groundDistanceTo({pos:a},hq)-groundDistanceTo({pos:b},hq));
   const plan=[],used=new Set();
   for(const f of list){const p=slots.find(p=>!used.has(p)&&groundPass(groundMapX(p.x),groundMapY(p.z),groundMoveKind(f)));if(!p){groundSupplyMessage='本営内に配置できる場所が足りません';deploying=true;deployEl.hidden=false;deployEl.querySelector('p').textContent=groundSupplyMessage;document.getElementById('deployGo').disabled=true;return;}used.add(p);plan.push([f,p]);}
   for(const [f,p] of plan)groundSupplyPlace([f],p);
   deploying=true;deployZone.visible=false;deployEl.hidden=false;document.getElementById('deployGo').disabled=false;
-  deployEl.querySelector('p').textContent='地上中隊を選び、本営の味方色の円内をクリックして配置します。航空・海上・搭載中隊は固定位置です。配置後に「作戦開始」を押してください。';
+  deployEl.querySelector('p').textContent='地上中隊を選び、本営の味方色の'+(hq.area?'範囲内':'円内')+'をクリックして配置します。航空・海上・搭載中隊は固定位置です。配置後に「作戦開始」を押してください。';
   if(list.length)select(list[0]);
   flyTo(hq.pos,new THREE.Vector3(0,1,.65),100);
   if(autoMode)endDeploy();

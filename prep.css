@@ -314,6 +314,8 @@ body.inmenu .hud,body.inmenu #labels,body.inmenu #cursorAlt,body.inmenu #talk,bo
 .det p{font-size:15px;line-height:1.7;margin:8px 0}.det .thr{color:var(--ink-dim);font-size:14px}
 .det-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;font-size:14px;color:var(--ink-dim)}.det-row b{color:var(--brass)}
 .det-buttons{display:flex;gap:8px}.det-buttons button{margin:0}.det .primary{background:var(--blue)}
+.det-buttons .brief-btn{font-size:16px;font-weight:700;letter-spacing:.1em;padding:9px 20px;background:transparent;color:var(--blue);border:1px solid var(--blue)}
+.det-buttons .brief-btn:hover{background:rgba(127,200,255,.14)}
 .det details{font-size:14px;color:var(--ink-dim);max-height:230px;overflow:auto}.det summary{cursor:pointer;color:var(--blue)}.det .sgcard{padding:5px 10px}.det .empty{padding:4px 0;margin:0}
 .where{position:absolute;right:70px;top:60px;white-space:pre-line;text-align:right;font:12px/1.8 var(--f-num);color:var(--ink-dim)}
 /* Shared marks and the research, data and options plates. */
@@ -585,3 +587,89 @@ body.inmenu .hud,body.inmenu #labels,body.inmenu #cursorAlt,body.inmenu #talk,bo
 #simBoot .sb-start{margin-top:12px;font-family:"Chakra Petch",ui-monospace,monospace;color:#e2c58a;font-weight:600;letter-spacing:.2em;text-align:center;opacity:0;transition:opacity .4s}
 #simBoot .sb-start.on{opacity:1}
 @media (prefers-reduced-motion:reduce){#simBoot .sb-row{transition:none}#simBoot .sb-row.wait{animation:none}}
+
+/* Operation briefing screen (approved sample layout, aligned with #unitData plates). */
+#menu .scr[data-s="briefing"]{max-width:1520px;box-sizing:border-box}
+#menu .scr[data-s="briefing"]:not([hidden]){
+  display:grid;
+  grid-template-rows:auto minmax(0,1fr);
+  gap:12px;
+  height:calc((100vh - 44px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)) / (var(--k,1) * 1.12));
+}
+#menu .scr[data-s="briefing"] .br-top{display:flex;align-items:center;gap:22px}
+#menu .scr[data-s="briefing"] .br-top .back{background:transparent;color:var(--ink-dim);border:1px solid var(--line);padding:7px 16px;font:15px var(--f-ui)}
+#menu .scr[data-s="briefing"] .br-head{margin:0;display:flex;align-items:baseline;gap:16px}
+#menu .scr[data-s="briefing"] .br-head b{font:italic 600 38px var(--f-num);letter-spacing:.08em;color:var(--blue)}
+#menu .scr[data-s="briefing"] .br-head span{font-size:19px;font-weight:700;color:var(--ink)}
+#briefingView{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:12px;min-height:0}
+#briefingView .br-bar{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#briefingView .br-eyebrow{font:13px var(--f-num);letter-spacing:.34em;color:var(--ink-dim)}
+#briefingView .br-eyebrow b{color:var(--ink)}
+#briefingView .br-status{display:flex;gap:22px;font-size:13.5px;color:var(--ink-dim)}
+#briefingView .br-status b{font:600 13.5px var(--f-num);color:var(--ink);letter-spacing:.08em}
+#briefingView .br-status i{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--blue);box-shadow:0 0 6px var(--blue);margin:0 7px 1px 3px}
+#briefingView .br-plate{
+  --br-cut:16px;
+  position:relative;
+  background:rgba(8,14,26,.74);
+  border:0;
+  clip-path:polygon(var(--br-cut) 0,100% 0,100% calc(100% - var(--br-cut)),calc(100% - var(--br-cut)) 100%,0 100%,0 var(--br-cut));
+}
+#briefingView .br-plate::before{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:.8;
+  background:linear-gradient(135deg,var(--blue) 0 1px,transparent 1px) 0 0/var(--br-cut) var(--br-cut) no-repeat,
+    linear-gradient(-45deg,var(--blue) 0 1px,transparent 1px) 100% 100%/var(--br-cut) var(--br-cut) no-repeat;
+}
+#briefingView .br-phases{display:grid;grid-template-columns:repeat(var(--n,6),1fr);gap:6px}
+#briefingView .br-ph{--br-cut:10px;border:0;color:var(--ink);text-align:left;padding:8px 14px;font:500 14px var(--f-ui);letter-spacing:.06em}
+#briefingView .br-ph code{display:block;font:11px var(--f-num);letter-spacing:.12em;color:var(--ink-dim)}
+#briefingView .br-ph[aria-pressed="true"]{background:rgba(127,200,255,.16);color:var(--blue)}
+#briefingView .br-ph[aria-pressed="true"] code{color:var(--blue)}
+#briefingView .br-ph.done{opacity:.6}
+#briefingView .br-timeline{position:relative;height:16px;margin:0 2px;font:10.5px var(--f-num);color:var(--ink-dim)}
+#briefingView .br-track{position:absolute;left:0;right:0;top:6px;height:2px;background:rgba(127,200,255,.18)}
+#briefingView .br-seg{position:absolute;top:4px;height:6px;background:var(--blue);box-shadow:0 0 8px rgba(127,200,255,.6)}
+#briefingView .br-tick{position:absolute;top:10px;transform:translateX(-50%)}
+#briefingView .br-main{display:grid;grid-template-columns:2fr 1fr;gap:14px;min-height:0}
+#briefingView .br-mapbox{padding:14px 16px 10px;display:grid;grid-template-rows:auto 1fr auto;min-height:0}
+#briefingView .br-cap{display:flex;align-items:center;gap:10px;font:11.5px var(--f-num);letter-spacing:.3em;color:var(--ink-dim)}
+#briefingView .br-cap b{font:500 12.5px var(--f-ui);letter-spacing:.12em;color:var(--brass);white-space:nowrap}
+#briefingView .br-cap::after{content:"";order:2;flex:1;height:1px;background:linear-gradient(90deg,rgba(127,200,255,.22),rgba(127,200,255,.02))}
+#briefingView .br-cap .end{order:3;letter-spacing:.12em;white-space:nowrap}
+#briefingView .br-svgwrap{min-height:0;position:relative}
+#briefingView .br-svg{width:100%;height:100%;display:block}
+#briefingView .br-legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;color:var(--ink-dim);align-items:center}
+#briefingView .br-legend svg{width:26px;height:8px;display:inline-block;vertical-align:middle;margin-right:5px}
+#briefingView .br-hint{margin-left:auto}
+#briefingView .br-side{padding:16px 20px;overflow:auto;display:grid;gap:14px;align-content:start}
+#briefingView .br-sec p,#briefingView .br-sec li{font-size:14px;line-height:1.65;margin:6px 0 0}
+#briefingView .br-sec ul{margin:0;padding:0;list-style:none}
+#briefingView .br-title{display:flex;align-items:baseline;gap:12px;margin:8px 0 0}
+#briefingView .br-title b{font-size:24px}
+#briefingView .br-title span{font:13px var(--f-num);color:var(--blue);letter-spacing:.08em}
+#briefingView .br-unitrow{display:grid;grid-template-columns:30px 1fr;gap:2px 10px;align-items:start;padding:7px 0;border-bottom:1px solid rgba(127,200,255,.08)}
+#briefingView .br-unitrow .br-ic{width:28px;height:20px;border:1px solid var(--blue);color:var(--blue);font:700 12px var(--f-ui);display:grid;place-items:center;margin-top:2px}
+#briefingView .br-unitrow.g .br-ic{border-color:#9aa8b5;color:#c4ced8}
+#briefingView .br-unitrow b{font-size:14px}
+#briefingView .br-unitrow div span{display:block;font-size:13px;color:var(--ink-dim);line-height:1.5}
+#briefingView .br-est li{color:#ffc2b8}
+#briefingView .br-est li::before,#briefingView .br-trg li::before{content:"› ";color:var(--ink-dim)}
+#briefingView .br-foot{display:flex;align-items:center;gap:14px}
+#briefingView .br-say{flex:1;font-size:16px;line-height:1.5;padding:11px 18px}
+#briefingView .br-say b{color:var(--blue);margin-right:.8em;font-size:14px}
+#briefingView .br-nav{--br-cut:10px;border:0;color:var(--ink);padding:11px 18px;font:15px var(--f-ui)}
+#briefingView .br-nav:disabled{opacity:.3;cursor:default}
+#briefingView .br-count{font:13px var(--f-num);color:var(--ink-dim);min-width:56px;text-align:center;letter-spacing:.1em}
+#briefingView .br-lbl{font-size:1.5px;font-weight:700;paint-order:stroke;stroke:#07111f;stroke-width:.45px;font-family:var(--f-ui)}
+#briefingView .br-new{animation:br-pop .6s ease-out}
+@keyframes br-pop{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#briefingView .br-new{animation:none}}
+@media (max-width:820px){
+  #menu>.scr[data-s="briefing"]:not([hidden]){zoom:1;height:auto}
+  #briefingView .br-main{grid-template-columns:1fr}
+  #briefingView .br-svgwrap{height:60vh}
+  #briefingView .br-phases{grid-template-columns:repeat(3,1fr)}
+  #menu .scr[data-s="briefing"] .br-top{flex-wrap:wrap}
+  #briefingView .br-bar{flex-wrap:wrap;gap:6px 16px}
+  #briefingView .br-foot{flex-wrap:wrap}
+}

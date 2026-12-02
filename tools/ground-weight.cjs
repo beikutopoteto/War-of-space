@@ -1,4 +1,5 @@
 /* 地上の重さの測り（部隊編成の実装の最初の段、2026-11-18。docs/spec.md「地上の部隊編成」の作戦規模の上限を決めるため）。
+   node tools/ground-weight.cjs --gulf [--profile] [--shots] [--dpr=1] [--at=200] [--before=保存先]
    node tools/ground-weight.cjs [--per=4] [--seconds=150] [--seed=1] [--sw] [--today] [--profile] [--probe-12] 16 64 128 192 256
    300 km の検証場（field300）の拠点 B と C のあいだに、両軍に同じ数の小隊（引数、1軍あたり）を約14 km 離して並べ、
    両軍の指揮官 AI（地球・共和国、ふつう）で戦わせる。兵科の割合は旅団らしい16個中隊の組（歩兵4・戦車4・重強化歩兵2・
@@ -162,6 +163,10 @@ function row(r){
 }
 if(require.main===module){
   const args=process.argv.slice(2),flag=(k,d)=>{const a=args.find(a=>a.startsWith('--'+k+'='));return a?Number(a.split('=')[1]):d;};
+  if(args.includes('--gulf')){
+    require('./gulf-war-3-weight.cjs').gulfWeight(args).then(r=>console.log(JSON.stringify(r,null,2))).catch(e=>{console.error(e);process.exitCode=1;});
+    return;
+  }
   const opt={per:flag('per',4),seconds:flag('seconds',150),seed:flag('seed',1),sw:args.includes('--sw'),today:args.includes('--today')};
   const list=opt.today?[0]:args.filter(a=>!a.startsWith('--')).map(Number);
   if(!list.length||list.some(n=>!Number.isInteger(n)||n<0))throw new Error('引数: 1軍あたりの小隊の数（例 16 64 128）、または --today');

@@ -5,7 +5,7 @@ const PERF_LIMITS = {
  sight:{medianMs:.45,maxMs:2.4,coldMs:2.4,warmMedianMs:.45,warmMaxMs:.9}
 };
 const {createGroundContext}=require('../tests/ground-landing.cjs');
-const IDS=['exercise2','baikonur2','field150','field300'];
+const IDS=['exercise2','baikonur2','kuwaitSouth','field150','field300'];
 const KINDS=['vehicle','infantry','was','scout','apc','engineer'];
 function createContext(){
  const c=createGroundContext();c.run(c.read('data/terrain/wide-fields.js'));return c;

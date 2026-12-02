@@ -47,6 +47,7 @@ const {nodeChecks:groundRuleChecks}=require('./ground-rules.cjs');
 const {nodeChecks:groundScriptChecks,checkGroundScript}=require('./ground-script.cjs');
 const {nodeChecks:groundForceChecks,checkGroundForces,checkGroundSupplyLimit}=require('./ground-forces.cjs');
 const {nodeChecks:terrainCheckChecks}=require('./terrain-check.cjs');
+const {nodeChecks:gulfWar3Checks}=require('./gulf-war-3.cjs');
 const {nodeChecks:baikonurMapChecks}=require('./baikonur-map.cjs');
 const {nodeChecks:groundWideChecks}=require('./ground-wide-fields.cjs');
 const {nodeChecks:groundNavalChecks}=require('./ground-naval.cjs');
@@ -81,6 +82,7 @@ function check(ok, label, detail = '') {
   for(const r of groundForceChecks())check(r.ok,'地上配備: '+r.name,r.error||'');
   for(const r of groundRuleChecks())check(r.ok,'地上規則: '+r.name,r.error||'');
   for(const r of terrainCheckChecks())check(r.ok,'地形検査: '+r.name,r.error||'');
+  for(const r of gulfWar3Checks())check(r.ok,'第二章第1節: '+r.name,r.error||'');
   for(const r of groundHintChecks())check(r.ok,'操作案内: '+r.name,r.error||'');
   for(const r of groundControlChecks())check(r.ok,'地上基本操作: '+r.name);
   for(const r of groundReadoutChecks())check(r.ok,'射程・占領: '+r.name);
@@ -141,6 +143,39 @@ function check(ok, label, detail = '') {
       end(false,true); return {before,after,elapsed,seconds,result:document.getElementById('rp').textContent};
     });
     check(Math.abs(groundClock.seconds-60)<1e-8&&Math.abs(groundClock.elapsed-60)<1e-8&&groundClock.result.startsWith(groundClock.after), '地上時計: バイコヌールのゲーム60秒は時計60分、結果にも同じ時刻', JSON.stringify(groundClock));
+    const groundSpeed=await page.evaluate(()=>{
+      const originalRandom=Math.random;
+      const simulate=(rate,frames,fps)=>{
+        let seed=1;
+        Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+        WOS.start({op:'groundExercise2'});
+        if(talking)endTalk();
+        endDeploy();
+        const tank=fleets.find(f=>f.team===0&&f.groundKind==='vehicle'&&!f.embarked);
+        const enemy=fleets.find(f=>f.team===1&&f.groundKind==='vehicle');
+        tank.pos.copy(enemy.pos).add(new THREE.Vector3(-.6,0,0));
+        tank.heading.set(1,0,0);
+        tank.stance='engage';
+        const scout=fleets.find(f=>f.team===0&&f.groundKind==='infantry'&&!f.embarked);
+        const start=scout.pos.clone(),hp=enemy.hpPool;
+        order(scout,{type:'move',dest:groundPoint(12,28)});
+        // 接敵を先に確認し、計算ステップだけを比較する。
+        advanceGroundFrame(.05,Infinity);
+        setSpeed(rate);
+        for(let i=0;i<frames;i++)advanceGroundFrame(1/fps,Infinity);
+        return {time:gameSec,moved:scout.pos.distanceTo(start),damage:hp-enemy.hpPool,
+          units:fleets.map(f=>[f.id,f.hpPool,...f.pos.toArray()])};
+      };
+      try{
+        const normal=simulate(1,360,60),fast=simulate(8,45,60);
+        return {normal:normal.time,fast:fast.time,moved:normal.moved,damage:normal.damage,
+          same:JSON.stringify(normal.units)===JSON.stringify(fast.units)};
+      }finally{
+        setSpeed(0);Math.random=originalRandom;
+      }
+    });
+    check(groundSpeed.same&&groundSpeed.moved>0&&groundSpeed.damage>0&&Math.abs(groundSpeed.fast-7.26)<1e-8&&groundSpeed.normal===groundSpeed.fast,
+      '地上倍速: フレーム間隔が違っても1倍速6秒と8倍速0.75秒で全部隊の位置・耐久が一致',JSON.stringify(groundSpeed));
     /* 地上作戦のデバッグ入口、渡河と海・沼地の通行。 */
     await groundPage();
     const ground = await page.evaluate(() => {

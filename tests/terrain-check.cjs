@@ -21,6 +21,7 @@ function nodeChecks(){
   const pairs=headquarters(c,'exercise2'),names=pairs.map(p=>p.operation),using=c.ctx.WOS_DATA.operations.filter(o=>o.ground==='exercise2').map(o=>o.id);
   assert.ok(['groundExercise2','tutorial2'].every(id=>names.includes(id))&&using.every(id=>names.includes(id))&&new Set(names).size===names.length&&pairs.every(p=>p.from&&p.to));
   assert.deepEqual(headquarters(c,'baikonur2').map(p=>[p.from,p.to]),[['A','F']]);
+  assert.deepEqual(headquarters(c,'kuwaitSouth').map(p=>[p.from,p.to]),[['A','H']]);
   assert.deepEqual(headquarters(c,'field150').map(p=>[p.from,p.to]),[['A','C']]);
   assert.deepEqual(headquarters(c,'field300').map(p=>[p.from,p.to]),[['A','D']]);
  });
