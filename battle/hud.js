@@ -110,12 +110,13 @@ function order(f,o){
   if(op.ground&&o.type==='move') o.dest=o.path.points[o.path.points.length-1].clone();
   if(op.groundDrill)groundDrillEvent(o.type,f,o.type==='move'?o.dest:o.target);
   if(f.team===1&&!f.seen&&!(typeof revealMode!=='undefined'&&revealMode)) return;
-  if(o.type==='move'&&!(op.ground&&o.groundAdvance&&f.team===0)) f.arrow=makeArrow(f.pos,o.dest,TEAM_COL[f.team],{curve:o.path.curve});   // 自軍の進撃は ground-plan.js の点滅する矢印
+  if(o.type==='move'&&!(op.ground&&(f.ally||o.groundAdvance&&f.team===0))) f.arrow=makeArrow(f.pos,o.dest,TEAM_COL[f.team],{curve:o.path.curve});   // 自軍の進撃は ground-plan.js の点滅する矢印
   else if(f.team===1) makeArrow(f.pos,o.target.pos,TEAM_COL[1],{life:3.5}); /* own fleets: a chase arrow that follows the target (loop.js) */
 }
 
 const ray=new THREE.Raycaster(), plane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
-function proj(v){ const p=v.clone().project(camera); return {x:(p.x+1)/2*W, y:(1-p.y)/2*H, z:p.z}; }
+const projectVector=new THREE.Vector3();
+function proj(v){ const p=projectVector.copy(v).project(camera); return {x:(p.x+1)/2*W,y:(1-p.y)/2*H,z:p.z}; }
 /* hover preview (mouse only): shows where a click would send the selected fleet, at the chosen altitude */
 const ghost=new THREE.Group(); ghost.visible=false; scene.add(ghost);
 const ghostRing=new THREE.Mesh(new THREE.RingGeometry(2.2,2.7,40),new THREE.MeshBasicMaterial({color:0xbfe4ff,transparent:true,opacity:.9,depthWrite:false,side:THREE.DoubleSide}));
@@ -202,7 +203,7 @@ addEventListener('keydown',e=>{ if(e.code==='KeyV') cycleView(); if(e.code==='Ke
 /* what is under the pointer: the nearest visible fleet, and whether the fortress is there */
 function pick(x,y){
   let best=null,bd=34;
-  for(const f of fleets){ if(!f.alive||op.ground&&(f.embarked||groundAbsent(f))||!spotted(f)||f.ward||thrOff(f)) continue; const s=proj(f.pos); const d=Math.hypot(s.x-x,s.y-y); if(d<bd){bd=d;best=f;} }
+  for(const f of fleets){ if(!f.alive||op.ground&&(f.embarked||groundAbsent(f))||!spotted(f)||f.ward||thrOff(f)) continue; const s=proj(op.ground?groundDisplayPosition(f):f.pos); const d=Math.hypot(s.x-x,s.y-y); if(d<bd){bd=d;best=f;} }
   const fs=proj(fortress.pos.clone().setY(7));
   return {best, fort:fortress.alive&&fortress.team===1&&Math.hypot(fs.x-x,fs.y-y)<46};   // our own station is not a target
 }
@@ -341,7 +342,7 @@ const groundKeys='<tbody>'+[
   ['停止・帰投','停止で未投下の任務を解除。発射・投下済みの弾は消えない。帰投補給は未発射の命令・予約を保存し、復帰後に再開'],
   ['戻す','Ctrl+Z / Backspace、または「戻す」で一つ前の指示を取り消す。砲撃・爆撃は未発射分だけを復元し、発射済み弾・消費した補給・再装填時間は巻き戻さない'],
   ['視点','ドラッグで回転、ホイールで拡大、WASD で平行移動。十字キーか下の視点のスティックで回転、V で斜め/真上/真横'],
-  ['時間','Space で一時停止、停止・1×・2×・4×'],
+  ['時間','Space で一時停止・再開。停止・1×・2×・4×・6×・8×から選ぶ。[ で下げ、] で上げる。処理が追いつかないときは「実」に実際の倍速を表示'],
   ['表示','H でパネル、L で名札'],
   ['会話','クリックか Enter で次へ、Ctrl 長押しで早送り、「とばす」で最後まで。オプションでストーリーをオフにすると会話を出さない'],
   ['メニュー・取消','Esc で地点指定などの入力待ちや、選択中の補給部隊の集中補給を取消。それ以外は Esc か左上の「メニュー」で開く・閉じる']
@@ -380,8 +381,25 @@ stanceEl.querySelectorAll('button[data-st]').forEach(b=>b.addEventListener('clic
 stanceEl.querySelector('.undo').addEventListener('click',()=>undo());
 addEventListener('keydown',e=>{ if(e.code!=='KeyR'||e.repeat||e.target.tagName==='INPUT') return; const t=orderTargets(); if(t.length) setStance(t.every(f=>f.stance==='evade')?'engage':'evade'); });
 let runSpeed=1;
-function setSpeed(s){ if(s!==speed) tutorialEvent('speed'); speed=s; if(s>0) runSpeed=s; document.querySelectorAll('#speed button').forEach(x=>x.setAttribute('aria-pressed',String(+x.dataset.s===s))); }
-document.querySelectorAll('#speed button').forEach(b=>b.addEventListener('click',()=>setSpeed(+b.dataset.s)));
+const speedGroup=document.getElementById('speed'),speedButtons=[...speedGroup.querySelectorAll('button')];
+const groundSpeeds=speedButtons.map(b=>+b.dataset.s);
+function setSpeed(s){
+  if(!op.ground&&s>4)s=1;
+  if(s!==speed){ tutorialEvent('speed'); resetGroundSpeed(); }
+  speed=s;
+  if(s>0)runSpeed=s;
+  speedButtons.forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.s===s)));
+}
+function resetSpeedControls(){
+  const ground=!!op.ground;
+  resetGroundSpeed();
+  speedGroup.toggleAttribute('data-ground',ground);
+  for(const b of speedButtons)if(b.hasAttribute('data-ground-speed'))b.hidden=!ground;
+  if(!ground&&runSpeed>4)runSpeed=1;
+  setSpeed(speed);
+}
+function groundSlowToNormal(){ if(op.ground&&speed>4)setSpeed(1); }
+speedButtons.forEach(b=>b.addEventListener('click',()=>setSpeed(+b.dataset.s)));
 /* in-battle menu (Esc or the メニュー button): the battle stands still while it is open.
    続ける closes it, やり直す starts the operation again, やめる gives up (a defeat), 操作の一覧 shows the controls.
    With the debug switch on (prep.js, body.dbg-battle) it also offers an instant win or defeat */
@@ -412,6 +430,12 @@ addEventListener('keydown',e=>{ if(!paused) return; if(e.code==='Escape'){ e.pre
 /* PC keys: Space pauses, 1–9 pick a fleet in roster order, G picks an army group (again for the next one), Esc opens the menu, Ctrl+Z or Backspace undoes the last order */
 addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT'||e.repeat) return;
   if(e.code==='Space'){ e.preventDefault(); if(!over) setSpeed(speed>0?0:runSpeed); return; }
+  if((e.key==='['||e.key===']')&&op.ground&&!menuOpen&&!over&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+    e.preventDefault();
+    const i=groundSpeeds.indexOf(speed)+(e.key===']'?1:-1);
+    setSpeed(groundSpeeds[Math.max(0,Math.min(groundSpeeds.length-1,i))]);
+    return;
+  }
   if(e.code==='Escape'){
     if(op.ground&&(groundSupplyAiming||groundWorkAiming||groundStrikeAiming)){groundClearAiming();groundHud();return;}
     if(op.ground&&orderTargets().filter(f=>f.team===0).map(groundSupplyCancelFocus).some(Boolean)){groundHud();return;}
@@ -625,7 +649,7 @@ function talkFor(lines){ const flags={...(lastCfg&&lastCfg.flags||{}),rescued};
   return (lines||[]).filter(l=>!l[2]||(l[2][0]==='!'?!flags[l[2].slice(1)]:flags[l[2]])); }
 /* the story option (prep.js WOS_OPT, off by default) turns the conversations off; without the menu they show */
 const storyOn=()=>!window.WOS_OPT||!!window.WOS_OPT.story;
-function startTalk(lines,done){ talkQ=(storyOn()&&lines||[]).slice(); talkDone=done||null; if(!talkQ.length){ endTalk(); return; } talking=true; talkText.hidden=false;document.getElementById('talkSkip').textContent='とばす'; talkEl.classList.remove('tutorial-talk'); talkEl.querySelector('.ctl span').textContent='クリック・Enter で次へ／Ctrl 長押しで早送り'; talkEl.hidden=false; nextTalk(); }
+function startTalk(lines,done){ talkQ=(storyOn()&&lines||[]).slice(); talkDone=done||null; if(!talkQ.length){ endTalk(); return; } groundSlowToNormal(); talking=true; talkText.hidden=false;document.getElementById('talkSkip').textContent='とばす'; talkEl.classList.remove('tutorial-talk'); talkEl.querySelector('.ctl span').textContent='クリック・Enter で次へ／Ctrl 長押しで早送り'; talkEl.hidden=false; nextTalk(); }
 /* a line with no speaker is narration; a fourth element is the still scene to show behind it (cut.js showCut) */
 function nextTalk(){ const l=talkQ.shift(); if(!l){ endTalk(); return; } talkWho.textContent=l[0]; talkWho.hidden=!l[0]; talkEl.classList.toggle('narr',!l[0]); talkText.textContent=fillText(l[1]); showCut(l[3]); }
 function endTalk(){ showCut(null); talkEl.hidden=true; talking=false; talkQ=[]; const d=talkDone; talkDone=null; if(d) d(); tutorialTalk(); }

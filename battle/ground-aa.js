@@ -169,6 +169,7 @@ function groundAACompanyFire(f,candidates){
     f.groundAATarget=aim.t;
     const hit=aim.hits[i];if(!hit)continue;
     const weapon=groundDirectWeapon(f,aim.t,true,gun,hit);
+    if(!weapon){gun.aaT=groundRules(f).fireEvery;continue;}
     gun.aaT=groundWeaponInterval(weapon,f);
     f.groundAAResolving=aim.t;
     try{groundBodyDirectShot(f,i,aim.t,hit,true,weapon);}finally{f.groundAAResolving=null;}

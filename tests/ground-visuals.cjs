@@ -2,13 +2,14 @@ async function checkGroundVisuals(page,check){
   const rows=await page.evaluate(()=>{
     const rows=[],record=(name,ok)=>rows.push({name,ok:!!ok});
     const calls={};
+    let sampleGuns=null;
     const names=['muzzle','shot','hit','blast','airBurst','plume'];
     const originals=Object.fromEntries(names.map(name=>[name,GFX[name]]));
     for(const name of names){
       calls[name]=[];
       GFX[name]=(...args)=>{
         const fx=originals[name](...args);
-        calls[name].push({args,fx});
+        calls[name].push({args,fx,guns:sampleGuns?.()});
         return fx;
       };
     }
@@ -40,12 +41,25 @@ async function checkGroundVisuals(page,check){
     const currentPose=f=>f.groundModel.userData.pose.stand[0].geometry;
     const pose=(f,key)=>currentPose(f)===f.groundModel.userData.special.get(key);
     const advance=seconds=>{gameSec+=seconds;groundDraw();};
+    const drawUntilShot=(before,step)=>{
+      for(let i=0;i<6&&calls.shot.length===before;i++){
+        step?.(.05);
+        advance(.05);
+      }
+    };
     const gatlingBurst=(f,t,aa=false)=>{
       groundDraw();
       const start=gameSec,before=Object.fromEntries(names.map(name=>[name,calls[name].length]));
       const target=groundBodyTarget(f,0,t,aa?groundAARange(f,t):groundTargetRange(f,t),aa);
       const entries=[],add=groundFxAdd;
       let initial,guns,shoulder,hitPoint;
+      sampleGuns=()=>{
+        const mesh=groundFiringMesh(f,0);
+        const points=mesh?.geometry.userData.guns;
+        if(!points)return [];
+        mesh.updateWorldMatrix(true,false);
+        return points.map(p=>groundVisuals.worldToLocal(mesh.localToWorld(new THREE.Vector3().fromArray(p))));
+      };
       groundFxAdd=(type,start,life,create,options)=>{
         entries.push({type,start,life});
         return add(type,start,life,create,options);
@@ -64,15 +78,15 @@ async function checkGroundVisuals(page,check){
         initial=entries.length;
         // 最後の着弾（0.84秒）を描き、射撃姿勢が切れる1.05秒より前に確認する。
         for(let k=1;k<=18;k++){gameSec=start+k*.05+.001;groundDraw();}
-      }finally{groundFxAdd=add;}
+      }finally{groundFxAdd=add;sampleGuns=null;}
       const tracers=calls.shot.slice(before.shot),flashes=calls.muzzle.slice(before.muzzle),hits=calls.hit.slice(before.hit);
       return initial===3&&entries.length===40&&entries.every(e=>e.type==='direct')&&guns.length===1&&
         tracers.length===16&&flashes.length===16&&hits.length===8&&
-        tracers.every(({args:[path,duration,kind,size]},k)=>{
+        tracers.every(({args:[path,duration,kind,size],guns})=>{
           const muzzle=path(0),offset=path(1).sub(hitPoint);
-          return muzzle.distanceTo(guns[0])<1e-6&&muzzle.distanceTo(shoulder)>.1&&duration===.14&&kind==='tracer'&&size===.03&&
+          return guns?.length===1&&muzzle.distanceTo(guns[0])<1e-6&&muzzle.distanceTo(shoulder)>.1&&duration===.14&&kind==='tracer'&&size===.03&&
             Math.abs(offset.x)<=.18&&Math.abs(offset.z)<=.18&&offset.y>=-.054&&offset.y<=.126;
-        })&&flashes.every(({args:[size,options],fx})=>size>=.09*.8&&size<=.09*1.2&&options.life===.06&&fx.group.position.distanceTo(guns[0])<1e-6)&&
+        })&&flashes.every(({args:[size,options],fx,guns})=>guns?.length===1&&size>=.09*.8&&size<=.09*1.2&&options.life===.06&&fx.group.position.distanceTo(guns[0])<1e-6)&&
         hits.every(({args:[size],fx},k)=>size===.12&&fx.group.position.distanceTo(tracers[k*2].args[0](1))<1e-6)&&
         entries.filter(e=>e.life===.14).every((e,k)=>Math.abs(e.start-start-k*.05)<1e-6)&&
         entries.filter(e=>e.life===.5).every((e,k)=>Math.abs(e.start-start-.14-k*.1)<1e-6);
@@ -82,7 +96,10 @@ async function checkGroundVisuals(page,check){
       const heading=f.heading.clone(),position=groundBodyPosition(f,0);
       camera.position.copy(position).add(new THREE.Vector3(0,2,4));
       const target=groundBodyTarget(f,0,t,groundTargetRange(f,t));
+      groundDraw();
+      const beforeTank=calls.shot.length;
       single(f,t);
+      drawUntilShot(beforeTank);
       const body=f.groundModel.userData.formation.bodies[0],parts=body.userData.aimParts;
       groundVisuals.updateWorldMatrix(true,true);
       const muzzle=parts.gun?.localToWorld(new THREE.Vector3(0,0,parts.rig.muzzle));
@@ -91,7 +108,7 @@ async function checkGroundVisuals(page,check){
       record('直射の砲塔と砲口が撃った体・標的に合う',target&&parts.parts?.parent===body&&Math.abs(parts.turret.rotation.y)>.5&&muzzle?.distanceTo(flash?.fx.group.position)<1e-6&&tracer?.args[2]==='tracer'&&tracer.args[0](0).distanceTo(muzzle)<1e-6&&tracer.args[0](1).distanceTo(target.pos)<.6&&f.heading.equals(heading)&&groundBodyPosition(f,0).equals(position));
       advance(.45);
       const tank=GFX.tank,tankImpact=calls.blast.at(-1),smoke=flash?.fx.group.children.find(o=>o.isGroup);
-      const end=tracer.args[0](1),at=tankImpact?.fx.group.position;
+      const end=tracer?.args[0](1),at=tankImpact?.fx.group.position;
       record('戦車は見本の灰色の砲煙と弾の筋を表示する',flash?.args[0]===tank.muzzleSize*GROUND_BODY_SCALE&&smoke?.children.length===3&&smoke.children.every(p=>p.visible&&p.material.color.getHex()===0x8a8a8c)&&tracer.args[1]===tank.duration&&tracer.args[3]===tank.tracerSize*GROUND_BODY_SCALE);
       record('戦車の直射は到達点の地表に見本の土煙を出す',tankImpact?.args[0]===tank.impactRadius*GROUND_BODY_SCALE&&tankImpact.args[1].smokeK===tank.impactSmoke&&at.x===end.x&&at.z===end.z&&at.y===groundSurfaceHeight(end.x,end.z)+.025);
 
@@ -103,11 +120,18 @@ async function checkGroundVisuals(page,check){
       camera.position.copy(t.pos).add(new THREE.Vector3(2,3,4));updateStalks();
       record('地上部隊の足元の光は遠景で表示し、近景の着弾とは重ならない',farMarker&&!markerAtTarget());
       f.dmg=10000;
+      const beforeArtillery=calls.shot.length;
       const aim=groundBodyPosition(t,0),shot=groundStrikeLaunch(f,aim,aim);
       groundDraw();
+      drawUntilShot(beforeArtillery,groundStrikeStep);
       const shell=calls.shot.at(-1);
       const heArt=f.groundModel.userData.formation.bodies[0].userData.aimParts;
-      record('自走砲の車体と仰角が曲射の初速方向を向く',shot&&shell?.args[2]==='shell'&&!heArt.rig.hasTurret&&Math.abs(heArt.parts?.rotation.y)>.5&&heArt.gun.rotation.x<0);
+      heArt.gun?.updateWorldMatrix(true,false);
+      const axis=new THREE.Vector3(0,0,1);
+      if(heArt.gun)axis.transformDirection(heArt.gun.matrixWorld);
+      const path=shell?.args[0],exit=path?.(.01).sub(path(0)).normalize();
+      record('自走砲の曲射は発射時の砲身方向から出る',
+        shot&&shell?.args[2]==='shell'&&!heArt.rig.hasTurret&&heArt.gun?.rotation.x<0&&exit?.dot(axis)>1-1e-8);
       groundStrikeStep(shot.left);groundDraw();
       const blast=calls.blast.at(-1);
       record('着弾は弾の半径で爆風を描く',blast?.args[0]===shot.radius&&blast.fx.group.parent===groundVisuals&&!groundImpacts[0].visual.ring);
@@ -164,7 +188,7 @@ async function checkGroundVisuals(page,check){
       ({f,t}=scene('was','vehicle'));
       f.bodies[0].groundRocket={roundsLeft:0,readyAt:gameSec+5};
       const wasTracers=calls.shot.length;
-      single(f,t);advance(.5);
+      single(f,t);drawUntilShot(wasTracers);
       const wasBody=f.groundModel.userData.pose.stand[0];
       wasBody.updateWorldMatrix(true,false);
       const wasMuzzle=groundVisuals.worldToLocal(wasBody.localToWorld(new THREE.Vector3().fromArray(wasBody.geometry.userData.muzzle)));
@@ -186,17 +210,24 @@ async function checkGroundVisuals(page,check){
         currentPose(f)===f.groundModel.userData.pose.rest&&rifleMuzzle.distanceTo(calls.muzzle.at(-1)?.fx.group.position)<1e-6);
       t.alive=false;t=addTarget('fighter','low');single(f,t,true);
       record('重強化歩兵は対空射撃でも発射機を起こす',pose(f,'hinfMsl')&&calls.shot.at(-1)?.args[2]==='rocket');
-      // ユーザーの指示 2026-11-22: 撃った直後だけ向いて一瞬で戻らない
       ({f,t}=scene('artillery','vehicle'));
-      // 撃った直後の向きを、撃つ処理と同じ形で置く（自走砲の直接射撃は距離で撃たないことがあるため）
-      f.fireTarget=t;f.bodies[0].look={yaw:Math.atan2(t.pos.x-f.pos.x,t.pos.z-f.pos.z),el:.2,until:gameSec+1};groundDraw();
+      const source=groundBodyPosition(f,0),targetPoint=groundBodyPosition(t,0);
       const gunState=f.groundModel.userData.formation.bodies[0].userData.aimParts;
-      advance(3);
-      const kept=!!gunState.parts?.parent&&Math.abs(gunState.yaw)>.5;
-      const realNow=performance.now;let ms=realNow.call(performance);performance.now=()=>ms;
-      t.alive=false;ms+=50;groundDraw();const yaw1=Math.abs(gunState.yaw);ms+=50;groundDraw();const yaw2=Math.abs(gunState.yaw);
-      performance.now=realNow;
-      record('自走砲は撃つ相手がいる間は車体を向けたまま、いなくなるとなめらかに正面へ戻る',kept&&yaw1>.3&&yaw2<yaw1&&!!gunState.parts?.parent);
+      const takeAim=()=>groundVisualAim(f,0,source,targetPoint,{indirect:true});
+      groundDraw();
+      takeAim();
+      advance(.05);
+      const firstTurn=Math.abs(gunState.yaw);
+      for(let i=0;i<14;i++)advance(.05);
+      takeAim();
+      for(let i=0;i<19;i++)advance(.05);
+      const kept=Math.abs(gunState.yaw);
+      advance(.15);
+      const returning=Math.abs(gunState.yaw);
+      groundDraw();
+      const frozen=Math.abs(gunState.yaw)===returning;
+      record('自走砲の旋回は上限つきで、最後の発砲から保持した後なめらかに戻る',
+        firstTurn>0&&firstTurn<=.075+1e-8&&kept>.5&&returning<kept&&returning>kept-.16&&frozen&&!!gunState.parts?.parent);
       reset({op:'charybdis'});setSpeed(0);
       record('作戦切替で効果・噴射を破棄する',Object.values(groundFxQueues).every(q=>!q.length)&&!groundFxPlumes.length&&!groundGatlingBursts.length&&!groundVisuals);
     }finally{Object.assign(GFX,originals);}
@@ -415,10 +446,13 @@ function nodeChecks(){
       });
       was.groundBodyGeometry=null;
       groundUpdateSight();
+      // 小銃と携帯ロケットは次弾までの間隔が異なる。初弾をそろえて保持中に姿勢を見る。
+      for(const b of inf.bodies)b.shotT=0;
+      const targets=new Set();
       const origFire=groundFireDirect;
-      groundFireDirect=()=>{};
+      groundFireDirect=(f,t,fraction,aa,body)=>targets.add(body);
       try{
-        for(let step=0;step<40;step++){
+        for(let step=0;step<15;step++){
           gameSec+=.05;
           groundBodyTrack(inf,true);
           groundBodyFire(inf,was,.05);
@@ -426,14 +460,13 @@ function nodeChecks(){
         }
       }finally{groundFireDirect=origFire;}
       const yaws=groundBodyPositions(inf).yaws;
-      const spread=new Set(yaws.map(a=>Math.round(a*10))).size;
       const allLooked=inf.bodies.every(b=>b.look&&b.look.until>gameSec);
-      const aligned=inf.bodies.every((b,i)=>Math.abs(groundWrap(yaws[i]-b.look.yaw))<.35);
+      const aligned=allLooked&&inf.bodies.every((b,i)=>Math.abs(groundWrap(yaws[i]-b.look.yaw))<.35);
       const raised=inf.groundModel.userData.pose.stand.every(mesh=>
         mesh.geometry!==inf.groundModel.userData.pose.rest&&
         mesh.geometry.userData.muzzle[1]>inf.groundModel.userData.pose.rest.userData.muzzle[1]);
       record('歩兵が巡航 W.A.S. を撃つと各人が別々の相手の方を向き銃を上へ向ける',
-        allLooked&&spread>=4&&aligned&&raised);
+        !targets.has(null)&&targets.size>=4&&aligned&&raised);
 
       // 4兵科すべてで滑らかな旋回（1ステップで飛ばない）・上向き姿勢・保持終了後の復帰を確認
       let allKindsOk=true;
@@ -471,6 +504,28 @@ function nodeChecks(){
       record('歩兵系4種は急に向きが飛ばず上向き姿勢を取り、保持切れで元の向き・姿勢へ戻る',allKindsOk);
       }finally{groundHud=origHud;groundPlanDraw=origPlanDraw;groundAreaDraw=origAreaDraw;groundAirPatrolDraw=origPatrolDraw;}
       groundFxReset();
+    }
+    {
+      const originalOp=op;
+      op={...op,groundRuleOverrides:{...op.groundRuleOverrides,visual:{realTimeAnimation:true}}};
+      groundFxReset();gameSec=0;
+      const mesh=new THREE.Object3D();
+      groundPresentBody(mesh,0,0,0,0,0,0,'XYZ',0,0);
+      groundPresentBody(mesh,10,0,0,0,Math.PI/2,0,'XYZ',.1,0);
+      record('実時間の模型は計算位置の近くに寄り、向きだけ段階的に追う',
+        groundRealtimeVisuals&&mesh.position.x>=9.5&&mesh.position.x<10&&mesh.rotation.y>0&&mesh.rotation.y<Math.PI/2);
+      const ages=[],make=key=>()=>({group:new THREE.Group(),update:age=>{ages.push([key,age]);return true;}});
+      groundFxAdd('direct',0,2,make('flash'));
+      groundFxAdd('flight',0,12,make('flight'),{elapsed:()=>gameSec});
+      gameSec=9;groundVisualTick(.25);groundFxDraw(gameSec);
+      record('発砲光は実時間、飛翔中の弾はゲーム時計で描く',
+        ages.some(([k,age])=>k==='flash'&&age===.25)&&ages.some(([k,age])=>k==='flight'&&age===9));
+      for(let i=0;i<60;i++)groundFxAdd('direct',gameSec,2,make('flash'));
+      const limited=groundFxQueues.direct.length;
+      gameSec+=1;groundFxAdd('direct',gameSec,2,make('flash'));
+      groundVisualTick(.2);groundFxAdd('direct',gameSec,2,make('flash'));
+      record('演出の間引きはゲーム時計の早送りで回復しない',limited===GROUND_FX_REAL_BURST+1&&groundFxQueues.direct.length===limited+1);
+      op=originalOp;groundFxReset();
     }
     return rows;
   })()`);

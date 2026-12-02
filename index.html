@@ -25,12 +25,14 @@
 <div id="legend" class="hud">
   <div class="lplate">
     <div id="clock"><span class="eye">TIME</span><div class="time" id="time">08:00</div><div class="date" id="date">宙暦0412.07.18</div><div class="phase" id="phase">布陣</div></div>
-    <div class="eye">SPEED</div>
+    <div class="eye">SPEED<span id="speedActual" hidden></span></div>
     <div id="speed" role="group" aria-label="進行速度">
       <button id="sp0" data-s="0" aria-pressed="false" title="一時停止（Spaceキーで切り替え）">停止</button>
       <button id="sp1" data-s="1" aria-pressed="true">1×</button>
       <button id="sp2" data-s="2" aria-pressed="false">2×</button>
       <button id="sp4" data-s="4" aria-pressed="false">4×</button>
+      <button id="sp6" data-s="6" data-ground-speed aria-pressed="false" hidden>6×</button>
+      <button id="sp8" data-s="8" data-ground-speed aria-pressed="false" hidden>8×</button>
     </div>
     <div class="eye">VIEW</div>
     <div id="camView" role="group" aria-label="視点（Vキーで順に切り替え）">
@@ -167,6 +169,7 @@
 <script src="data/terrain/exercise2.js"></script>
 <script src="data/terrain/wide-fields.js"></script>
 <script src="data/terrain/baikonur2.js"></script>
+<script src="data/terrain/kuwaitSouth.js"></script>
 <script src="data/ground-fields.js"></script>
 <script src="data/ground-org.js"></script>
 <script src="data/command-icons.js"></script>

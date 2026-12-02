@@ -13,10 +13,34 @@ function groundAirInFront(f,t){
 }
 // AGL巡航。爆撃進入だけ海面基準の実高度を保持する（障害物回避を優先）。
 function groundAirPhysicalY(p){const h=groundSightHeight(p.x,p.z),e=groundData().meta.elevationExaggeration||1;return h/e+p.y-h;}
+function groundAirSurfacePhysicalY(x,z){
+ const h=groundSightHeight(x,z),e=groundData().meta.elevationExaggeration||1;
+ return h/e+Math.max(groundHeight(x,z),h)-h;
+}
 function groundAirSafeHeight(f,p,from){
  const run=f.groundBombRun,h=groundSightHeight(p.x,p.z),e=groundData().meta.elevationExaggeration||1;
  const y=run?h+(run.ledger.altitudeMeters*GROUND_SCALE/1000-h/e):groundSurfaceHeight(p.x,p.z)+groundUnitHeight({...f,pos:p})-groundHeight(p.x,p.z);
  return Math.max(y,groundAirClearance(from,p,.5));
+}
+// A short flight leg only touches a few cells. Tallest intersected box wins,
+ // so visiting a box again from the adjoining cell leaves the clearance unchanged.
+const GROUND_AIR_BUILDING_CELL=4;
+let groundAirBuildingSource=null,groundAirBuildingCount=0,groundAirBuildingBins=null;
+function groundAirClearanceBins(){
+ if(groundAirBuildingSource===groundBuildings&&groundAirBuildingCount===groundBuildings.length)return groundAirBuildingBins;
+ const bins=new Map(),cell=GROUND_AIR_BUILDING_CELL;
+ for(const box of groundBuildings){
+  if(!Number.isFinite(box.minX)||!Number.isFinite(box.minZ)||!Number.isFinite(box.maxX)||!Number.isFinite(box.maxZ))continue;
+  for(let z=Math.floor(box.minZ/cell);z<=Math.floor(box.maxZ/cell);z++){
+   for(let x=Math.floor(box.minX/cell);x<=Math.floor(box.maxX/cell);x++){
+    const key=x*65536+z;
+    let list=bins.get(key);if(!list)bins.set(key,list=[]);
+    list.push(box);
+   }
+  }
+ }
+ groundAirBuildingSource=groundBuildings;groundAirBuildingCount=groundBuildings.length;groundAirBuildingBins=bins;
+ return bins;
 }
 function groundAirClearance(from,p,clearance){
  let y=groundSurfaceHeight(p.x,p.z)+clearance;
@@ -24,10 +48,19 @@ function groundAirClearance(from,p,clearance){
  const cuts=[...groundBallisticGridCuts(gx,gz,vx,vz),...groundBallisticGridCuts(gx+gz,0,vx+vz,0)];
  for(const u of cuts)y=Math.max(y,groundSurfaceHeight(from.x+dx*u,from.z+dz*u)+clearance);
  const minX=Math.min(from.x,p.x),maxX=Math.max(from.x,p.x),minZ=Math.min(from.z,p.z),maxZ=Math.max(from.z,p.z);
- for(const box of groundBuildings){
-  if(box.top+clearance<=y||box.maxX<minX||box.minX>maxX||box.maxZ<minZ||box.minZ>maxZ)continue;
-  const interval=[0,1];
-  if(groundBallisticSlab(from.x,dx,box.minX,box.maxX,interval)&&groundBallisticSlab(from.z,dz,box.minZ,box.maxZ,interval))y=box.top+clearance;
+ const bins=groundAirClearanceBins(),cell=GROUND_AIR_BUILDING_CELL;
+ const interval=[0,1];
+ for(let z=Math.floor(minZ/cell);z<=Math.floor(maxZ/cell);z++){
+  for(let x=Math.floor(minX/cell);x<=Math.floor(maxX/cell);x++){
+   const boxes=bins.get(x*65536+z);
+   if(!boxes)continue;
+   for(const box of boxes){
+    const roof=box.top+clearance;
+    if(roof<=y||box.maxX<minX||box.minX>maxX||box.maxZ<minZ||box.minZ>maxZ)continue;
+    interval[0]=0;interval[1]=1;
+    if(groundBallisticSlab(from.x,dx,box.minX,box.maxX,interval)&&groundBallisticSlab(from.z,dz,box.minZ,box.maxZ,interval))y=roof;
+   }
+  }
  }
  return y;
 }
@@ -371,18 +404,22 @@ function groundAirGroundEntry(b,aim,i,pairPlan,cruise,rules){
  }
  return !!best;
 }
+const groundAirPassOffset=new THREE.Vector3();
+function groundAirGroundPassHeight(aim,pass,low,diveKm,angle){
+ const target=pass?groundAirSurfacePhysicalY(aim.x,aim.z):groundAirPhysicalY(aim);
+ return target+low+diveKm*GROUND_SCALE*Math.tan(angle);
+}
 function groundAirGroundPass(b,aim,i,pair,dt,cruise,rules,pass=null,pitchRules=rules){
  const levelPass=pass?.levelPass;
  const g=rules.ground,angle=THREE.MathUtils.degToRad(g.diveDeg),lowKm=pass?.lowKm??g.lowKm,low=lowKm*GROUND_SCALE;
- const surface=groundAirPhysicalY(new THREE.Vector3(b.pos.x,groundSurfaceHeight(b.pos.x,b.pos.z),b.pos.z));
- const targetSurface=pass?{x:aim.x,y:groundSurfaceHeight(aim.x,aim.z),z:aim.z}:aim;
- const level=surface+low,high=groundAirPhysicalY(targetSurface)+low+g.diveKm*GROUND_SCALE*Math.tan(angle);
  if(!b.phase&&!groundAirGroundEntry(b,aim,i,pair,cruise,rules)){
-  groundAirFly(b,dt,cruise,rules,groundAirInwardYaw(b),groundAirPitchTo(b,pass?high:groundAirPhysicalY(aim)+low),null,null,pitchRules,lowKm);
+  const high=pass?groundAirGroundPassHeight(aim,pass,low,g.diveKm,angle):groundAirPhysicalY(aim)+low;
+  groundAirFly(b,dt,cruise,rules,groundAirInwardYaw(b),groundAirPitchTo(b,high),null,null,pitchRules,lowKm);
   return;
  }
- const dir=b.entryDir,along=b.pos.clone().sub(b.entryAim).dot(dir)/GROUND_SCALE;
- const targetAlong=levelPass?along:b.pos.clone().sub(aim).dot(dir)/GROUND_SCALE;
+ const surface=groundAirSurfacePhysicalY(b.pos.x,b.pos.z),level=surface+low;
+ const dir=b.entryDir,along=groundAirPassOffset.subVectors(b.pos,b.entryAim).dot(dir)/GROUND_SCALE;
+ const targetAlong=levelPass?along:groundAirPassOffset.subVectors(b.pos,aim).dot(dir)/GROUND_SCALE;
  let yaw=b.entryYaw,pitch=groundAirPitchTo(b,level),route=null;
  if(b.phase==='align'){
   route=b.route;
@@ -399,11 +436,11 @@ function groundAirGroundPass(b,aim,i,pair,dt,cruise,rules,pass=null,pitchRules=r
   if(groundAirGroundEntry(b,aim,i,pair,cruise,rules))route=b.route;
   else {b.phase=null;yaw=groundAirInwardYaw(b);}
  }
- if(b.phase==='pull'||pass&&['align','approach'].includes(b.phase))pitch=groundAirPitchTo(b,high);
+ if(b.phase==='pull'||pass&&(b.phase==='align'||b.phase==='approach'))pitch=groundAirPitchTo(b,groundAirGroundPassHeight(aim,pass,low,g.diveKm,angle));
  if(b.phase==='climb')pitch=Math.max(0,groundAirPitchTo(b,climbHeight));
  if(b.phase==='dive'){
   if(!levelPass){
-   const ahead=aim.clone().addScaledVector(dir,targetAlong*GROUND_SCALE+Math.max(cruise*.3,GROUND_SCALE));
+   const ahead=groundAirPassOffset.copy(aim).addScaledVector(dir,targetAlong*GROUND_SCALE+Math.max(cruise*.3,GROUND_SCALE));
    yaw=groundAirBearing(b.pos,ahead);
   }
   const run=Math.max(GROUND_SCALE,-targetAlong*GROUND_SCALE);

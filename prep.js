@@ -319,6 +319,7 @@ addEventListener('resize',fitMenu); fitMenu();
 let orgPop=null, orgFromForces=false, sortieInitialized=false;
 let orgForce='space', groundTab='battalions', selGround=null;
 let screen='title', tab='army', selBg=null, selArmy=null, selGroup=null, layer=2, placing=null, sortieGroups=[], sortieOp=CAMP[0].id, confirmDel=null;
+let briefingSlide=0, briefingOpId=null;
 const groundSortieExcluded=new Set();
 const usesGroundForces=op=>!!op?.ground&&op.forces!=='fixed'&&!op.groundDrill;
 const groundForcesOpen=()=>screen==='forces'&&usesGroundForces(OPS.find(o=>o.id===sortieOp));
@@ -328,6 +329,7 @@ function render(){
   WOS_BG.screen(groundForcesOpen()?'ground-forces':screen);
   menu.querySelectorAll('.scr').forEach(el=>el.hidden=el.dataset.s!==screen);
   if(screen==='sortie') renderSortie();
+  if(screen==='briefing') renderBriefing();
   if(screen==='forces') renderForces();
   if(screen==='mode') renderMode();
   if(screen==='org') renderOrg();
@@ -371,7 +373,11 @@ menu.innerHTML=`
 <section class="scr sortie-screen" data-s="sortie" hidden>
   <button class="back plate" data-go="mode">← 出撃</button><h2 class="sortie-heading"><b>OFFLINE</b><span>作戦を選ぶ</span></h2>
   <div id="opList" class="ops"></div><p id="where" class="where"></p>
-  <div class="plate det"><div id="opDetail"></div><div id="fixedNote"></div><div class="det-row"><span id="opReward"></span><span class="det-buttons"><button id="goQuick" class="quick" hidden>クイック出撃</button><button id="goBattle" class="primary">出撃する</button></span></div></div>
+  <div class="plate det"><div id="opDetail"></div><div id="fixedNote"></div><div class="det-row"><span id="opReward"></span><span class="det-buttons"><button id="goBrief" class="brief-btn" hidden>作戦説明</button><button id="goQuick" class="quick" hidden>クイック出撃</button><button id="goBattle" class="primary">出撃する</button></span></div></div>
+</section>
+<section class="scr" data-s="briefing" hidden>
+  <header class="br-top"><button class="back" data-go="sortie">← 作戦を選ぶ</button><h2 class="br-head"><b>BRIEFING</b><span id="briefTitle"></span></h2></header>
+  <div id="briefingView" class="br-body"></div>
 </section>
 <section class="scr sortie-screen forces-screen" data-s="forces" hidden>
   <canvas id="dockCanvas"></canvas><canvas id="groundForcesMap" aria-hidden="true" hidden></canvas><button class="back plate" data-go="sortie">← 作戦を選ぶ</button>
@@ -797,13 +803,15 @@ function renderSortie(){
   document.getElementById('opReward').innerHTML=op===TUT?'報酬　なし':`報酬　資金 <b>${op.reward||0}</b>${done?`（再戦は${Math.round((op.reward||0)*replayRate(op))}）`:''}`;
   WOS_BG.focus(op,list.filter(o=>o.place&&opOpen(o)),choose);
   const fixedOp=op.forces==='fixed'?op:null;
+  const bb=document.getElementById('goBrief');
+  if(bb){ bb.hidden=!op.briefing; bb.onclick=bb.hidden?null:()=>{ briefingSlide=0; show('briefing'); }; }
   const qb=document.getElementById('goQuick'); qb.hidden=!!fixedOp||!!op.chapter||!op.quick;
   if(!qb.hidden) qb.onclick=()=>{ if(window.WOS){ running={quick:true}; window.WOS.start(op.ground?{op:op.id,fleets:op.quick,quickOrg:true}:{op:op.id}); } };
-  document.getElementById('fixedNote').textContent=fixedOp?'この作戦は決まった艦隊で戦います：'+fixedOp.quick.map(f=>f.name).join('・'):'';
+  document.getElementById('fixedNote').textContent=fixedOp?`この作戦は決まった${fixedOp.ground?'部隊':'艦隊'}で戦います：`+fixedOp.quick.map(f=>f.name).join('・'):'';
   const btn=document.getElementById('goBattle');
   btn.onclick=()=>{ if(op===TUT2){ running={op:TUT2_BASE.id,progress:TUT2.id};window.WOS.start({op:TUT2_BASE.id,tutorial:true}); }
     else if(usesGroundForces(op)){ groundSortieExcluded.clear(); show('forces'); }
-    else if(op.ground){ running={op:op.id};window.WOS.start({op:op.id}); } else if(op===TUT){ if(window.WOS) simBoot(()=>{ running={op:'charybdis',tutorial:true}; window.WOS.start({op:'charybdis',tutorial:true}); }); } else if(fixedOp){ if(window.WOS){ running={op:fixedOp.id}; window.WOS.start({op:fixedOp.id, flags:storyFlags()}); } } else { if(!sortieInitialized){ sortieGroups=save.groups[0]?[save.groups[0].id]:[]; sortieInitialized=true; } show('forces'); } };
+    else if(op.ground){ running={op:op.id};window.WOS.start({op:op.id, flags:storyFlags()}); } else if(op===TUT){ if(window.WOS) simBoot(()=>{ running={op:'charybdis',tutorial:true}; window.WOS.start({op:'charybdis',tutorial:true}); }); } else if(fixedOp){ if(window.WOS){ running={op:fixedOp.id}; window.WOS.start({op:fixedOp.id, flags:storyFlags()}); } } else { if(!sortieInitialized){ sortieGroups=save.groups[0]?[save.groups[0].id]:[]; sortieInitialized=true; } show('forces'); } };
 }
 function renderForces(){
   const op=OPS.find(o=>o.id===sortieOp), load=document.getElementById('sgLoad'); load.innerHTML='';
@@ -1626,10 +1634,174 @@ dataRoot.addEventListener('click',event=>{
   }
 });
 
+/* ---------- operation briefing ---------- */
+const BR_NS='http://www.w3.org/2000/svg';
+const BR_KIND={inf:'歩',hinf:'重',tank:'戦',apc:'装',scout:'斥',art:'砲',air:'攻',gar:'守'};
+const BR_ARROW={plan:['#8bdfff',.42,'','br-ab'],back:['#7fe0c2',.42,'','br-at'],enemy:['#ff8f7e',.42,'1 .6','br-ar'],convoy:['#ffd27a',.3,'.8 .5','br-ag']};
+function brEl(tag,attr,parent){
+  const e=document.createElementNS(BR_NS,tag);
+  for(const k in attr) e.setAttribute(k,attr[k]);
+  if(parent) parent.appendChild(e);
+  return e;
+}
+function brPath(pts){ return 'M'+pts.map(([x,y])=>`${x},${-y}`).join('L'); }
+function brClockFn(op){
+  const [h0,m0]=(op.start||'08:00').split(':').map(Number);
+  const startMin=(h0||0)*60+(m0||0);
+  const minPerSec=op.ground?(D.groundRules?.clock?.minutesPerSecond||1):15*(op.clockScale||1);
+  return {minPerSec,clk:sec=>{ const m=startMin+Math.floor(sec*minPerSec); return String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0'); }};
+}
+function brBuildMap(svg,op,B,terrain){
+  svg.innerHTML='';
+  const vb=B.map?.viewBox||[0,-(terrain?.meta?.heightKm||72),terrain?.meta?.widthKm||96,terrain?.meta?.heightKm||72];
+  svg.setAttribute('viewBox',vb.join(' '));
+  const [vx,vy,vw,vh]=vb;
+  const defs=brEl('defs',{},svg);
+  for(const [id,c] of [['br-ab','#8bdfff'],['br-ar','#ff8f7e'],['br-ag','#ffd27a'],['br-at','#7fe0c2']]){
+    const m=brEl('marker',{id,viewBox:'0 0 10 10',refX:6,refY:5,markerWidth:3.2,markerHeight:3.2,orient:'auto-start-reverse'},defs);
+    brEl('path',{d:'M0,0L10,5L0,10z',fill:c},m);
+  }
+  const gx0=Math.floor((vx-10)/10)*10, gx1=Math.ceil((vx+vw+10)/10)*10;
+  const gy0=Math.floor((vy-10)/10)*10, gy1=Math.ceil((vy+vh+10)/10)*10;
+  brEl('rect',{x:gx0,y:gy0,width:gx1-gx0,height:gy1-gy0,fill:'#16202c'},svg);
+  for(let x=gx0;x<=gx1;x+=10) brEl('line',{x1:x,y1:gy0,x2:x,y2:gy1,stroke:'#1f2d3d','stroke-width':.08},svg);
+  for(let y=gy0;y<=gy1;y+=10) brEl('line',{x1:gx0,y1:y,x2:gx1,y2:y,stroke:'#1f2d3d','stroke-width':.08},svg);
+  if(terrain){
+    const w=terrain.meta?.widthKm||96, h=terrain.meta?.heightKm||72;
+    const board=terrain.display?.board||[[0,0],[w,0],[w,h],[0,h]];
+    brEl('path',{d:brPath(board)+'Z',fill:'#2a2f33',stroke:'#4d6a86','stroke-width':.15,'stroke-dasharray':'.6 .4'},svg);
+    if(terrain.water?.sea?.length) brEl('path',{d:brPath(terrain.water.sea)+'Z',fill:'#0b2a44'},svg);
+    if(terrain.water?.coast?.length) brEl('path',{d:brPath(terrain.water.coast),fill:'none',stroke:'#5fa4c4','stroke-width':.18},svg);
+    for(const d of terrain.objects?.districts||[]){
+      if(d.polygon?.length) brEl('path',{d:brPath(d.polygon)+'Z',fill:d.kind==='industrial'?'#4a4a4e':'#55524c',stroke:'none'},svg);
+    }
+    for(const p of terrain.objects?.forest?.islands||[]){
+      if(p.polygon?.length) brEl('path',{d:brPath(p.polygon)+'Z',fill:'#2f5140'},svg);
+    }
+    const roadAllow=B.map?.roads?new Set(B.map.roads):null;
+    for(const r of terrain.objects?.roads||[]){
+      if(roadAllow&&!roadAllow.has(r.id)) continue;
+      if(!r.points?.length) continue;
+      const main=r.type==='main';
+      brEl('path',{d:brPath(r.points),fill:'none',stroke:main?'#a99d82':'#6f6858','stroke-width':main?.32:.2,'stroke-linejoin':'round'},svg);
+    }
+    for(const l of B.map?.labels||[]){
+      const [x,y]=l.at;
+      const e=brEl('text',{x,y:-y,fill:l.color||'#c9bc9a',class:'br-lbl'},svg);
+      if(l.size) e.style.fontSize=l.size+'px';
+      e.textContent=l.text;
+    }
+    for(const s of terrain.sites||[]){
+      brEl('circle',{cx:s.x,cy:-s.y,r:.75,fill:'none',stroke:'#e9eef3','stroke-width':.18},svg);
+      const t=brEl('text',{x:s.x+1.1,y:-s.y+.5,fill:'#e9eef3',class:'br-lbl'},svg);
+      t.textContent=s.id+' '+s.name;
+    }
+  }
+  return brEl('g',{class:'br-layer'},svg);
+}
+function brDrawItem(g,item){
+  if(item.type==='unit'){
+    const [x,y]=item.at, c=item.team==='e'?'#ff8f7e':item.team==='g'?'#9aa8b5':'#8bdfff';
+    brEl('rect',{x:x-1,y:-y-.7,width:2,height:1.4,fill:'#07111f',stroke:c,'stroke-width':.18},g);
+    const t=brEl('text',{x,y:-y+.45,fill:c,'text-anchor':'middle'},g);
+    t.style.fontSize='1.1px'; t.style.fontWeight='700'; t.textContent=BR_KIND[item.kind]||'';
+  }else if(item.type==='label'){
+    const [x,y]=item.at, c=item.team==='e'?'#ff8f7e':item.team==='g'?'#c4ced8':item.team==='gold'?'#ffd27a':'#8bdfff';
+    const t=brEl('text',{x,y:-y,fill:c,class:'br-lbl'},g);
+    t.textContent=item.text;
+  }else if(item.type==='arrow'){
+    const st=BR_ARROW[item.kind]||BR_ARROW.plan;
+    brEl('path',{d:brPath(item.pts),fill:'none',stroke:st[0],'stroke-width':st[1],'stroke-dasharray':st[2],'stroke-linecap':'round','stroke-linejoin':'round','marker-end':`url(#${st[3]})`},g);
+  }else if(item.type==='area'){
+    const [x,y]=item.at, fire=item.kind==='fire';
+    brEl('ellipse',{cx:x,cy:-y,rx:item.rx,ry:item.ry,fill:fire?'rgba(255,210,122,.13)':'rgba(139,223,255,.12)',stroke:fire?'#ffd27a':'#8bdfff','stroke-width':.12,'stroke-dasharray':'.5 .4'},g);
+  }
+}
+function updateBriefingSlide(){
+  const op=OPS.find(o=>o.id===sortieOp), B=op?.briefing;
+  if(!B||!B.slides?.length) return;
+  const slides=B.slides, idx=Math.max(0,Math.min(slides.length-1,briefingSlide));
+  briefingSlide=idx;
+  const {clk}=brClockFn(op);
+  const duration=B.duration||op.groundScript?.win?.hold?.until||Math.max(1,...slides.map(s=>s.to||0));
+  const root=document.getElementById('briefingView');
+  const layer=root.querySelector('.br-layer');
+  if(layer){
+    layer.innerHTML='';
+    slides.slice(0,idx+1).forEach((s,k)=>{
+      const g=brEl('g',{opacity:k===idx?1:.32},layer);
+      if(k===idx) g.setAttribute('class','br-new');
+      for(const item of s.items||[]) brDrawItem(g,item);
+    });
+  }
+  root.querySelectorAll('.br-ph').forEach((b,k)=>{ b.setAttribute('aria-pressed',k===idx); b.classList.toggle('done',k<idx); });
+  const s=slides[idx];
+  const seg=root.querySelector('.br-seg');
+  if(seg){ seg.style.left=(s.from/duration*100)+'%'; seg.style.width=Math.max(.6,(s.to-s.from)/duration*100)+'%'; }
+  const timeText=s.to?`${clk(s.from)}–${clk(s.to)}`:clk(s.from);
+  root.querySelector('.br-side').innerHTML=
+    `<div class="br-sec"><div class="br-cap"><b>PHASE　段階</b><span class="end">${esc(s.code)}</span></div><div class="br-title"><b>${esc(s.title)}</b><span>${esc(timeText)}</span></div></div>`+
+    `<div class="br-sec"><div class="br-cap"><b>OBJECTIVE　目的</b></div><p>${esc(s.aim)}</p></div>`+
+    `<div class="br-sec"><div class="br-cap"><b>FORCES　運用部隊</b></div>${(s.units||[]).map(u=>`<div class="br-unitrow ${esc(u.team||'f')}"><span class="br-ic">${esc(BR_KIND[u.k]||'')}</span><div><b>${esc(u.name)}</b><span>${esc(u.task)}</span></div></div>`).join('')}</div>`+
+    `<div class="br-sec br-est"><div class="br-cap"><b>ENEMY EST.　敵情推定</b></div><ul>${(s.est||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`+
+    `<div class="br-sec br-trg"><div class="br-cap"><b>TRIGGER　移行条件</b></div><ul>${(s.trg||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
+  root.querySelector('.br-say').innerHTML=`<b>${esc(s.say[0])}</b>「${esc(s.say[1])}」`;
+  root.querySelector('.br-count').textContent=`${idx+1} / ${slides.length}`;
+  root.querySelector('#briefPrev').disabled=idx===0;
+  root.querySelector('#briefNext').disabled=idx===slides.length-1;
+}
+function stepBriefing(delta){
+  const op=OPS.find(o=>o.id===sortieOp), n=op?.briefing?.slides?.length||0;
+  if(!n) return;
+  const next=Math.max(0,Math.min(n-1,briefingSlide+delta));
+  if(next===briefingSlide) return;
+  briefingSlide=next;
+  updateBriefingSlide();
+}
+function renderBriefing(){
+  const op=OPS.find(o=>o.id===sortieOp), B=op?.briefing;
+  if(!B||!B.slides?.length){ show('sortie'); return; }
+  const slides=B.slides, terrain=op.ground&&window.WOS_TERRAIN?window.WOS_TERRAIN[op.ground]:null;
+  document.getElementById('briefTitle').textContent='作戦説明　'+op.name;
+  const root=document.getElementById('briefingView');
+  if(briefingOpId!==op.id||!root.querySelector('.br-svg')){
+    briefingOpId=op.id;
+    const {minPerSec,clk}=brClockFn(op);
+    const duration=B.duration||op.groundScript?.win?.hold?.until||Math.max(1,...slides.map(s=>s.to||0));
+    const stepSec=360/minPerSec, ticks=[];
+    for(let t=0;t<=duration;t+=stepSec) ticks.push(t);
+    if(ticks[ticks.length-1]!==duration) ticks.push(duration);
+    const sizeText=terrain?.meta?`${terrain.meta.widthKm} × ${terrain.meta.heightKm} km`:'';
+    const theaterEnd=[B.theater||'',sizeText].filter(Boolean).join('　');
+    const dateStamp=[op.date?op.date.replace(/^A\.E\.\s+/,'A.E.'):'',op.start||''].filter(Boolean).join('　');
+    root.innerHTML=
+      `<div class="br-bar"><span class="br-eyebrow">OPERATION FILE — <b>${esc(B.en||op.id.toUpperCase())}</b>${B.command?`　·　${esc(B.command)}`:''}</span>`+
+      `<span class="br-status">${dateStamp?`<span>${esc(dateStamp)}</span>`:''}<span>ファイル <b>${esc(B.file||'OP')}</b></span><span>回線<i aria-hidden="true"></i><b>OK</b></span></span></div>`+
+      `<div class="br-strip"><div class="br-phases" style="--n:${slides.length}">${slides.map((s,i)=>`<button type="button" class="br-plate br-ph" data-br-idx="${i}"><code>${esc(s.code)}　${esc(s.num)}</code>${esc(s.title)}</button>`).join('')}</div>`+
+      `<div class="br-timeline"><div class="br-track"></div><div class="br-seg"></div>${ticks.map(t=>`<span class="br-tick" style="left:${t/duration*100}%">${esc(clk(t))}</span>`).join('')}</div></div>`+
+      `<div class="br-main"><div class="br-plate br-mapbox"><div class="br-cap"><b>THEATER　戦域図</b><span class="end">${esc(theaterEnd)}</span></div>`+
+      `<div class="br-svgwrap"><svg class="br-svg" preserveAspectRatio="xMidYMid meet"></svg></div>`+
+      `<div class="br-legend"><span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#8bdfff" stroke-width="2"/></svg>計画進路</span><span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#7fe0c2" stroke-width="2"/></svg>後退経路</span><span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#ff8f7e" stroke-width="2" stroke-dasharray="4 3"/></svg>敵推定進路</span><span><svg viewBox="0 0 26 8" aria-hidden="true"><rect x="1" y="1" width="22" height="6" fill="rgba(255,210,122,.2)" stroke="#ffd27a"/></svg>射界・目標地域</span><span class="br-hint">← → で送る　Esc で戻る</span></div></div>`+
+      `<div class="br-plate br-side"></div></div>`+
+      `<footer class="br-foot"><div class="br-plate br-say"></div><button type="button" class="br-plate br-nav" id="briefPrev">← 前へ</button><span class="br-count"></span><button type="button" class="br-plate br-nav" id="briefNext">次へ →</button></footer>`;
+    brBuildMap(root.querySelector('.br-svg'),op,B,terrain);
+    root.querySelectorAll('[data-br-idx]').forEach(b=>b.onclick=()=>{ briefingSlide=Number(b.dataset.brIdx); updateBriefingSlide(); });
+    root.querySelector('#briefPrev').onclick=()=>stepBriefing(-1);
+    root.querySelector('#briefNext').onclick=()=>stepBriefing(1);
+  }
+  updateBriefingSlide();
+}
+
 /* back to the menu from the battle */
 /* Enter decides: 出撃 on the sortie screen, 研究する on the tech tree (user decision 2026-10-04). Called by battle/scene.js while the menu is open */
 function onKey(e){
   if(e.isComposing||menu.hidden||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target&&e.target.tagName||'')) return;
+  if(screen==='briefing'){
+    if(e.key==='Escape'){ e.preventDefault(); show('sortie'); return; }
+    if(e.key==='ArrowRight'){ e.preventDefault(); if(typeof stepBriefing==='function') stepBriefing(1); return; }
+    if(e.key==='ArrowLeft'){ e.preventDefault(); if(typeof stepBriefing==='function') stepBriefing(-1); return; }
+    return;
+  }
   const section=e.target&&e.target.closest&&e.target.closest('[data-op-section]');
   // scene.js intercepts keydown before it reaches the button. Activate it here, once per press.
   if(section){

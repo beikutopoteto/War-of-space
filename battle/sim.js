@@ -56,7 +56,7 @@ function spotted(u){ if(op.ground)return !groundAbsent(u)&&(u.team===0||groundSe
 /* デバッグ「敵も常に表示」（prep.js の dbg.reveal、body.dbg-reveal。ユーザー決定 2026-11-20）: 見つけていない敵も味方と同じに描く。
    描くだけで、見つけたかの規則（seen・射撃・AI・クリックで狙えるか＝spotted）は変えない */
 let revealMode=false;
-function shown(u){ return spotted(u)||revealMode&&!(op.ground&&groundAbsent(u)); }
+function shown(u){ return !!(op.ground&&u.groundApproach)||spotted(u)||revealMode&&!(op.ground&&groundAbsent(u)); }
 let fogTimer=0; const FOG_DT=.25;
 function updateFog(){
   if(op.ground){ groundUpdateSight(); return; }

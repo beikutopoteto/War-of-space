@@ -74,7 +74,7 @@ function techFleet(team,o){
 const SPEED_K=WOS_DATA.balance&&WOS_DATA.balance.speed||1;
 function makeFleet(team,o){
   if(op.ground&&o.groundKind){
-    const unit={...o,team,groundTechStage:groundStageOf(o)};
+    const unit={...o,team,groundTechStage:Object.freeze(groundStageOf(o))};
     const u=o.groundKind==='sea'?groundSeaStats(o.type,!!o.groundLanding,unit.groundTechStage)
       :o.groundKind==='drone'?groundDroneFleetStats(unit):groundUnitRules(unit);
     o={...unit,...u,name:o.name,sub:o.groundLanding?'海の揚陸艦（仮）':u.name||u.sub};
@@ -169,7 +169,7 @@ function fleetMark(f){ if(f.groundKind&&f.groundKind!=='sea'){ return window.WOS
 function namedFleet(f){ return !!(f.ace||f===opCarrier||f===convoy||chase&&f===chase.fleet||op.chase&&f.name===op.chase.fleet||nukeCarrier(f)); }
 function updateFleetLabel(f,lost,sub){
   const el=f.el, mark=el.querySelector('.mk2'), nm=el.querySelector('.nm'); if(!mark) return;
-  const colour=colOf(f); el.dataset.col=colour;
+  const colour=String(colOf(f)); if(el.dataset.col!==colour)el.dataset.col=colour;
   const key=fleetMark(f)+(f.groundKind?`<em>×${f.bodies?groundAliveBodies(f):f.ships.length}</em>`+groundSupplyMeters([f]):'<em>'+f.ships.length+'</em>'); if(f._labelMark!==key){ f._labelMark=key; mark.innerHTML=key; }
   el.classList.toggle('named',namedFleet(f));
   el.classList.toggle('ground-label',!!f.groundKind);
@@ -548,6 +548,7 @@ function reset(cfg=lastCfg){
   groundSupplyPenalty=supplyPenalty;
   fleets=[...spec.map(o=>makeFleet(0,o)),...enemies.map(o=>makeFleet(1,o))];
   if(op.ground)groundSeaDeploy();
+  if(op.ground)groundAlliesDeploy();
   if(op.ground){ groundInitOrg(sortieOrg); groundInit(); }
   groundScriptReset();
   /* the carrier given for this operation (op.carrier, user decision 2026-10-09): it joins at the end of our fleet list, outside any
@@ -627,6 +628,7 @@ function reset(cfg=lastCfg){
     ...(BD.port&&!BD.port.mark?[{name:BD.port.name,sub:BD.port.sub||'',pos:BD.port.pos}]:[])]:[])]);
   resetControlGuide(cfg);
   tutorialInit(cfg);
+  resetSpeedControls();
   npcSpaceInit();
   fogTimer=0; updateFog();
   buildRoster(); updateRoster(); if(typeof updateGoal==='function') updateGoal();

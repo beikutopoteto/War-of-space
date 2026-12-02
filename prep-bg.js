@@ -167,7 +167,7 @@ function frame(now){
 function sync(){
   const menu=document.getElementById('menu');
   if(!cv.isConnected) menu.prepend(cv);
-  cv.hidden=scr==='ground-forces';
+  cv.hidden=scr==='ground-forces'||scr==='briefing';
   if(menu.hidden||cv.hidden){ if(raf) cancelAnimationFrame(raf); raf=0; last=0; }
   else if(!raf){ last=0; raf=requestAnimationFrame(frame); }
 }

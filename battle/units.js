@@ -164,7 +164,8 @@ function updateStalks(){
     // The old additive foot marker fills a close-up and looks like fire under a grounded unit.
     // 巡航（30〜150 m）の W.A.S. も地面すれすれなので、近景では足元の光を省く（#525、2026-11-28）
     const onSurface=op.ground&&!f.bandTo&&(f.band==='ground'||f.band==='sea'||f.groundKind==='was'&&f.band==='cruise');
-    if(!f.groundModel?.userData.wasSwarming&&(!onSurface||!groundFxDetail(f.pos,feet.material.size*.5,24)))put(f.pos,TEAM_COL[colOf(f)],op.ground?groundBandOpacity(f):1);
+    const at=op.ground?groundDisplayPosition(f):f.pos;
+    if(!f.groundModel?.userData.wasSwarming&&(!onSurface||!groundFxDetail(at,feet.material.size*.5,24)))put(at,TEAM_COL[colOf(f)],op.ground?groundBandOpacity(f):1);
     if(f.team===0&&!f.ally&&f.order&&f.order.type==='move') pathLeft(f.order).forEach(p=>put(p,TEAM_COL[0],.6));
     if(f.team===0&&!f.ally) f.queue.forEach(o=>{ if(o.type==='move') pathLeft(o).forEach(p=>put(p,TEAM_COL[0],.4)); }); }
   sGeo.attributes.position.needsUpdate=sGeo.attributes.color.needsUpdate=true;

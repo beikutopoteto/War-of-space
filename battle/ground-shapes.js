@@ -133,8 +133,16 @@ function exoParts(kind,pose,msl=false,pitch=0){ const heavy=kind===true, cmd=kin
     p.push(tone(segG(W([-.12,.97,-.22]),A([G[0],G[1]+.02,G[2]-.06]),.03,.03,5),DK)); }
   if(aimM) for(const g of gun) g.applyMatrix4(aimM);
   p.push(...gun);
-  p.muzzle=msl?W([0,1.89,-.06]):rifle?rifle[1]:A([G[0],G[1]+(heavy?0:.03),G[2]+(heavy?1.11:cmd?1.01:.62)]);
-  if(heavy){for(const g of p)g.scale(1.12,1.12,1.12);p.muzzle=p.muzzle.map(v=>v*1.12);}
+  p.barrelMuzzle=rifle?rifle[1]:A([G[0],G[1]+(heavy?0:.03),G[2]+(heavy?1.11:cmd?1.01:.62)]);
+  p.barrelAxis=rifle?new THREE.Vector3().fromArray(rifle[1]).sub(new THREE.Vector3().fromArray(rifle[0])).normalize().toArray():
+    [0,Math.sin(aimM?pitch:0),Math.cos(aimM?pitch:0)];
+  if(heavy){
+    p.launcherMuzzle=W(msl?[0,1.89,-.06]:[0,1.535,-.155]).map(v=>v*1.12);
+    p.launcherAxis=new THREE.Vector3(0,0,1).applyAxisAngle(new THREE.Vector3(1,0,0),msl?-.42:-.25).transformDirection(M).toArray();
+    for(const g of p)g.scale(1.12,1.12,1.12);
+    p.barrelMuzzle=p.barrelMuzzle.map(v=>v*1.12);
+  }
+  p.muzzle=msl?p.launcherMuzzle:p.barrelMuzzle;
   return p; }
 /* a tuft of a ghillie suit: an uneven faceted lump, its shape and tone fixed by where it sits */
 function tuftG(x,y,z,r){ const g=new THREE.IcosahedronGeometry(r,0), q=g.attributes.position; let h=Math.abs(Math.sin(x*91.7+y*57.3+z*33.1+r*17))*1e4;
@@ -350,6 +358,7 @@ function wasMix(P={}){ const K=WAS_KIT, p=[], U=[], NZ=[], th=(a,b,r=.028)=>segG
   const mid=mix(elL,wrL,.5), C=W([SX+.02,1.58,0]);
   p.push(...K.shield2(add(mid,SH[0]),SH[1],[mix(elL,wrL,.2),mix(elL,wrL,.85)],SH[2],SH[3]), ...K.cannon(...C,W([SX-.1,1.25,-.07])), K.dk(segG(W([.12,1.08,-.27]),[C[0],C[1]-.075,C[2]-.42],.022,.022,5)));
   p.nozzles=NZ; p.muzzle=[C[0],C[1],C[2]+1.42]; p.guns=[.062,-.062].map(y=>new THREE.Vector3(-.125,y,1.06).applyMatrix4(AR).toArray());
+  p.gunAxis=new THREE.Vector3(0,0,1).transformDirection(AR).toArray();
   return p; }
 /* poses of the W.A.S. (wasMix). Walk: four steps — left foot ahead, passing, right foot ahead, passing; the arms move a little
    against the legs. Fire: braced, the shield turned to the front and held before the body while the cannon on the back fires.
@@ -862,6 +871,8 @@ function wasEarth(P={}){
   parts.guns=[new THREE.Vector3(gx,gy,.97+gz).applyMatrix4(FFR).toArray()];
   // ミサイルは狙う方の発射機（右肩の後ろ上）の2本の筒の口から出る（2026-11-29）。
   parts.rockets=[-.025,.025].map(ty=>new THREE.Vector3(0,ty,.246).applyMatrix4(RM1).toArray());
+  parts.gunAxis=new THREE.Vector3(0,0,1).transformDirection(FFR).toArray();
+  parts.rocketAxis=new THREE.Vector3(0,0,1).transformDirection(RM1).toArray();
   parts.wasEarth=true;
   return parts;
 }
@@ -883,6 +894,7 @@ function mechParts(step,pitch=0){ const p=[], T=.4;
   p.push(at(loft([[-.3,.13,.09],[.05,.19,.14],[.42,.1,.07,-.03]],HEX),0,.93,0), tone(at(box(.16,.03,.03),0,.93,.4),GL), tone(at(box(.1,.14,.2),0,1.05,-.18),.6),
     ...guns, tone(at(box(.3,.05,.08),0,.84,-.05),DK), tone(at(box(.02,.3,.02),.035,1.25,-.2),DK));
   p.muzzle=muzzle;
+  p.barrelAxis=[0,Math.sin(pitch),Math.cos(pitch)];
   return p; }
 /* sea ships (docs/models.md 13): the space ships changed a little for the sea. SEA: the hull's cross-section — a flat deck,
    sides that lean in above a knuckle and flare below it, a flat bottom; lofted with half-height .1 and y offset .03 the deck
@@ -1515,6 +1527,38 @@ const GROUND_SHAPES={
   /* 中東: 平らな屋根の低い家。手すり壁と、角に載る小さい2階、中庭の塀 */
   obHouseFlat:()=>[obx(.78,.34,.7,-.08,0,.05), tone(obx(.82,.04,.74,-.08,.34,.05),.8), obx(.36,.24,.34,-.26,.36,-.1), tone(obx(.4,.03,.38,-.26,.6,-.1),.8),
     obx(.2,.2,.9,.4,0,0), tone(obx(.1,.16,.02,-.1,.02,.41),DK), tone(obx(.5,.05,.02,-.08,.2,.41),GL)],
+  // Courtyard houses: low enclosing walls, roof parapets and a gate recessed between the front walls.
+  obCourtyardHouse:()=>[obx(.64,.36,.59,-.09,0,-.12), tone(obx(.66,.045,.61,-.09,.36,-.12),.8),
+    tone(obx(.075,.14,.91,-.46,0,0),.87), tone(obx(.075,.14,.91,.46,0,0),.87),
+    obx(.99,.14,.07,0,0,-.44), obx(.59,.14,.07,-.2,0,.44), obx(.16,.14,.07,.415,0,.44)],
+  obCourtyardVilla:()=>[obx(.39,.34,.65,-.22,0,-.11), obx(.42,.28,.35,.17,0,-.28),
+    tone(obx(.41,.035,.67,-.22,.34,-.11),.78), tone(obx(.99,.13,.075,0,0,-.44),.91),
+    obx(.07,.13,.91,-.46,0,0), obx(.07,.13,.91,.46,0,0), obx(.54,.13,.07,.22,0,.44), obx(.20,.13,.07,-.395,0,.44)],
+  obSchool:()=>[obx(1.28,.29,.43,0,0,-.26), obx(.32,.27,.71,-.48,0,.18),
+    tone(obx(.48,.23,.44,.38,0,.11),.82), tone(obx(1.32,.035,.47,0,.29,-.26),.85),
+    tone(obx(.72,.045,.022,.08,.19,-.035),GL), tone(obx(.87,.015,.67,.19,0,.27),.74)],
+  obWaterTower:()=>[obx(.34,.045,.34,0,0,0),
+    ...[-.13,.13].flatMap(x=>[-.13,.13].map(z=>barG([x,0,z],[x*.65,.74,z*.65],.035,.035))),
+    tone(barG([-.13,.08,.13],[.09,.68,.09],.028,.027),.58),
+    at(new THREE.CylinderGeometry(.27,.16,.19,8),0,.73,0),
+    at(new THREE.CylinderGeometry(.27,.27,.17,8),0,.91,0),
+    tone(at(new THREE.CylinderGeometry(.14,.28,.055,8),0,1.02,0),.74)],
+  obPortLight:()=>[at(new THREE.CylinderGeometry(.029,.055,1,5),0,.5,0),
+    tone(obx(.34,.028,.05,0,.96,0),.62),
+    ...[-.13,.13].map(x=>tone(at(box(.12,.08,.13),x,1.01,0,-.32),.8))],
+  obMooringBollard:()=>[tone(obx(.76,.12,.64,0,0,0),.7),
+    at(new THREE.CylinderGeometry(.21,.25,.55,6),0,.38,0),
+    obx(.91,.21,.36,0,.62,0)],
+  obPortFence:()=>[...[-.49,.49].map(x=>obx(.018,1.12,.16,x,0,0)),
+    ...[.24,.63,.98].map(y=>tone(obx(1,.045,.085,0,y,0),.7)),
+    ...[-.36,-.18,0,.18,.36].map(x=>obx(.009,.95,.05,x,.045,0))],
+  obPortContainer:()=>[box(.978,1,.94), ...[-.31,-.16,0,.16,.31].map(x=>tone(box(.025,.91,1).translate(x,0,0),.83)),
+    tone(box(.026,.84,.9).translate(.489,0,0),.72), tone(box(.985,.035,1).translate(0,-.47,0),.74)],
+  obPumpjack:()=>[tone(obx(.9,.065,.42,0,0,0),.62),
+    ...[-.13,.13].flatMap(z=>[barG([-.23,.055,z],[0,.67,0],.055,.05),barG([.23,.055,z],[0,.67,0],.055,.05)]),
+    tone(barG([-.43,.53,0],[.40,.77,0],.1,.084),.72),
+    at(box(.18,.28,.13),.42,.66,0,-.24), tone(barG([.46,.62,0],[.46,.05,0],.018,.018),.45),
+    tone(obx(.21,.22,.26,-.41,.05,0),.81)],
   /* 中東: 丸屋根の建物と細い塔（町の目印） */
   obDome:()=>[obx(.72,.36,.72,-.1,0,0), tone(obx(.76,.03,.76,-.1,.36,0),.8), tone(at(obDomeG(.27,.24),-.1,.39,0),.9), at(new THREE.CylinderGeometry(.05,.06,.95,6),.4,.475,.36),
     tone(at(new THREE.CylinderGeometry(.075,.075,.04,6),.4,.78,.36),.8), tone(at(new THREE.ConeGeometry(.06,.16,6),.4,1.03,.36),.8), obx(.3,.12,.2,.25,0,.36)],
@@ -1541,6 +1585,10 @@ const GROUND_SHAPES={
   /* 燃料タンク: 丸いタンク3基と配管 */
   obTanks:()=>[...[[-.28,-.2],[.28,-.2],[0,.26]].flatMap(([x,z])=>[at(new THREE.CylinderGeometry(.23,.23,.3,10),x,.15,z), tone(at(new THREE.CylinderGeometry(.03,.235,.05,10),x,.325,z),.8)]),
     tone(obx(.6,.03,.03,0,.05,-.2),DK), tone(obx(.03,.03,.5,.1,.05,.03),DK), tone(obx(1,.02,.96,0,0,.03),.7)],
+  obPipeRack:()=>[...[-.51,0,.51].flatMap(x=>[-.16,.16].map(z=>tone(obx(.044,.44,.047,x,0,z),.72))),
+    ...[-.51,0,.51].map(x=>tone(obx(.051,.049,.41,x,.41,0),.67)),
+    ...[-.13,0,.13].map((z,i)=>tone(segG([-.63,.49,z],[.63,.49,z],.037,.037,5),.72+i*.1)),
+    ...[-.13,0,.13].map(z=>tone(segG([-.63,.49,z],[-.63,.09,z],.037,.037,5),.75))],
   /* 港: 岸壁のガントリークレーン。脚4本、梁、海へ張り出す腕 */
   obCrane:()=>[...[[-.25,-.2],[.25,-.2],[-.25,.2],[.25,.2]].map(([x,z])=>obx(.05,.9,.05,x,0,z)), obx(.56,.05,.46,0,.9,0), obx(.08,.06,1.5,0,.95,.3), tone(obx(.16,.12,.2,0,.83,.5),DK),
     tone(obx(.012,.5,.012,0,.33,.5),DK), tone(obx(.2,.03,.1,0,.3,.5),DK), obx(.03,.42,.03,0,1,-.1), tone(limb([0,1.42,-.1],[0,1.01,.95],.01,.01),DK),
@@ -1607,6 +1655,9 @@ const GROUND_SHAPES={
     tone(obx(1.5,.02,1.2,0,0,.1),.7)],
   /* 港: 岸壁（水面つき）、突堤、貨物船 */
   obQuay:()=>[tone(obx(1.4,.1,.5,0,0,-.25),.8), tone(obx(1.4,.03,.6,0,0,.28),OC.water), obx(.14,.09,.56,-.4,0,.28), ...[-.5,0,.5].map(x=>tone(at(new THREE.CylinderGeometry(.02,.025,.05,6),x,.125,-.04),DK))],
+  // 平水線上の輸送船（obShipCargo の向き +Z を保ち、岸壁の水面を除いて喫水線へ下げる）
+  seaTR:()=>[at(loft([[-.62,.1,.07],[-.5,.15,.08],[.4,.15,.08],[.66,.02,.07]],SLAB),0,.07,0), obx(.22,.2,.14,0,.145,-.48), tone(obx(.24,.04,.03,0,.285,-.41),GL),
+    ...[[-.25,1],[-.05,.75],[.15,.9],[.33,.7]].flatMap(([z,k])=>[tone(obx(.24,.07,.17,0,.15,z),k), tone(obx(.24,.06,.17,0,.22,z),k*.85)]).slice(0,7)],
   obShipCargo:()=>[tone(obx(.5,.02,1.5,0,0,0),OC.water), at(loft([[-.62,.1,.07],[-.5,.15,.08],[.4,.15,.08],[.66,.02,.07]],SLAB),0,.085,0), obx(.22,.2,.14,0,.16,-.48), tone(obx(.24,.04,.03,0,.3,-.41),GL),
     ...[[-.25,1],[-.05,.75],[.15,.9],[.33,.7]].flatMap(([z,k])=>[tone(obx(.24,.07,.17,0,.165,z),k), tone(obx(.24,.06,.17,0,.235,z),k*.85)]).slice(0,7)],
   /* 見本用: 村と、文化圏ごとの3段階の都市（地方都市・大都市・メトロポリタン）、交通の施設の並び */
@@ -1806,6 +1857,7 @@ const GROUND_MODELS={
   'sea:cl':{key:'seaCL',size:1.44,form:'one'},
   'sea:ff':{key:'seaFF',size:.84,form:'one'},
   'sea:dd':{key:'seaDD',size:1.02,form:'one'},
+  'sea:tr':{key:'seaTR',size:1.8,form:'one'},
   'sea:masc':{earth:{key:'masc3',size:1.92,form:'one',y:.14},mars:{key:'masc3M',size:1.92,form:'one',y:.04}},
 };
 /* space ship class → the shape each side draws (docs/models.md 15.23; battle/units.js shipMeshes and shipMeshKey). y: moved up or down
@@ -1868,8 +1920,8 @@ function groundFire(points){
 const GROUND_RIG={ tankE:{turret:[0,-.1],gun:[.475,.52],el:[-.12,.35]}, tankM:{turret:[0,-.3],gun:[.45,.24],el:[-.1,.35]},
   apcE:{turret:[.14,-.3],gun:[.645,-.24],el:[-.1,.9]}, apcM:{turret:[0,-.32],gun:[.58,-.26],el:[-.1,.9]},
   spgE:{gun:[.6,.16],built:.2,el:[0,1.1]}, spgM:{gun:[.6,.3],built:.22,el:[0,1.1]},
-  aaE:{turret:[0,-.08],gun:[.52,-.02],built:.45,el:[-.05,1.45]}, aaM:{turret:[0,-.2],gun:[.52,-.2],built:.3,el:[-.05,1.45]},
-  mlrsE:{gun:[.36,-.92],built:.3,el:[0,1]}, mlrsM:{gun:[.4,-.9],built:.16,el:[0,1]},
+  aaE:{turret:[0,-.08],gun:[.52,-.02],built:.45,el:[-.05,1.45],tip:[.29,.03]}, aaM:{turret:[0,-.2],gun:[.52,-.2],built:.3,el:[-.05,1.45],tip:[.05,.035]},
+  mlrsE:{gun:[.36,-.92],built:.3,el:[0,1],tip:[0,.17]}, mlrsM:{gun:[.4,-.9],built:.16,el:[0,1],tip:[0,.2]},
   scoutE:{turret:[.1,-.1],gun:[.64,-.1],el:[-.1,.9]}, scoutM:{turret:[0,-.22],gun:[.53,-.18],el:[-.1,.9]} };
 function groundRig(key){ const R=GROUND_RIG[key]; if(!R) return null;
   const parts=GROUND_SHAPES[key](), by={hull:[],turret:[],gun:[]}, [tx,tz]=R.turret||[0,R.gun[1]], [gy,gz]=R.gun;
@@ -1877,7 +1929,9 @@ function groundRig(key){ const R=GROUND_RIG[key]; if(!R) return null;
   for(const g of by.turret) g.translate(-tx,0,-tz);
   for(const g of by.gun){ g.translate(-tx,-gy,-gz); if(R.built) g.rotateX(R.built); }
   const join=l=>l.length?groundJoin(l):null, gun=join(by.gun); gun.computeBoundingBox();
-  return {hull:join(by.hull), turret:join(by.turret), gun, hasTurret:!!R.turret, turretAt:[tx,0,tz], gunAt:[0,gy,gz-tz], el:R.el, muzzle:gun.boundingBox.max.z}; }
+  const muzzle=gun.boundingBox.max.z,[mx,my]=R.tip??[0,0];
+  return {hull:join(by.hull), turret:join(by.turret), gun, hasTurret:!!R.turret, turretAt:[tx,0,tz],
+    gunAt:[0,gy,gz-tz], el:R.el, built:R.built??0, muzzle, muzzlePoint:[mx,my,muzzle]}; }
 /* 艦の砲塔の組み立て。鍵の形を、動かない艦体（hull）と、砲塔ごとの旋回する部分（house）・砲（gun）に分ける。どれも艦の座標のまま。
    砲塔ごとの M は砲塔の座標 → 艦の座標（向きと位置。裏返しを含むことがある）、pivot は砲の軸の点（砲塔の座標）。動かすときは
    house に M·Ry(旋回)·M⁻¹、gun に M·Ry(旋回)·T(pivot)·Rx(−(仰角−built))·T(−pivot)·M⁻¹ を掛ける（groundTurretPose）。 */
@@ -1894,10 +1948,16 @@ function groundTurretRig(key){ if(!Object.prototype.hasOwnProperty.call(GROUND_S
 const _tp=[new THREE.Matrix4(),new THREE.Matrix4(),new THREE.Matrix4()];
 function groundTurretPose(t,yaw,el,house,gun){ const [R,A,B]=_tp; R.makeRotationY(yaw); house.copy(t.M).multiply(R).multiply(t.Mi);
   gun.copy(t.M).multiply(R).multiply(A.makeTranslation(t.pivot.x,t.pivot.y,t.pivot.z)).multiply(B.makeRotationX(-(el-t.built))).multiply(A.makeTranslation(-t.pivot.x,-t.pivot.y,-t.pivot.z)).multiply(t.Mi); }
+// The attack aircraft have a modeled chin gun. Fighters use the forward
+// fuselage as their firing point because the gun is not modeled separately.
+const GROUND_AIR_MUZZLES={atkE:[.03,-.13,1.19],atkM:[0,-.2,1.06],ftrE:[0,0,1.08],ftrM:[0,-.02,1.06]};
 function groundShapeGeo(key,mono=false){
   if(!Object.prototype.hasOwnProperty.call(GROUND_SHAPES,key))return null;
   const parts=GROUND_SHAPES[key](),geo=groundJoin(parts,mono);
   if(parts.muzzle)geo.userData.muzzle=parts.muzzle;
+  if(GROUND_AIR_MUZZLES[key])geo.userData.barrelMuzzle=GROUND_AIR_MUZZLES[key];
+  for(const field of ['barrelMuzzle','barrelAxis','launcherMuzzle','launcherAxis','gunAxis','rocketAxis'])
+    if(parts[field])geo.userData[field]=parts[field];
   if(parts.guns)geo.userData.guns=parts.guns;
   if(parts.rockets)geo.userData.rockets=parts.rockets;
   if(parts.nozzles)geo.userData.nozzles=parts.nozzles;

@@ -145,16 +145,62 @@ function randomShipMuzzle(f){ if(f.troop||f.kind==='fortress'||!f.ships||!f.ship
 let last=performance.now(), time=0, rosterTick=0, autoTalkAt=0;
 const AUTO_TALK=1.6;
 /* the clock's digits each sit in a box of the same width, so the panel does not twitch as they change (the font has no tabular figures) */
-const clockEl=document.getElementById('time'); let clockShown='';
+const clockEl=document.getElementById('time'), dateEl=document.getElementById('date'); let clockShown='';
 function setClockText(t){ if(t===clockShown) return; clockShown=t; clockEl.innerHTML=[...t].map(c=>/\d/.test(c)?`<span class="dg">${c}</span>`:c).join(''); }
+// step() は従来どおり地上の timeScale を適用する。ここでは適用前の秒数を使う。
+const GROUND_STEP_SEC=.05, GROUND_FRAME_BUDGET_MS=25, GROUND_SPEED_SAMPLE_SEC=.5;
+const speedActualEl=document.getElementById('speedActual');
+let groundStepRemainder=0,groundSampleReal=0,groundSampleSim=0,groundSampleLimited=false;
+function resetGroundSpeed(){
+  groundStepRemainder=groundSampleReal=groundSampleSim=0;
+  groundDrawStepEnd=-Infinity;
+  groundSampleLimited=groundSpeedAttention=false;
+  speedActualEl.hidden=true;
+}
+function advanceGroundFrame(elapsed,deadline=performance.now()+GROUND_FRAME_BUDGET_MS){
+  const frameSpeed=speed,allowed=Math.min(.05,elapsed);
+  groundStepRemainder+=allowed*frameSpeed;
+  let advanced=0,limited=allowed<elapsed;
+  // 通常は 1 ステップ未満だけ繰り越す。予算内に回せなかった分は全て捨てる。
+  while(groundStepRemainder+1e-9>=GROUND_STEP_SEC){
+    if(performance.now()>=deadline){ groundStepRemainder=0; groundDrawStepEnd=-Infinity; limited=true; break; }
+    groundStepRemainder=Math.max(0,groundStepRemainder-GROUND_STEP_SEC);
+    if(!groundRealtimeVisuals)groundSaveDrawStep();
+    step(GROUND_STEP_SEC);
+    groundDrawStepEnd=gameSec;
+    advanced+=GROUND_STEP_SEC;
+    if(groundSpeedAttention){
+      groundSpeedAttention=false;
+      groundSlowToNormal();
+    }
+    if(speed!==frameSpeed||over||talking){ resetGroundSpeed(); return advanced; }
+  }
+  groundSampleReal+=elapsed;
+  groundSampleSim+=advanced;
+  groundSampleLimited||=limited;
+  if(groundSampleReal>=GROUND_SPEED_SAMPLE_SEC){
+    const effective=groundSampleSim/groundSampleReal;
+    speedActualEl.hidden=!groundSampleLimited||effective.toFixed(1)===frameSpeed.toFixed(1);
+    if(!speedActualEl.hidden)speedActualEl.textContent=`実 ${effective.toFixed(1)}×`;
+    groundSampleReal=groundSampleSim=0;
+    groundSampleLimited=false;
+  }
+  return advanced;
+}
 function frame(now){
-  const rdt=Math.min(.05,(now-last)/1000); last=now; time+=rdt;
-  const dt=(over||menuOpen||talking||deploying)?0:rdt*speed; controls.autoRotate=menuOpen;
+  const elapsed=(now-last)/1000,rdt=Math.min(.05,elapsed); last=now; time+=rdt;
+  let dt=(over||menuOpen||talking||deploying)?0:rdt*speed; controls.autoRotate=menuOpen;
   // メニューの自動回転の慣性を出撃後へ持ち越さない。戦闘中の手動操作には慣性を残す。
   controls.enableDamping=!menuOpen;
   /* the debug auto mode reads the talk on by itself, a line every AUTO_TALK seconds of real time (仮) */
   if(autoMode&&talking&&!menuOpen){ if(!autoTalkAt) autoTalkAt=now; else if(now-autoTalkAt>=AUTO_TALK*1000){ autoTalkAt=now; nextTalk(); } } else autoTalkAt=0;
-  if(dt>0) step(dt);
+  if(dt>0){ if(op.ground)dt=advanceGroundFrame(elapsed); else step(dt); }
+  // Three.js が描画用 UUID を作るときに戦闘側の乱数列を消費させない。
+  if(op.ground&&!menuOpen)groundWithVisualRandom(()=>drawFrame(now,elapsed,rdt,dt));
+  else drawFrame(now,elapsed,rdt,dt);
+  requestAnimationFrame(frame);
+}
+function drawFrame(now,elapsed,rdt,dt){
   skyObj.position.copy(camera.position); starField.position.copy(camera.position);   // the far sky does not grow or shrink with the zoom
   if(skyGrow.length) growSky(clockMin(opClock())/60);   // 第6節: Februaria grows as the clock goes on (scene.js)
   // ships: the camera frame is shared by every ship's size/visibility check.
@@ -172,7 +218,11 @@ function frame(now){
       o3.scale.setScalar(SHIP_SIZE[s.type]||f.scale); o3.updateMatrix(); drawShip(f,s,shipMeshKey(f,s.type),dt,si,!hide);
     }
   }
-  if(op.ground) groundDraw();
+  if(op.ground){
+    const mix=!groundRealtimeVisuals&&groundDrawStepEnd===gameSec&&speed&&!over&&!talking&&!deploying?
+      Math.min(1,groundStepRemainder/GROUND_STEP_SEC):1;
+    groundDraw(elapsed,mix);
+  }
   let trV=0;   // vertices of craft trails written this frame
   for(const w of wings){ if(!w.alive) continue;
     const t=w.state==='attack'?w.target:null, orbit=t&&t.alive&&w.pos.distanceTo(t.pos)<=w.range*.6+(t.radius||0)+3;
@@ -201,7 +251,7 @@ function frame(now){
      Mac's Intel GPU; docs/reports/2026-11-18-ground-weight.md) */
   trGeo.setDrawRange(0,trV); if(trV) for(const a of [trGeo.attributes.position,trGeo.attributes.color]){ a.updateRange.offset=0; a.updateRange.count=trV*3; a.needsUpdate=true; }
   for(const t of [0,1,2,3]){ for(const m of turretMeshes[t].values()) instancedSend(m); for(const m of Object.values(shipHullMeshes[t])) instancedSend(m); for(const m of Object.values(shipMeshes[t])) instancedSend(m); for(const m of Object.values(craftMeshes[t])) instancedSend(m); }
-  stepParticles(rdt*(speed||1)); stepTracers(dt>0?dt:0); stepBeams(dt>0?dt:0); stepBaseFx(dt>0?dt:0);
+  stepParticles(rdt*(op.ground&&groundRealtimeVisuals?1:speed||1)); stepTracers(dt>0?dt:0); stepBeams(dt>0?dt:0); stepBaseFx(dt>0?dt:0);
   for(const g of gates) drawGate(g,dt>0?dt:0);   // 第5節: the gates' bands, lids and infantry (base.js)
   for(const f of fleets) if(f.pit) pitDraw(f,dt>0?dt:0);   // 第5節: the base's guns turn to their targets (base.js)
   for(const f of fleets) if(f.plume) plumeDraw(f);   // 第6節: the restoring thrusters' exhaust (base.js)
@@ -218,13 +268,14 @@ function frame(now){
     ar.mat.uniforms.uTime.value=time;
     if(ar.life!==Infinity){ ar.age+=dt>0?dt:0; ar.mat.uniforms.uOp.value=Math.max(0,1-ar.age/ar.life); if(ar.age>=ar.life) dropArrow(ar); }
   }
-  for(const f of fleets){ if(f.alive&&f.arrow&&f.order&&f.order.type==='move'&&f.order.path){ const p=f.order.path; f.arrow.mat.uniforms.uCut.value=Math.max(0,Math.min(.9,p.s/p.L)); } }
+  for(const f of fleets){ if(f.alive&&f.arrow&&f.order&&f.order.type==='move'&&f.order.path){ const p=f.order.path; f.arrow.mat.uniforms.uCut.value=Math.max(0,Math.min(.9,(op.ground?groundDisplayPath(f,p):p.s)/p.L)); } }
   /* an own fleet chasing its target keeps an arrow that follows the target; it goes away once the target is in range */
   for(const f of fleets){ if(!f.alive||f.team!==0||f.ally||!f.order||f.order.type!=='attack') continue;
     const t=f.order.target, chasing=t.alive&&t.seen&&(op.ground?groundEngagementRange(f,t)>0&&groundDistanceTo(f,t)>groundEngagementRange(f,t):gap(f,t)>f.range);
     if(!chasing){ if(f.arrow){ dropArrow(f.arrow); f.arrow=null; } continue; }
-    if(!f.arrow||f.arrow.from.distanceTo(f.pos)>1||f.arrow.to.distanceTo(t.pos)>1){
-      dropArrow(f.arrow); f.arrow=makeArrow(f.pos,t.pos,TEAM_COL[0]); if(f.arrow){ f.arrow.from=f.pos.clone(); f.arrow.to=t.pos.clone(); } } }
+    const from=op.ground?groundDisplayPosition(f):f.pos,to=op.ground?groundDisplayPosition(t):t.pos;
+    if(!f.arrow||f.arrow.from.distanceToSquared(from)>1||f.arrow.to.distanceToSquared(to)>1){
+      dropArrow(f.arrow); f.arrow=makeArrow(from,to,TEAM_COL[0]); if(f.arrow){ f.arrow.from=from.clone(); f.arrow.to=to.clone(); } } }
   // selection visuals
   if(selected&&selected.alive){ selRing.visible=rangeRing.visible=!op.ground; const R=Math.sqrt(selected.ships.length)*1.35*selected.scale+2.5;
     selRing.position.set(selected.pos.x,selected.pos.y,selected.pos.z); selRing.scale.setScalar(R*(1+.05*Math.sin(time*4)));
@@ -238,27 +289,31 @@ function frame(now){
   controls.update(); tutorialFrame();
   if(!menuOpen){ if(cutOn) cutTick(rdt); else if(composer&&!op.ground) composer.render(); else renderer.render(scene,camera); }   // a still scene behind the talk (cut.js)
 
-  // labels
+  drawFleetLabels();
+  drawRoute();   // 第6節: the battleships' way down to the mine (hud.js)
+  for(const s of sectors){ const p=proj(s.pos); s.el.style.visibility=p.z>1?'hidden':'visible'; s.el.style.transform=`translate(${p.x}px,${p.y}px) translate(0,-100%)`; }
+  groundSetText(dateEl,dateStr()); setClockText(clockStr());
+  rosterTick-=rdt; if(rosterTick<=0){rosterTick=.25; updateRoster(); updateGoal();}
+}
+function drawFleetLabels(){
   for(const u of units()){ if(!u.alive||!u.el) continue;
-    if(op.ground&&u.embarked){u.el.style.visibility='hidden';continue;}
-    if(thrOff(u)){ u.el.style.visibility='hidden'; continue; }   // 第6節: the thrusters' marks only from the second stage on
-    const lost=!shown(u), at=lost?u.lastPos:u.pos;
-    if(lost&&(!at||gameSec-u.lostAt>LOST_MEMORY)){ u.el.style.visibility='hidden'; continue; }
+    if(op.ground&&u.embarked){groundSetStyle(u.el,'visibility','hidden');continue;}
+    if(thrOff(u)){ groundSetStyle(u.el,'visibility','hidden'); continue; }   // 第6節: the thrusters' marks only from the second stage on
+    const lost=!shown(u), at=lost?u.lastPos:op.ground?groundDisplayPosition(u):u.pos;
+    if(lost&&(!at||gameSec-u.lostAt>LOST_MEMORY)){ groundSetStyle(u.el,'visibility','hidden'); continue; }
     if(u.el.classList.contains('lost')!==lost){ u.el.classList.toggle('lost',lost); u._sub=null; }
     const s=proj(_v.copy(at).add(_w.set(0,u.kind==='fortress'?7:4,0)));
-    if(s.z>1||s.x<-60||s.x>W+60||s.y<-60||s.y>H+60){u.el.style.visibility='hidden';continue;}
-    u.el.style.visibility='visible'; u.el.style.transform=`translate(${s.x}px,${s.y}px)`;
+    if(s.z>1||s.x<-60||s.x>W+60||s.y<-60||s.y>H+60){groundSetStyle(u.el,'visibility','hidden');continue;}
+    groundSetStyle(u.el,'visibility','visible');
+    if(u._labelX!==s.x||u._labelY!==s.y){
+      u._labelX=s.x;u._labelY=s.y;u.el.style.transform=`translate(${s.x}px,${s.y}px)`;
+    }
     const sub=lost?`最終確認位置　<span class="num">${Math.round(gameSec-u.lostAt)}秒前</span>`:u.kind==='fortress'?`${u.defend?'耐久':'装甲'} <span class="num">${Math.max(0,Math.ceil(100*u.hpPool/u.max))}%</span>`
       :u.type==='thr'||u.mark==='site'?`${u.restore?'狙いを戻せる　':''}耐久 <span class="num">${Math.max(0,Math.ceil(100*u.hpPool/(u.n*u.hp)))}%</span>`:subText(u);
     if(u._sub!==sub){u._sub=sub; u.el.querySelector('.flag span').innerHTML=sub;}
-    if(op.ground&&groundAbsent(u)){u.el.style.visibility='hidden';continue;}
+    if(op.ground&&groundAbsent(u)&&!u.groundApproach){groundSetStyle(u.el,'visibility','hidden');continue;}
     if(u.kind==='fleet'){ updateFleetLabel(u,lost,sub); pinchMarks(u,s,lost); const nk=nukeCarrier(u); if(u._nk!==nk){ u._nk=nk; u.el.classList.toggle('nk',nk); } }
   }
-  drawRoute();   // 第6節: the battleships' way down to the mine (hud.js)
-  for(const s of sectors){ const p=proj(s.pos); s.el.style.visibility=p.z>1?'hidden':'visible'; s.el.style.transform=`translate(${p.x}px,${p.y}px) translate(0,-100%)`; }
-  document.getElementById('date').textContent=dateStr(); setClockText(clockStr());
-  rosterTick-=rdt; if(rosterTick<=0){rosterTick=.25; updateRoster(); updateGoal();}
-  requestAnimationFrame(frame);
 }
 /* pincer marks (案 C, user decision 2026-10-10): while a fleet is pinned (sim.js pincers), a thin amber arrowhead on the side of its
    emblem each direction of fire comes from, pointing in, and its guns' multiplier (×0.8 / ×0.7) at the emblem's lower right */

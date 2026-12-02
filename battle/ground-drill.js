@@ -18,6 +18,7 @@ function groundDrillEnter(){
   if(f&&m)at.add(f.pos).multiplyScalar(.5);
   // 次の訓練区画と操作対象を同時に映す。選択はプレイヤーが行う。
   flyTo(at,new THREE.Vector3(0,1,.65),Math.max(85,f?f.pos.distanceTo(at)*2+65:85));
+  groundSpeedAttention=true;
   logEvent('リコ軍曹',row.text);
 }
 function groundDrillEvent(kind,f,value){

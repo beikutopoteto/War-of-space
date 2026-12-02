@@ -6,14 +6,15 @@ const groundInfraredFlights=[];
 // org: 出撃の編成。null なら全隊が独立中隊。'quick' はクイック出撃で、兵科で旅団・大隊にまとめる（WOS_GROUND_ORG.quickOrg）。
 function groundInitOrg(org){
   const quick=org==='quick';if(quick)org=null;
-  groundOrg=org?JSON.parse(JSON.stringify(org)):{companies:fleets.filter(f=>f.team===0&&f.groundKind!=='sea').map(f=>({id:'unit'+f.id,name:f.name,kind:f.groundKind})),battalions:[],brigades:[]};
-  if(org)fleets.filter(f=>f.team===0&&f.groundFixed).forEach(f=>groundOrg.companies.push({id:'unit'+f.id,name:f.name,kind:f.groundKind}));
+  const own=f=>f.team===0&&!f.ward&&!f.ally;
+  groundOrg=org?JSON.parse(JSON.stringify(org)):{companies:fleets.filter(f=>own(f)&&f.groundKind!=='sea').map(f=>({id:'unit'+f.id,name:f.name,kind:f.groundKind})),battalions:[],brigades:[]};
+  if(org)fleets.filter(f=>own(f)&&f.groundFixed).forEach(f=>groundOrg.companies.push({id:'unit'+f.id,name:f.name,kind:f.groundKind}));
   // 固定配備の地上隊は、保存の編成で出るときと同じく独立中隊のまま。
-  if(quick){const fixed=new Set(fleets.filter(f=>f.team===0&&f.groundFixed).map(f=>'unit'+f.id));
+  if(quick){const fixed=new Set(fleets.filter(f=>own(f)&&f.groundFixed).map(f=>'unit'+f.id));
     Object.assign(groundOrg,window.WOS_GROUND_ORG.quickOrg(groundOrg.companies.filter(c=>!fixed.has(c.id))));}
   // 固定配備の艦は独立部隊として加える。保存中の中隊・大隊には混ぜない。
-  fleets.filter(f=>f.team===0&&f.groundKind==='sea').forEach(f=>groundOrg.companies.push({id:'sea'+f.id,name:f.name,kind:'sea'}));
-  const mine=fleets.filter(f=>f.team===0);
+  fleets.filter(f=>own(f)&&f.groundKind==='sea').forEach(f=>groundOrg.companies.push({id:'sea'+f.id,name:f.name,kind:'sea'}));
+  const mine=fleets.filter(own);
   mine.forEach((f,i)=>f.companyId=groundOrg.companies[i].id);
   groundRosterNodes=[];
 }
@@ -159,6 +160,7 @@ function groundUpdateRoster(targets){
 function groundRules(f){ return groundRulesFor(f).bands; }
 // 地上の艦は砲撃の打撃だけ段階に連動させる。
 function groundSeaStats(type,landing=false,stage=groundBattleStage()){
+  if(type==='tr')return {sub:'輸送船',hp:80,dmg:0,eva:0,range:0,speed:3.5,scale:.3};
   const model=groundNavalModel({groundKind:'sea',type,groundLanding:landing})||type,s=WOS_DATA.ships.find(s=>s.id===model);
   const name=landing?'揚陸艦':({ff:'高速艇',cl:'イージス艦',bb:'戦艦'}[model]||s.name);
   return {sub:'海の'+name,hp:6+s.def*5,dmg:(.4+s.atk*.45)*groundQuantityRate(stage),eva:Math.min(.4,s.eva*.04),range:10+s.rng*1.6,speed:2+s.spd,scale:s.scale};
@@ -173,8 +175,8 @@ function groundFireRanges(f){
     indirect:r.indirect?{min:(r.indirect.min||0)*GROUND_SCALE,max:r.indirect.max*GROUND_SCALE}:null};
 }
 function groundUsesAirRange(f,t){return groundAirTarget(t)||(groundWasCruising(t)||t.groundKind==='drone')&&['fighter','attack'].includes(f.groundKind);}
-function groundTargetRange(f,t){
-  const r=groundFireRanges(f),airborne=['fighter','attack','supportAircraft'].includes(f.groundKind)||f.groundKind==='was'&&['low','high'].includes(f.band);
+function groundTargetRange(f,t,r=groundFireRanges(f)){
+  const airborne=['fighter','attack','supportAircraft'].includes(f.groundKind)||f.groundKind==='was'&&['low','high'].includes(f.band);
   const range=groundUsesAirRange(f,t)?(airborne?r.air:r.aa)||0:(airborne?r.ground:r.direct)||0;
   return f.groundKind==='sea'&&groundNavalClass(f)&&!groundAirTarget(t)?Math.min(range,(groundNavalHorizonKm(f,t)??0)*GROUND_SCALE):range;
 }
@@ -182,11 +184,12 @@ function groundIndirectTarget(f,t){
   const band=t.band||'ground';
   return band==='ground'&&!groundWasFlying(t)||f.groundKind==='sea'&&band==='sea';
 }
-function groundManualTargetAllowed(f,t){
+function groundManualTargetAllowed(f,t,r){
   if(!op.ground)return true;
   if(!f?.groundKind||!t||f.groundKind==='drone')return false;
   // 能力だけを調べる。groundFireMode／発射可否／距離／LOSへ戻らない。
-  const r=groundFireRanges(f),band=f.band||'ground',target=t.band||'ground',positive=n=>Number.isFinite(n)&&n>0;
+  r??=groundFireRanges(f);
+  const band=f.band||'ground',target=t.band||'ground',positive=n=>Number.isFinite(n)&&n>0;
   if(groundUsesAirRange(f,t))return (groundWasLowDuel(f,t)||!groundAutoAASource(f))&&positive(r.air)&&groundFireFactor(f,t)>0;
   if(!['ground','sea'].includes(target)&&!groundWasCruising(t)&&t.groundKind!=='drone')return false;
   if(groundWasCruising(t)&&f.groundKind==='supportAircraft')return false;
@@ -197,12 +200,17 @@ function groundManualTargetAllowed(f,t){
   const indirectSource=f.groundKind==='sea'?band==='sea':['artillery','guidedRocket','was','vehicle'].includes(f.groundKind)&&band==='ground';
   return !!(groundIndirectTarget(f,t)&&indirectSource&&weapon&&r.indirect&&positive(r.indirect.max)&&Number.isFinite(r.indirect.min)&&r.indirect.min>=0&&r.indirect.min<=r.indirect.max);
 }
-function groundFireMode(f,t){
-  if(!groundManualTargetAllowed(f,t)||!groundAirSquad(f)&&!groundAirInFront(f,t))return null;
-  const distance=groundDistanceTo(f,t),direct=groundTargetRange(f,t);
+function groundFireMode(f,t,ranges=groundFireRanges(f)){
+  if(!f?.groundKind||!t)return null;
+  const {direct:land,ground,air,aa,indirect:r}=ranges;
+  const bound=Math.max(land||0,ground||0,air||0,aa||0,r?.max||0);
+  if(!groundUsesFlightBodies(f,t)&&(Math.abs(f.pos.x-t.pos.x)>bound||Math.abs(f.pos.z-t.pos.z)>bound))return null;
+  if(!groundManualTargetAllowed(f,t,ranges)||!groundAirSquad(f)&&!groundAirInFront(f,t))return null;
+  const direct=groundTargetRange(f,t,ranges);
   if(groundFireFactor(f,t)>0&&groundShotInRange(f,t,direct))return 'direct';
-  const r=groundFireRanges(f).indirect;
-  return groundIndirectTarget(f,t)&&r&&distance>=r.min&&distance<=r.max&&groundStrikeWeapon(f)&&groundAutoIndirect(f)&&groundStrikeInRange(f,t.pos)?'indirect':null;
+  if(!r||!groundIndirectTarget(f,t))return null;
+  const distance=groundDistanceTo(f,t);
+  return distance>=r.min&&distance<=r.max&&groundStrikeWeapon(f)&&groundAutoIndirect(f)&&groundStrikeInRange(f,t.pos)?'indirect':null;
 }
 function groundEngagementRange(f,t){
   if(!groundManualTargetAllowed(f,t))return 0;
@@ -226,14 +234,20 @@ function groundUnitHeight(f){
   return groundHeight(f.pos.x,f.pos.z)+(f.bandTo?from+(groundBandHeight(f.bandTo)-from)*(1-f.bandLeft/groundBandSeconds(f,f.bandTo)):from);
 }
 // 直接射撃の表（設計案3）。地点攻撃は ground-strike.js で別判定。
-function groundFireFactor(f,t,aa=false){
-  const band=f.band||'ground', target=(groundWasCruising(t)||t.groundKind==='drone')?(aa||groundUsesAirRange(f,t)?'low':'ground'):t.band||'ground', weak=groundRules().weakFire;
-  const aircraft=band==='low'?{ground:1,low:1,high:1,sea:1}:{low:1,high:1};
+const GROUND_WEAK_FIRE=Symbol('weakFire');
+const GROUND_FIRE_FACTORS={
+  heavyInfantry:{ground:1,low:1,high:1},infantry:{ground:1,low:GROUND_WEAK_FIRE},commando:{ground:1,low:GROUND_WEAK_FIRE},
+  guidedRocket:{ground:1},mechanicalAssault:{ground:1,low:GROUND_WEAK_FIRE,high:GROUND_WEAK_FIRE},
   // 自走対空砲は 35 mm 連装機関砲1つで空も地上も撃つため、ここでは減衰を掛けない。
-  const row={heavyInfantry:{ground:1,low:1,high:1},infantry:{ground:1,low:weak},commando:{ground:1,low:weak},guidedRocket:{ground:1},mechanicalAssault:{ground:1,low:weak,high:weak},mobileAA:{ground:1,low:1,high:1},scout:{ground:1},artillery:{ground:1},vehicle:{ground:1,low:weak,high:weak},apc:{ground:1,low:weak,high:weak},engineer:{ground:1},
-    sea:{low:1,high:1,sea:1},fighter:aircraft,attack:aircraft,
-    was:{ground:1,low:1,high:1}}[f.groundKind];
-  return row&&row[target]||0;
+  mobileAA:{ground:1,low:1,high:1},scout:{ground:1},artillery:{ground:1},vehicle:{ground:1,low:GROUND_WEAK_FIRE,high:GROUND_WEAK_FIRE},
+  apc:{ground:1,low:GROUND_WEAK_FIRE,high:GROUND_WEAK_FIRE},engineer:{ground:1},sea:{low:1,high:1,sea:1},
+  was:{ground:1,low:1,high:1}
+};
+function groundFireFactor(f,t,aa=false){
+  const target=(groundWasCruising(t)||t.groundKind==='drone')?(aa||groundUsesAirRange(f,t)?'low':'ground'):t.band||'ground';
+  if(f.groundKind==='fighter'||f.groundKind==='attack')return +(target==='low'||target==='high'||f.band==='low'&&(target==='ground'||target==='sea'));
+  const factor=GROUND_FIRE_FACTORS[f.groundKind]?.[target];
+  return factor===GROUND_WEAK_FIRE?groundRules().weakFire||0:factor||0;
 }
 function groundDistanceTo(f,t){ return Math.hypot(f.pos.x-t.pos.x,f.pos.z-t.pos.z); }
 // チュートリアル2は、とばした後も敵の射撃・追撃を止める。
@@ -242,9 +256,9 @@ function groundTrainingEnemy(f){return !!(op.ground&&op.groundDrill&&f?.team===1
 function groundStaticTarget(f){return !!(op.ground&&op.groundStaticEnemies&&f.team===1);}
 // 地表の解析高と、描画格子の三角形補間の両方より上に置く。
 function groundSurfaceHeight(x,z){return Math.max(groundHeight(x,z),groundSightHeight(x,z));}
-function groundCanFire(f,t){ return (!groundPermissionOnly(f)||f.order?.type==='attack'&&f.order.target===t)&&groundFireSolution(f,t); }
+function groundCanFire(f,t,ranges,permissionOnly=groundPermissionOnly(f)){ return (!permissionOnly||f.order?.type==='attack'&&f.order.target===t)&&groundFireSolution(f,t,ranges); }
 // AI の目標指定も、射程・共有視界・遮蔽の同じ規則で候補を調べる。
-function groundFireSolution(f,t){ return f.groundKind!=='drone'&&!groundScriptDescending(f)&&!groundTrainingEnemy(f)&&f.alive&&t.alive&&!groundAbsent(f)&&!groundAbsent(t)&&!f.groundAirState&&!f.groundRout&&(!groundSupplyActive()||f.groundMorale!==0)&&!f.embarked&&!t.embarked&&!f.groundBuilding&&f.team!==t.team&&groundSeenBy(f.team,t)&&!!groundFireMode(f,t); }
+function groundFireSolution(f,t,ranges){ return !f.groundConvoy&&!t.groundConvoy&&f.groundKind!=='drone'&&!groundScriptDescending(f)&&!groundTrainingEnemy(f)&&f.alive&&t.alive&&!groundAbsent(f)&&!groundAbsent(t)&&!f.groundAirState&&!f.groundRout&&(!groundSupplyActive()||f.groundMorale!==0)&&!f.embarked&&!t.embarked&&!f.groundBuilding&&f.team!==t.team&&groundSeenBy(f.team,t)&&!!groundFireMode(f,t,ranges); }
 function groundLandable(f,pos=f.pos){return groundPass(groundMapX(pos.x),groundMapY(pos.z),'was');}
 function groundBandCommandTarget(f,band){
   if(f.groundKind!=='was')return band;
@@ -313,7 +327,7 @@ function groundRepathForMoveKind(f){
   dropArrow(f.arrow); f.arrow=null;
   if(!path){f.order=null;nextOrder(f);return;}
   o.path=path; o.dest=path.points.at(-1).clone();
-  if((f.team===0||f.seen||typeof revealMode!=='undefined'&&revealMode)&&!(o.groundAdvance&&f.team===0))f.arrow=makeArrow(f.pos,o.dest,TEAM_COL[f.team],{curve:path.curve});
+  if((f.team===0||f.seen||typeof revealMode!=='undefined'&&revealMode)&&!f.ally&&!(o.groundAdvance&&f.team===0))f.arrow=makeArrow(f.pos,o.dest,TEAM_COL[f.team],{curve:path.curve});
 }
 function groundStepBand(f,dt){
   f.bandLeft=Math.max(0,f.bandLeft-dt);
@@ -348,13 +362,15 @@ function groundClearAiming(){
   groundTransportMessage=groundStrikeMessage=groundSupplyMessage='';
   if(typeof closePick==='function')closePick();
 }
+function groundSetText(el,text){if(el.textContent!==text)el.textContent=text;}
+function groundSetStyle(el,key,value){if(el.style[key]!==value)el.style[key]=value;}
 function groundHud(){
-  const list=orderTargets(), panel=document.getElementById('alt'); panel.hidden=false;
+  const list=orderTargets(), panel=document.getElementById('alt'); if(panel.hidden)panel.hidden=false;
   groundStrikeHud(list); groundTransportHud(list); groundSupplyHud(list); groundCommandBarHud(list);
   const selectedUnit=list.length===1?list[0]:null;
   const ordnance=selectedUnit&&!groundFlyingAircraft(selectedUnit)?groundSupplyOrdnanceRows(selectedUnit):[];
-  document.getElementById('groundSelected').textContent=selectedUnit?[selectedUnit.name,...ordnance].join('　'):
-    list.length?`${list.length}隊`:'部隊を選択';
+  groundSetText(document.getElementById('groundSelected'),selectedUnit?[selectedUnit.name,...ordnance].join('　'):
+    list.length?`${list.length}隊`:'部隊を選択');
   const command=document.getElementById('groundCommand');
   const onlyWas=list.length>0&&list.every(f=>f.groundKind==='was');
   command.hidden=(onlyWas&&!list.every(groundWasFlying))||list.length>0&&list.every(f=>f.groundDrone);
@@ -365,7 +381,7 @@ function groundHud(){
     b.title=onlyWas&&band==='ground'?'超低空巡航へ':onlyWas&&band==='low'?'低高度へ':'';
     b.setAttribute('aria-pressed',String(!!list.length&&list.every(f=>(f.bandTo||f.band)===groundBandCommandTarget(f,band))));
   });
-  document.getElementById('groundBandStatus').textContent=list.map(f=>f.bandTo?`${GROUND_BAND_NAMES[f.band]} → ${GROUND_BAND_NAMES[f.bandTo]}（${Math.ceil(f.bandLeft)}秒）`:GROUND_BAND_NAMES[f.band]).filter((v,i,a)=>a.indexOf(v)===i).join(' / ');
+  groundSetText(document.getElementById('groundBandStatus'),list.map(f=>f.bandTo?`${GROUND_BAND_NAMES[f.band]} → ${GROUND_BAND_NAMES[f.bandTo]}（${Math.ceil(f.bandLeft)}秒）`:GROUND_BAND_NAMES[f.band]).filter((v,i,a)=>a.indexOf(v)===i).join(' / '));
 }
 function groundSetView(band){
   if(!op.ground||!['all','ground','low','high'].includes(band)) return;
@@ -650,13 +666,13 @@ function groundFormationTargets(f,L,state){
 }
 // 体の世界の位置からずれ（T.off）を作り直す。中隊が一度に大きく動いたとき（置き直し・乗り降り）は、体も並びのまま一緒に動かす
 function groundTrackSync(f,T,dt){
-  const n=T.off.length,jx=f.pos.x-T.px,jz=f.pos.z-T.pz,jump=Math.hypot(jx,jz)>Math.max(3,Math.max(.5,f.speed||1)*dt*4);
+  const n=T.off.length,jx=f.pos.x-T.px,jz=f.pos.z-T.pz,jump=Math.hypot(jx,jz)>Math.max(3,Math.max(.5,(f.groundApproach?.speed??f.speed)||1)*dt*4);
   for(let i=0;i<n;i++){if(jump){T.ax[i]+=jx;T.az[i]+=jz;T.v[i]=0;T.vx[i]=0;T.vz[i]=0;}
     T.off[i].x=T.ax[i]-f.pos.x;T.off[i].z=T.az[i]-f.pos.z;}
 }
 function groundBodyMove(f,T,tgt,dt){
   const spec=f.groundBodySpec,kind=groundDriveKind(spec),M=GROUND_MOVE[kind],GAIN=GROUND_MOVE.gain,n=tgt.length,{len,wid}=groundBodyDims(spec);
-  const vU=Math.max(.5,f.speed||1),L=Math.max(len,.05),sepR=wid*1.6;   // よける距離: 体の幅の1.6倍（並びの横の間隔より狭く）
+  const vU=Math.max(.5,(f.groundApproach?.speed??f.speed)||1),L=Math.max(len,.05),sepR=wid*1.6;   // よける距離: 体の幅の1.6倍（並びの横の間隔より狭く）
   for(let i=0;i<n;i++){
     const p=tgt[i],Px=f.pos.x+p.x,Pz=f.pos.z+p.z,id=T.mode[i]+(T.mode[i]==='s'?T.arrSlot[i]:T.slot[i])+'|'+T.key;
     // 行き先の動き（並びの位置が中隊と一緒に動いていれば、その速さで先回りする）
@@ -667,7 +683,7 @@ function groundBodyMove(f,T,tgt,dt){
     const arrive=kind==='foot'?.02:kind==='wheel'?Math.max(.05,L*.3):Math.max(.04,L*.12);
     let dx=vtx+ex*GAIN,dz=vtz+ez*GAIN;
     // よける（同じ中隊の体どうし）。よける向きのうち行き先から遠ざかる分は捨て、横へよけるだけにする（隣の体に押し返されて行き先へ着けなくならない）
-    if(!(still&&e<arrive*3)){let px=0,pz=0;for(let j=0;j<n;j++){if(j===i)continue;const sx=T.ax[i]-T.ax[j],sz=T.az[i]-T.az[j],d=Math.hypot(sx,sz);if(d>1e-6&&d<sepR){const k=(sepR-d)/sepR*vU*.8/d;px+=sx*k;pz+=sz*k;}}
+    if(!(still&&e<arrive*3)){let px=0,pz=0;for(let j=0;j<n;j++){if(j===i)continue;const sx=T.ax[i]-T.ax[j],sz=T.az[i]-T.az[j];if(Math.abs(sx)>=sepR||Math.abs(sz)>=sepR)continue;const d=Math.hypot(sx,sz);if(d>1e-6&&d<sepR){const k=(sepR-d)/sepR*vU*.8/d;px+=sx*k;pz+=sz*k;}}
       if(e>1e-6){const back=(px*ex+pz*ez)/e;if(back<0){px-=back*ex/e;pz-=back*ez/e;}}dx+=px;dz+=pz;}
     let dm=Math.hypot(dx,dz);if(dm>vmax){dx*=vmax/dm;dz*=vmax/dm;dm=vmax;}
     if(still&&e<arrive){dx=dz=0;dm=0;}
@@ -742,7 +758,7 @@ function groundBodyTrack(f,advance=false){
   if(plain){
     const lay=L.move,half=lay.L/2,p=o.path,aheadPts=[];for(let i=p.atIndex||0;i<p.points.length;i++)aheadPts.push(p.points[i]);
     const at=groundPathSampler(f.pos,f.heading,aheadPts,(f.groundTrail||[]).slice(1),-(half+1+lay.smooth),half+1+lay.smooth,lay.smooth);
-    const march=lay.map(b=>groundMarchBody(at,half,b,0,gameSec)),limit=half+6,rem=groundPolyLength([{x:f.pos.x,z:f.pos.z},...aheadPts],limit),known=rem<=limit;
+    const march=lay.map(b=>groundMarchBody(at,half,b,0,gameSec)),limit=half+6,rem=groundPolyLength([{x:f.pos.x,z:f.pos.z},...aheadPts],limit),known=!f.groundApproach&&rem<=limit;
     if(known&&!T.arr){T.arr=groundArrival(f,L,o,aheadPts);
       // 列の半分より短い動き直し: 列を作らず、全員がそのまま近い順に新しい位置へ向かう
       if(rem<half){const A=T.arr,sl=groundAssignBest(T.off,A.slots.map(q=>({x:q.x-f.pos.x,z:q.z-f.pos.z})),T.slot);for(let i=0;i<n;i++){T.arrSlot[i]=sl[i];A.used[sl[i]]=true;T.mode[i]='s';}}}
@@ -2078,22 +2094,40 @@ function groundWasFlightStep(f,dt,dogfight=null){
   track.last.copy(f.pos);
   f.groundBodyGeometry=null;
 }
-function groundFormationDraw(f,now){
+const GROUND_VISUAL_DRIFT=.5,GROUND_VISUAL_FOLLOW=8;
+function groundPresentBody(body,x,y,z,pitch,yaw,bank,order,dt,headingChange){
+  if(!groundRealtimeVisuals||!body.userData.realtimePose){
+    body.position.set(x,y,z);
+    body.rotation.set(pitch,yaw,bank,order);
+    if(groundRealtimeVisuals)body.userData.realtimePose=true;
+    return;
+  }
+  const k=-Math.expm1(-GROUND_VISUAL_FOLLOW*dt),p=body.position;
+  const c=Math.cos(headingChange),s=Math.sin(headingChange),px=p.x*c-p.z*s-x,pz=p.x*s+p.z*c-z,py=p.y-y;
+  const d=Math.hypot(px,py,pz),carry=Math.min(1-k,d?GROUND_VISUAL_DRIFT/d:1);
+  p.set(x+px*carry,y+py*carry,z+pz*carry);
+  const r=body.rotation;
+  if(r.order!==order)r.reorder(order);
+  const oldYaw=r.y-headingChange;
+  r.set(r.x+groundWrap(pitch-r.x)*k,oldYaw+groundWrap(yaw-oldYaw)*k,r.z+groundWrap(bank-r.z)*k,order);
+}
+function groundFormationDraw(f,now,realDt=0,at=groundDisplayPosition(f),heading,previous=groundPreviousDraw(f)){
   const model=f.groundModel,data=model.userData,form=data.formation;
   // Legacy drawing/capture helpers can build a model without groundInitUnit.
   if(!data.last){data.last=f.pos.clone();data.movedAt=-Infinity;data.drawnAt=now;}
-  const dt=Math.max(0,now-data.drawnAt);data.drawnAt=now;
+  const dt=groundRealtimeVisuals?realDt:Math.max(0,now-data.drawnAt);data.drawnAt=now;
   if(data.last.distanceToSquared(f.pos)>1e-10)data.movedAt=now;
   if(!form||f.groundDrone){data.last.copy(f.pos);return;}
-  const a1=Math.atan2(f.heading.x,f.heading.z),c1=Math.cos(a1),s1=Math.sin(a1);
+  const a1=heading??groundDisplayHeading(f),c1=Math.cos(a1),s1=Math.sin(a1);
   const a0=data.drawYaw??a1;
   data.drawYaw=a1;data.last.copy(f.pos);
   if(groundAirSquad(f)){
     const {air,positions}=groundBodyPositions(f);
     form.bodies.forEach((body,i)=>{
-      const b=air.bodies[i],p=positions[i],x=p.x-f.pos.x,z=p.z-f.pos.z;
-      body.position.set(x*c1-z*s1,p.y-f.pos.y,x*s1+z*c1);
-      body.rotation.set(-b.pitch,b.yaw-a1,b.bank,'YXZ');
+      const b=air.bodies[i],p=groundDisplayBody(previous,'air',i,positions[i]),x=p.x-at.x,z=p.z-at.z;
+      const yaw=groundDisplayBodyAngle(previous,'air',i,3,b.yaw);
+      const pitch=groundDisplayBodyAngle(previous,'air',i,4,b.pitch),bank=groundDisplayBodyAngle(previous,'air',i,5,b.bank);
+      groundPresentBody(body,x*c1-z*s1,p.y-at.y,x*s1+z*c1,-pitch,yaw-a1,bank,'YXZ',dt,a1-a0);
       for(const moving of data.pose?.move[i]||[]){moving.position.copy(body.position);moving.rotation.copy(body.rotation);}
     });
     return;
@@ -2103,15 +2137,16 @@ function groundFormationDraw(f,now){
     const config=groundRuleSet().wasCombat.thrust;
     data.wasSwarming=!!track.swarm;
     form.bodies.forEach((body,i)=>{
-      const b=track.bodies[i],p=g.positions[i],x=p.x-f.pos.x,z=p.z-f.pos.z;
-      body.position.set(x*c1-z*s1,p.y-f.pos.y-GROUND_BODY_LIFT,x*s1+z*c1);
-      const {pitch,bank}=groundWasDrawThrust(body,p,b.yaw,now,config,b.boost);
-      body.rotation.set(track.aimedPass?b.pitch:pitch,b.yaw-a1,bank,'YXZ');
+      const b=track.bodies[i],p=groundDisplayBody(previous,'was',i,g.positions[i]),x=p.x-at.x,z=p.z-at.z;
+      const yaw=groundDisplayBodyAngle(previous,'was',i,3,b.yaw);
+      const {pitch,bank}=groundWasDrawThrust(body,p,yaw,groundRealtimeVisuals?groundVisualSec:now,config,b.boost);
+      const passPitch=groundDisplayBodyAngle(previous,'was',i,4,b.pitch);
+      groundPresentBody(body,x*c1-z*s1,p.y-at.y-GROUND_BODY_LIFT,x*s1+z*c1,track.aimedPass?passPitch:pitch,yaw-a1,bank,'YXZ',dt,a1-a0);
       body.userData.wasPassFiring=b.passFiring;
       body.userData.wasPassTarget=b.passTarget;
       body.userData.wasPassUnit=b.passUnit;
       body.userData.wasReverseFire=b.reverseFire;
-      body.userData.wasPlumePosition=p;
+      (body.userData.wasPlumePosition??=new THREE.Vector3()).copy(p);
     });
     return;
   }
@@ -2125,9 +2160,10 @@ function groundFormationDraw(f,now){
   if(!groundBodyCentered(f)){
     const g=groundBodyPositions(f);
     form.bodies.forEach((body,i)=>{
-      const p=g.positions[i]||g.positions[0],wx=p.x-f.pos.x,wz=p.z-f.pos.z;
-      body.position.x=wx*c1-wz*s1;body.position.z=wx*s1+wz*c1;body.position.y=0;
-      body.rotation.y=(g.yaws?.[i]??a1)-a1;body.rotation.x=0;body.rotation.z=0;
+      const p=groundDisplayBody(previous,'track',i,g.positions[i]||g.positions[0]);
+      const matched=!previous||previous.mode==='track'&&i<previous.count,base=matched?at:f.pos;
+      const wx=p.x-base.x,wz=p.z-base.z,yaw=groundDisplayBodyAngle(previous,'track',i,3,g.yaws?.[i]??a1);
+      groundPresentBody(body,wx*c1-wz*s1,0,wx*s1+wz*c1,0,yaw-a1,0,body.rotation.order,dt,a1-a0);
       for(const moving of data.pose?.move[i]||[]){moving.position.copy(body.position);moving.rotation.copy(body.rotation);}
     });
     return;
@@ -2137,17 +2173,20 @@ function groundFormationDraw(f,now){
   const march=targets.march,marchBodies=march?groundBodyPositions(f):null;
   form.bodies.forEach((body,i)=>{
     let target=targets[i];
-    if(body.rotation.order!=='XYZ')body.rotation.reorder('XYZ');
-    // 隊の向きが変わった分だけ体を逆に回し、世界では元の所に残す。
-    if(da){const x=body.position.x,z=body.position.z;body.position.x=x*cd-z*sd;body.position.z=x*sd+z*cd;body.rotation.y-=da;}
     if(march){
       const p=marchBodies.positions[i]||marchBodies.positions[0],wx=p.x-f.pos.x,wz=p.z-f.pos.z;
       target={...target,x:wx*c1-wz*s1,z:wx*s1+wz*c1,yaw:(p.yaw??marchBodies?.yaws?.[i]??a1)-a1};
     }
-    body.rotation.x*=1-k;
-    body.position.x+=(target.x-body.position.x)*k;body.position.y+=((target.y||0)-body.position.y)*k;body.position.z+=(target.z-body.position.z)*k;
-    body.rotation.y+=groundWrap(target.yaw-body.rotation.y)*k;
-    body.rotation.z+=((target.bank||0)-body.rotation.z)*k;
+    if(groundRealtimeVisuals)groundPresentBody(body,target.x,target.y||0,target.z,0,target.yaw,target.bank||0,'XYZ',dt,da);
+    else{
+      if(body.rotation.order!=='XYZ')body.rotation.reorder('XYZ');
+      // 隊の向きが変わった分だけ体を逆に回し、世界では元の所に残す。
+      if(da){const x=body.position.x,z=body.position.z;body.position.x=x*cd-z*sd;body.position.z=x*sd+z*cd;body.rotation.y-=da;}
+      body.rotation.x*=1-k;
+      body.position.x+=(target.x-body.position.x)*k;body.position.y+=((target.y||0)-body.position.y)*k;body.position.z+=(target.z-body.position.z)*k;
+      body.rotation.y+=groundWrap(target.yaw-body.rotation.y)*k;
+      body.rotation.z+=((target.bank||0)-body.rotation.z)*k;
+    }
     for(const moving of data.pose?.move[i]||[]){moving.position.copy(body.position);moving.rotation.copy(body.rotation);}
   });
 }
@@ -2364,7 +2403,7 @@ function groundBodyFire(f,primary,dt,aa=false){
     let hit=freeShot?.hit??groundBodyTarget(f,i,t,reach,aa,assignedPair);if(!hit)continue;
     if(mainDue){
       let weapon=groundDirectWeapon(f,t,aa,b,hit);
-      if(weapon.rounds){
+      if(weapon?.rounds){
         const roundsLeft=(rocket?.roundsLeft||weapon.rounds)-1;
         b.groundRocket={roundsLeft,readyAt:gameSec+(roundsLeft?weapon.roundInterval:weapon.reloadSec)};
         groundBodyDirectShot(f,i,t,hit,aa,weapon);
@@ -2379,6 +2418,8 @@ function groundBodyFire(f,primary,dt,aa=false){
         b[timer]=groundWeaponInterval(weapon,f);
         if(was&&weapon.wasCannon)f.groundWasPreferAA=true;
         groundBodyDirectShot(f,i,t,hit,aa,weapon);
+      }else if(!weapon&&b[timer]<=0){
+        b[timer]=groundRules(f).fireEvery;
       }
     }
     if(parallelDue&&t.alive){
@@ -2388,6 +2429,7 @@ function groundBodyFire(f,primary,dt,aa=false){
       if(!weapons.length&&!was)b[extraTimer]=groundRules(f).fireEvery;
       for(const weapon of weapons){
         if(!t.alive||shot.b&&!shot.b.alive)break;
+        if(!groundWeaponIsCarrier(f,b,weapon))continue;
         b[extraTimer]=groundWeaponInterval(weapon,f);
         if(was&&weapon.wasCannon)f.groundWasPreferAA=false;
         groundBodyDirectShot(f,i,t,shot,aa,weapon);
@@ -2402,7 +2444,7 @@ function groundPlatoonCount(f){
   const max=f.groundKind==='sea'?1:groundUnitRules(f,window.WOS_GROUND_RULES)?.maxPlatoons??4;
   return Math.max(1,Math.min(max,Math.round(+f.groundPlatoons)||1));
 }
-function groundInitUnit(f){
+function groundInitUnit(f,approaching=false){
   f.groundPlatoons=groundPlatoonCount(f);if(!f.groundPlatoonHp){f.hpPool*=f.groundPlatoons;f.groundPlatoonHp=true;}
   f.groundMaxHp=f.hpPool;
   const modelSpec=groundModelFor(f.groundKind==='sea'?'sea:'+(groundNavalModel(f)||f.type):f.groundKind,f.side||(f.team===1?'mars':'earth'));
@@ -2427,7 +2469,7 @@ function groundInitUnit(f){
   if(f.groundKind==='fighter'&&!groundTrainingEnemy(f)&&!groundStaticTarget(f))f.band='high';
   f.band=groundBands(f).includes(f.band)?f.band:groundBands(f)[0]; f.bandTo=null; f.bandLeft=0;
   // 兵科変更・追加で元の配置が通れなくなった時は、同じ出発点付近の通行可能なセルへ置く。
-  if(!groundPass(groundMapX(f.pos.x),groundMapY(f.pos.z),groundMoveKind(f))){
+  if(!approaching&&!groundPass(groundMapX(f.pos.x),groundMapY(f.pos.z),groundMoveKind(f))){
     const size=WOS_TERRAIN[op.ground].meta.cellKm;let best=null,dist=Infinity;
     for(let y=size/2;y<groundDimensions().heightKm;y+=size)for(let x=size/2;x<groundDimensions().widthKm;x+=size){
       if(!groundPass(x,y,groundMoveKind(f)))continue;const p=groundPoint(x,y),d=p.distanceToSquared(f.pos);if(d<dist){best=p;dist=d;}
@@ -2442,7 +2484,7 @@ function groundInitUnit(f){
   const spec=bodySpec;
   model.userData.groundShape=!!spec;
   if(spec){
-    const team=TEAM_COL[f.team],base=new THREE.MeshStandardMaterial({color:team.clone().multiplyScalar(.5),emissive:team,emissiveIntensity:.22,metalness:.35,roughness:.5,vertexColors:true});
+    const team=TEAM_COL[f.ally?2:f.team],base=new THREE.MeshStandardMaterial({color:team.clone().multiplyScalar(.5),emissive:team,emissiveIntensity:.22,metalness:.35,roughness:.5,vertexColors:true});
     const mat=base.clone(); base.dispose(); mat.transparent=true; mat.userData.baseOpacity=1;
     const special=groundVisualSpecialKeys(spec.key),geos=new Map([spec.key,...spec.move,...special].map(key=>[key,null]));
     // y: the table's lift of the shape before scaling (the sea assault carriers' waterline, docs/models.md 15.25)
@@ -2479,17 +2521,20 @@ function groundInitUnit(f){
     }
     if(model.userData.pose)model.userData.pose.rest=geo;
   }
-  else if(['fighter','attack','supportAircraft'].includes(f.groundKind)) groundAircraft(model,TEAM_COL[f.team]);
+  else if(['fighter','attack','supportAircraft'].includes(f.groundKind)) groundAircraft(model,TEAM_COL[f.ally?2:f.team]);
   else {
-    const src=f.groundKind==='was'?craftMeshes[f.team].was:shipMeshes[f.team][f.groundKind==='sea'?(groundNavalModel(f)||f.type):'cv'];
+    const colTeam=f.ally?2:f.team,src=f.groundKind==='was'?craftMeshes[colTeam].was:shipMeshes[colTeam][f.groundKind==='sea'?(groundNavalModel(f)||f.type):'cv'];
     const mat=src.material.clone(); mat.transparent=true; mat.userData.baseOpacity=1;
     const geo=f.groundKind==='was'?src.geometry.clone():shapeGeo(f.groundKind==='sea'?(groundNavalModel(f)||f.type):'cv');
     if(mat.vertexColors&&!geo.attributes.color)geo.setAttribute('color',new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count*3).fill(1),3));
     const mesh=new THREE.Mesh(geo,mat); mesh.scale.setScalar(f.groundKind==='was'?1:SHIP_SIZE[f.groundKind==='sea'?(groundNavalModel(f)||f.type):f.type]||f.scale); model.add(mesh);
   }
   groundSupplyInitUnit(f);
+  if(f.groundConvoy){f.dmg=0;f.range=0;f.stance='evade';f.groundAAEnabled=false;f.groundHoldFire=true;}
 }
 function groundInit(){
+  groundFirstContact=false;
+  groundSpeedAttention=false;
   groundFxReset();
   groundVisuals=new THREE.Group(); groundVisuals.scale.setScalar(1/GROUND_SCALE); groundBoard.add(groundVisuals);
   for(const f of fleets)groundInitUnit(f);
@@ -2534,29 +2579,41 @@ function groundSelectionDraw(f,picked,target=false){
   if(!ring.visible)return;
   ring.material.color.set(glow?0x7dffb0:0xffffff);ring.material.opacity=glow?.6+.35*Math.sin(performance.now()/1000*Math.PI*2):.95;
   const radius=Math.sqrt(f.ships.length)*1.35*(Number.isFinite(f.scale)?f.scale:.3)+2.5+(glow?.8:0),flat=ring.userData.flat,position=ring.geometry.attributes.position;
-  ring.position.set(f.pos.x,0,f.pos.z);
+  const at=groundDisplayPosition(f);
+  if(ring.position.x===at.x&&ring.position.z===at.z&&ring.userData.radius===radius&&ring.userData.bridgeRevision===groundBridgeRevision)return;
+  ring.userData.radius=radius;ring.userData.bridgeRevision=groundBridgeRevision;
+  ring.position.set(at.x,0,at.z);
   for(let i=0;i<position.count;i++){
     const x=flat[i*3]*radius,z=flat[i*3+2]*radius;
-    position.setXYZ(i,x,groundSurfaceHeight(f.pos.x+x,f.pos.z+z)+.15,z);
+    position.setXYZ(i,x,groundSurfaceHeight(at.x+x,at.z+z)+.15,z);
   }
   position.needsUpdate=true;ring.geometry.computeBoundingSphere();
 }
-function groundDraw(){
+function groundDraw(realDt,mix=1){
   if(!groundVisuals) return;
-  const picked=orderTargets(),now=gameSec,plumes=[];
+  if(groundRealtimeVisuals)groundVisualTick(realDt??0);
+  groundDrawMix=mix;
+  const now=mix===1?gameSec:groundDrawStepStart+(gameSec-groundDrawStepStart)*mix;
+  const picked=orderTargets(),plumes=[];
+  const animationTime=groundRealtimeVisuals?groundVisualSec:now;
   groundFxPlumesUsed=0;
   groundRangesDraw(picked);
   if(groundBridgeNoGo){groundBridgeNoGo.visible=groundBridgeNoGo.visible&&!over;groundBridgeNoGo.children.forEach(m=>m.material.opacity=.45+.15*Math.sin(performance.now()/1600*Math.PI*2));}
   const boardTargets=groundWorkAiming==='board'&&picked.length===1?groundBoardTargets(picked[0]):[];
   for(const f of fleets){
     groundSelectionDraw(f,picked.includes(f),boardTargets.includes(f));
-    const model=f.groundModel; if(!model)continue; model.visible=f.alive&&!f.embarked&&!groundAbsent(f)&&(f.team===0||groundSeenBy(0,f)||typeof revealMode!=='undefined'&&revealMode);
+    const model=f.groundModel; if(!model)continue; model.visible=f.alive&&!f.embarked&&(!!f.groundApproach||!groundAbsent(f)&&(f.team===0||groundSeenBy(0,f)||typeof revealMode!=='undefined'&&revealMode));
     const {pose,rig,special,formation,material}=model.userData;
-    if(special)for(const body of pose.stand){
+    if(pose)for(const body of pose.stand){
+      const flightPose=body.userData.wasFlightPose;
+      if(flightPose){body.quaternion.copy(flightPose);delete body.userData.wasFlightPose;}
       if(body.userData.baseYaw!==undefined){body.rotation.y=body.userData.baseYaw;delete body.userData.baseYaw;}
     }
-    groundFormationDraw(f,now);
-    const heading=Math.atan2(f.heading.x,f.heading.z);
+    const at=groundDisplayPosition(f),heading=groundDisplayHeading(f),previous=groundPreviousDraw(f);
+    model.position.copy(at); if(f.band==='ground'||f.groundKind==='was')model.position.y+=GROUND_BODY_LIFT; model.rotation.y=heading+(!model.userData.groundShape&&['fighter','attack','supportAircraft'].includes(f.groundKind)?Math.PI:0);
+    const prevDrawnAt=model.userData.drawnAt;
+    groundFormationDraw(f,now,Math.max(0,realDt??0),at,heading,previous);
+    const aimDt=Math.min(.1,Math.max(0,groundRealtimeVisuals?(realDt??0):now-(prevDrawnAt??now)));
     if(pose){
       // Orders can wait at obstacles; actual displacement also covers pursuit and aircraft.
       if(pose.last.distanceToSquared(f.pos)>1e-10)pose.movedAt=now;
@@ -2568,6 +2625,7 @@ function groundDraw(){
       const guarded=was&&groundWasGuard(f),guard=guarded||!!counter;
       const cyc=formation.spec.cycle||0,base=guard?cyc:0;
       const swarm=model.userData.wasSwarming;
+      const flyingWas=was&&groundWasBodyFlight(f),infantry=GROUND_INFANTRY_KINDS.has(f.groundKind);
       const duel=f.groundWasFlight?.dogfight;
       const combat=was?groundRuleSet().wasCombat:null;
       const thrust=combat?.thrust,calf=thrust?.calf;
@@ -2579,7 +2637,7 @@ function groundDraw(){
       const flashEvery=fastPass?combat.dogfight.pass.flashEverySec:combat?.swarmManeuvers.front.firePass.flashEverySec;
       pose.move.forEach((moves,i)=>{
         const b=f.bodies?.[i],alive=!f.bodies||!!b?.alive,body=pose.stand[i],walking=T?!!T.moving[i]:unit;
-        let aim=groundVisualKeepAim(f,b,now);
+        let aim=groundVisualKeepAim(b,animationTime);
         if(counter&&alive&&!aim&&!walking){
           const hit=groundBodyTarget(f,i,counter,groundAARange(f,counter),true);
           const from=hit?.from??f.pos,to=hit?.pos??counter.pos;
@@ -2587,45 +2645,51 @@ function groundDraw(){
         }
         const passFiring=swarm&&body.userData.wasPassFiring;
         const reverseFiring=!swarm&&!!body.userData.wasReverseFire;
-        const shooting=!(counter&&walking)&&(aim||passFiring||reverseFiring);
+        const flightLook=body.userData.wasDirectLook;
+        const passUnit=body.userData.wasPassUnit??f.fireTarget;
+        const passLook=alive&&passFiring&&passUnit?.alive&&groundWasPassLook(body,f,passUnit);
+        const holding=flyingWas&&(flightLook?.until>animationTime||body.userData.wasPassLook?.until>animationTime);
+        const shooting=!(counter&&walking)&&(aim||passFiring||reverseFiring||holding);
         const key=was?groundWasVisualPose(f,shooting,now-pose.slidAt<.4,guard):
           aim?.missile&&special?.has('hinfMsl')?'hinfMsl':groundVisualInfantryPose(formation.spec.key,aim);
+        if(alive&&(was||infantry))groundVisualBodyAimDraw(body,moves,shooting?aim:null,heading,aimDt,flyingWas);
         const moving=!key&&moves.length>0&&walking,clock=pose.clocks[i];
-        const at=moving?base+(clock.start+Math.floor(now/clock.stepSec+clock.phase))%(cyc||moves.length):-1;
+        const at=moving?base+(clock.start+Math.floor(animationTime/clock.stepSec+clock.phase))%(cyc||moves.length):-1;
         body.visible=!moving&&alive;
         if(special?.size)body.geometry=special.get(key)||pose.rest;
-        if(alive&&key&&aim&&(key==='wasFire'||key==='wasFlyFire'&&!groundWasBodyFlight(f))){
-          body.userData.baseYaw=body.rotation.y;
-          body.rotation.y=aim.yaw-heading;
+        if(flyingWas&&alive)groundWasFlightAimDraw(body,flightLook,passLook,animationTime,aimDt);
+        if(was&&!flyingWas){
+          if(alive)delete body.userData.wasBodyAim;
+          delete body.userData.wasDirectLook;
+          delete body.userData.wasPassLook;
         }
         if(alive&&thrust?.poses.includes(key)&&model.visible){
           plumes.push({body,boost:body.userData.wasThrust?.boost??0,config:thrust,transitionPower});
         }
-        if(alive&&model.visible&&f.fireTarget?.alive&&passFiring&&now-(body.userData.wasPassShotAt??-Infinity)>=flashEvery){
-          body.userData.wasPassShotAt=now;
-          groundWasPassFlash(body,f,body.userData.wasPassUnit??f.fireTarget,heading,now);
+        if(alive&&model.visible&&f.fireTarget?.alive&&passFiring&&animationTime-(body.userData.wasPassShotAt??-Infinity)>=flashEvery){
+          body.userData.wasPassShotAt=animationTime;
+          groundWasPassFlash(body,f,passUnit,now,passLook);
         }
         moves.forEach((body,j)=>body.visible=moving&&j===at&&alive);
       });
     }
     if(!pose&&formation)formation.bodies.forEach((body,i)=>{
       const b=f.bodies?.[i];body.visible=!f.bodies||!!b?.alive;
-      if(rig&&model.visible&&body.visible)groundVisualRigDraw(body,groundVisualKeepAim(f,b,now),heading,!!f.groundTrack?.moving[i]);
+      if(rig&&model.visible&&body.visible)groundVisualRigDraw(body,groundVisualKeepAim(b,animationTime),heading,aimDt);
     });
-    model.position.copy(f.pos); if(f.band==='ground'||f.groundKind==='was')model.position.y+=GROUND_BODY_LIFT; model.rotation.y=heading+(!model.userData.groundShape&&['fighter','attack','supportAircraft'].includes(f.groundKind)?Math.PI:0);
     const k=groundBandOpacity(f);
     if(material)material.opacity=material.userData.baseOpacity*k;
     else model.traverse(o=>{if(o.material)o.material.opacity=o.material.userData.baseOpacity*k;});
-    f.el.style.opacity=String(k*(f.team===1&&!f.seen&&!(typeof revealMode!=='undefined'&&revealMode)?.42:1)); // 表示を薄くしても選択と射撃の規則は変えない。
+    groundSetStyle(f.el,'opacity',String(k*(f.team===1&&!f.seen&&!(typeof revealMode!=='undefined'&&revealMode)?.42:1))); // 表示を薄くしても選択と射撃の規則は変えない。
     for(const s of f.ships)s.pos.copy(f.pos);
   }
   for(const f of fleets)if(f.groundDrone)groundDroneDraw(f,picked);
   for(const [band,grid] of Object.entries(groundGrids)) grid.material.opacity=groundView===band?.32:groundView==='all'?.08:.025;
   // 背中の表示を優先し、残りの枠で近くのふくらはぎを描く。
   plumes.sort((a,b)=>b.boost-a.boost);
-  for(const {body,config} of plumes)groundWasPlume(body,now,config);
-  for(const {body,config,transitionPower} of plumes)groundWasPlume(body,now,config,true,transitionPower);
-  groundFogDraw(); groundCaptureDraw(); groundHud();
+  for(const {body,config} of plumes)groundWasPlume(body,animationTime,config);
+  for(const {body,config,transitionPower} of plumes)groundWasPlume(body,animationTime,config,true,transitionPower);
+  groundFogDraw(); groundCaptureDraw(realDt!==undefined); groundHud();
   groundStrikeDraw(); groundFxDraw(now); groundTransportDraw(); groundSupplyDraw(); groundScriptDraw();
   if(typeof groundPlanDraw==='function')groundPlanDraw();
   if(typeof groundAirPatrolDraw==='function')groundAirPatrolDraw();
@@ -2640,24 +2704,27 @@ function groundRearPaced(f){
 }
 function groundDirectTarget(f){
   const target=f.order?.type==='attack'?f.order.target:null;
+  let ranges,permissionOnly;
   // 巡航同士と低高度からの撃ち下ろしは直射を使う。他の組み合わせは自動対空が届く場合、そちらで撃つ。
-  const canFire=t=>groundCanFire(f,t)&&(groundWasDuelDirect(f,t)||groundWasLowPassBands(f,t)||
+  const canFire=t=>groundCanFire(f,t,ranges??=groundFireRanges(f),permissionOnly??=groundPermissionOnly(f))&&(groundWasDuelDirect(f,t)||groundWasLowPassBands(f,t)||
     !(groundWasCruising(t)&&groundHasAirWeapon(f)&&groundAASolution(f,t)));
   if(target&&canFire(target))return target;
   if(f.groundAirPatrol){
     const patrolTarget=f.groundAirSquad?.target;
     return patrolTarget&&canFire(patrolTarget)?patrolTarget:null;
   }
-  return f.stance==='evade'||groundStaticTarget(f)?null:groundSelectEnemy(f,canFire);
+  return f.stance==='evade'||groundStaticTarget(f)?null:groundSelectEnemy(f,t=>t.team!==f.team&&groundSeenBy(f.team,t)&&canFire(t));
 }
+let groundSpeedAttention=false,groundFirstContact=false;
 function groundStep(dt){
   if(over) return;
   groundSupplyBefore(dt);
+  groundConvoyStep();
   // 案内をとばした後も、残った命令・追撃・射撃目標を毎回消す。
   for(const f of fleets)if(groundTrainingEnemy(f)){groundClearOrders(f);f.stance='evade';}
   groundStrikeStep(dt);
   groundTransportStep(dt);
-  groundUpdateSight();
+  groundUpdateSight(true);
   if(op.npc&&!op.groundDrill){
     if(typeof groundFrontKeepPlayer==='function')groundFrontKeepPlayer();
     npcGroundStep();
@@ -2665,6 +2732,7 @@ function groundStep(dt){
   if(typeof groundAirPatrolTick==='function')groundAirPatrolTick(dt);
   const movingFront=[[],[]],rear=[];
   for(const f of fleets){
+    if(f.alive&&f.groundApproach){groundStepMove(f,dt);continue;}
     if(!f.alive||f.groundDrone||f.embarked||groundAbsent(f)&&!f.groundAirTransit||groundScriptDescending(f)) continue;
     if(f.groundLastPos&&f.groundLastPos.distanceToSquared(f.pos)>1e-10)f.groundMovedAt=gameSec;
     if(f.groundLastPos)f.groundLastPos.copy(f.pos);
@@ -2693,7 +2761,7 @@ function groundStep(dt){
     groundStepMove(f,dt,battalion?front.filter(t=>battalion.companies.includes(t.companyId)):front);
   }
   for(const f of fleets)if(f.groundLastPos&&f.groundLastPos.distanceToSquared(f.pos)>1e-10){f.groundMovedAt=gameSec;f.groundLastPos.copy(f.pos);}
-  for(const f of fleets)if(f.alive&&f.bodies&&!groundAbsent(f))groundTrailMark(f);
+  for(const f of fleets)if(f.alive&&f.bodies&&(!groundAbsent(f)||f.groundApproach))groundTrailMark(f);
   // 体ごとの動きを、中隊が動いたあとの位置で進める（このあとの視界・射撃は進めた体の位置を使う）
   const wasRules=groundRuleSet().wasCombat,dogfights=groundWasDogfightStates(wasRules);
   for(const f of fleets)if(f.alive&&f.bodies){
@@ -2708,7 +2776,7 @@ function groundStep(dt){
   if(typeof groundDroneStep==='function')groundDroneStep(dt);
   groundBombStep();
   // 両軍とも全隊の移動後の視界を共有し、同じ視線・射程で撃つ。
-  groundUpdateSight();
+  groundUpdateSight(true);
   groundInfraredStep();
   // W.A.S. の目標を射撃前にそろえ、処理順によって最初の一撃の回避が変わらないようにする。
   for(const f of fleets)if(f.groundKind==='was'){
@@ -2763,6 +2831,7 @@ function groundStep(dt){
 }
 
 function groundStepMove(f,dt,front){
+  if(f.groundApproach){groundScriptApproachStep(f,dt);return;}
   // 進撃中に撃てる敵がいれば自動交戦の隊は停止し、命令優先の隊は進む。fireTarget は前のステップの値。
   const advanceHold=f.order?.groundAdvance&&f.stance==='engage'&&f.fireTarget?.alive&&groundAnyBodyCanFire(f,f.fireTarget);
   if(f.order?.type==='move'&&!advanceHold&&groundFollow(f,dt,front)){
@@ -2780,7 +2849,7 @@ function groundStepMove(f,dt,front){
   const target=f.order?.type==='attack'?f.order.target:null;
   if(target&&(!target.alive||!f.order.groundFrontEngage&&!groundSeenBy(f.team,target))){f.order=null;dropArrow(f.arrow);f.arrow=null;nextOrder(f);}
   // 射程の8割より遠いか、射線・弾道が通らず撃てないあいだは近づく。W.A.S. は直接射撃で撃てるまで。
-  else if(target&&groundSeenBy(f.team,target)&&groundEngagementRange(f,target)>0&&(groundDistanceTo(f,target)>groundEngagementRange(f,target)*.8||!groundFireMode(f,target)||!groundAnyBodyCanFire(f,target))){
+  else if(target&&!f.order.groundHoldPosition&&groundSeenBy(f.team,target)&&groundEngagementRange(f,target)>0&&(groundDistanceTo(f,target)>groundEngagementRange(f,target)*.8||!groundFireMode(f,target)||!groundAnyBodyCanFire(f,target))){
     f.groundChaseT=(f.groundChaseT||0)-dt;
     if(f.groundChaseT<=0){f.order.path=groundPath(f.pos,target.pos,groundMoveKind(f));f.groundChaseT=.5;}
     if(f.order.path&&(!op.npc||npcGroundHoldChase(f,target)))groundFollow(f,dt,front);
@@ -2792,7 +2861,7 @@ function groundSelectEnemy(f,eligible,canCounter){
   const counters=window.WOS_DATA?.npc?.counters?.ground[f.groundKind];
   let target=null,bestDistance=Infinity,bestCounter=false;
   for(const t of fleets){
-    if(!eligible(t))continue;
+    if(t.groundConvoy||!eligible(t))continue;
     const counter=!!counters?.includes(t.groundKind)&&(!canCounter||canCounter(f,t)),distance=groundDistanceTo(f,t);
     if(!target||counter&&!bestCounter||counter===bestCounter&&distance<bestDistance){
       target=t;bestDistance=distance;bestCounter=counter;
@@ -2829,23 +2898,44 @@ function groundHasAirWeapon(f){
   const weapons=f?.weapons??groundUnitRules(f)?.weapons;
   return !!weapons?.some(w=>w.air);
 }
+function groundWeaponIsCarrier(f,shooter,weapon){
+  const every=weapon?.carriersEvery;
+  if(!(every>1)||!shooter||!f?.bodies)return true;
+  if(!shooter.alive)return false;
+  const idx=f.bodies.indexOf(shooter);
+  if(idx<0)return false;
+  const offset=((weapon.carrierOffset??0)%every+every)%every;
+  const rankOf=k=>((k-offset)%every+every)%every;
+  const myRank=rankOf(idx);
+  let alive=0,ahead=0;
+  for(let k=0;k<f.bodies.length;k++){
+    if(!f.bodies[k].alive)continue;
+    alive++;
+    if(k!==idx){
+      const r=rankOf(k);
+      if(r<myRank||r===myRank&&k<idx)ahead++;
+    }
+  }
+  return ahead<Math.ceil(alive/every);
+}
 function groundDirectWeapon(f,t,aa=false,shooter=null,hit=null){
   const ctx=groundWeaponContext(f,t,aa,hit);
   const weapons=f.weapons??groundUnitRules(f,ctx.rules)?.weapons;
   // 地上用の表に対空武器がない場合は既存の対空火力を使う。
   const fallback={power:f.dmg*(f.groundKind==='mobileAA'&&ctx.air?ctx.rules.combat.mobileAAAir:1),armorFactor:1,morale:1};
   if(!weapons)return fallback;
-  let best=null,bestDamage=-Infinity;
+  let best=null,bestDamage=-Infinity,skippedCarrier=false;
   for(const w of weapons){
     if(ctx.air&&!w.air&&w.airFactor==null||!ctx.air&&w.airOnly||t.groundDrone&&!ctx.air&&w.air)continue;
     if(!ctx.air&&w.parallel)continue;
+    if(!groundWeaponIsCarrier(f,shooter,w)){skippedCarrier=true;continue;}
     if(w.rounds&&shooter?.groundRocket?.readyAt>gameSec+1e-8)continue;
     if(w.limitedAmmo&&!(shooter?groundMissileReady(shooter):f.bodies?.some(groundMissileReady)))continue;
     const candidate=groundWeaponEvaluate(w,ctx);
-    const damage=candidate.power*candidate.armorFactor*(aa?w.airFactor??1:1);
+    const damage=candidate.power*candidate.armorFactor*(aa?w.airFactor??1:1)/(w.carriersEvery>1?w.carriersEvery:1);
     if(damage>bestDamage){best=candidate;bestDamage=damage;}
   }
-  return best??fallback;
+  return best??(skippedCarrier?null:fallback);
 }
 function groundParallelWeapons(f,t,aa=false,hit=null){
   const ctx=groundWeaponContext(f,t,aa,hit);
@@ -2867,7 +2957,9 @@ function groundParallelWeapons(f,t,aa=false,hit=null){
 function groundFireDirect(f,t,share,aa=false,body=null,weapon=groundDirectWeapon(f,t,aa)){
   // groundFactor: 地上の的（空にいない的）を撃つときの倍率。自走対空砲の35 mm は0.5（ユーザー決定 2026-11-29）
   const factor=aa?weapon.airFactor??1:!groundAirTarget(t)?weapon.groundFactor??1:1;
-  const raw=weapon.damagePerBody??weapon.power*groundFireFactor(f,t,aa)*groundSupplyAttackFactor(f)*share*factor;
+  // 個体なしの集約射撃では、個体ごとの担当判定の代わりに担当の割合を掛ける。
+  const shotShare=f.bodies?share:share/(weapon.carriersEvery??1);
+  const raw=weapon.damagePerBody??weapon.power*groundFireFactor(f,t,aa)*groundSupplyAttackFactor(f)*shotShare*factor;
   damage(t,raw,f,null,body,weapon);
 }
 function groundTerrainCover(t){
@@ -2953,17 +3045,27 @@ let groundSites=[], groundTerritory=null;
 function groundCanCapture(f){ return ['infantry','was'].includes(f.groundKind)&&groundCaptureCounts(f); }
 function groundCaptureCounts(f){ return !groundAbsent(f)&&!groundScriptDescending(f)&&f.alive&&f.hpPool>0&&f.band==='ground'&&!groundWasFlying(f)&&groundBands(f).includes('ground')&&f.groundKind!=='sea'&&!f.embarked&&!f.groundRout&&(!groundSupplyActive()||f.groundMorale!==0); }
 /* 拠点の占領の点（ユーザー決定 2026-11-20）: 1隊で占領できる兵科（強化歩兵・地上の W.A.S.）は1点、ほかの占領に数える隊は
-   1/capture.group 点（0.5点）。円の中の点の多い軍が優勢。占領が進むのは優勢で1点以上のときだけ（戦車1隊の0.5点では進まない）。 */
+   1/capture.group 点（0.5点）。占拠範囲内の点の多い軍が優勢。占領が進むのは優勢で1点以上のときだけ（戦車1隊の0.5点では進まない）。 */
+function groundCaptureIncludes(s,x,y){
+ return s.area?groundSiteAreaContains(s.area,x,y):Math.hypot(x-s.x,y-s.y)<=s.captureRadius/GROUND_SCALE;
+}
 function groundCapturePoints(s,team){
   let points=0;const part=1/groundRuleSet().capture.group;
   for(const f of fleets){
-    if(f.team!==team||groundDistanceTo(f,s)>s.captureRadius)continue;
+    if(f.team!==team)continue;
+    const inside=s.area?groundCaptureIncludes(s,groundMapX(f.pos.x),groundMapY(f.pos.z)):groundDistanceTo(f,s)<=s.captureRadius;
+    if(!inside)continue;
     if(groundCanCapture(f))points+=1;else if(groundCaptureCounts(f))points+=part;
   }
   return points;
 }
 function groundCapturePresent(s,team){return groundCapturePoints(s,team)>=1-1e-9;}
 function groundCaptureSeconds(s,owner=s.owner){return owner===null?groundRuleSet().capture.neutralSeconds:s.captureSec;}
+function groundSetSiteOwner(s,team){
+  if(s.owner!==team&&(s.owner===0||team===0))groundSpeedAttention=true;
+  s.owner=team;
+  s.progress=[0,0];
+}
 // 途中の占領は残り続けない（ユーザー決定 2026-11-15）: 持ち主が踏むとすぐ戻り、いない軍の進みは、離れて decayDelay 秒たつと
 // 占領と同じ速さで減る（道路の端をかすめて一瞬出入りしただけでは減らさない）。視界の外で「中断」と見たままの進みも、
 // 同じ速さで減ったものとして見せる。拠点と道路で共通。true なら占領は進まない。
@@ -2997,13 +3099,13 @@ function groundCaptureStep(dt){
       if(s.progress[other]>0){s.progress[other]=Math.max(0,s.progress[other]-step);continue;}
       if(team===s.owner)continue;
       const seconds=groundCaptureSeconds(s);s.progress[team]=Math.min(seconds,s.progress[team]+step);
-      if(s.progress[team]>=seconds-1e-8){s.owner=team;s.progress=[0,0];}
+      if(s.progress[team]>=seconds-1e-8)groundSetSiteOwner(s,team);
       continue;
     }
     if(groundCaptureDecay(s,team,dt)) continue;
     const seconds=groundCaptureSeconds(s);
     s.progress[team]=Math.min(seconds,s.progress[team]+dt);
-    if(s.progress[team]>=seconds-1e-8){ s.owner=team; s.progress=[0,0]; }
+    if(s.progress[team]>=seconds-1e-8)groundSetSiteOwner(s,team);
   }
   groundScriptStep(dt);
 }
@@ -3018,20 +3120,31 @@ function groundCaptureInit(){
     el.querySelector('b').textContent=site.name; labelsEl.appendChild(el);
     return {...site,owner:spec.owner,contested:false,pos:groundPoint(site.x,site.y),captureRadius:(spec.radiusKm??rules.radiusKm)*GROUND_SCALE,captureSec:spec.captureSec??rules.seconds,progress:[0,0],el};
   });
-  // 占拠できる小円。影響範囲の大きな円とは別。
+  // 多角形の拠点は占拠と陣地の境界を共有。円の拠点は従来の占拠半径を使う。
   for(const s of groundSites){
     const points=[];
-    for(let i=0;i<96;i++){const a=i/96*Math.PI*2,x=s.pos.x+Math.cos(a)*s.captureRadius,z=s.pos.z+Math.sin(a)*s.captureRadius;points.push(new THREE.Vector3(x,groundSurfaceHeight(x,z)+.18,z));}
+    if(s.area){
+      for(let i=0;i<s.area.length;i++){
+        const a=s.area[i],b=s.area[(i+1)%s.area.length],steps=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/.18));
+        for(let j=0;j<steps;j++){
+          const x=groundWorldX(a[0]+(b[0]-a[0])*j/steps),z=groundWorldZ(a[1]+(b[1]-a[1])*j/steps);
+          points.push(new THREE.Vector3(x,groundSurfaceHeight(x,z)+.18,z));
+        }
+      }
+    }else for(let i=0;i<96;i++){const a=i/96*Math.PI*2,x=s.pos.x+Math.cos(a)*s.captureRadius,z=s.pos.z+Math.sin(a)*s.captureRadius;points.push(new THREE.Vector3(x,groundSurfaceHeight(x,z)+.18,z));}
     const ring=new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color:0xcad1c5,transparent:true,opacity:.9,depthWrite:false}));
     ring.renderOrder=5;groundVisuals.add(ring); s.ring=ring;
   }
-  const canvas=document.createElement('canvas'),pixelScale=Math.min(10,480/Math.max(d.meta.widthKm,d.meta.heightKm));canvas.width=Math.round(d.meta.widthKm*pixelScale);canvas.height=Math.round(d.meta.heightKm*pixelScale);
+  const canvas=document.createElement('canvas'),maxKm=Math.max(d.meta.widthKm,d.meta.heightKm);
+  const legacyScale=Math.min(10,480/maxKm),smooth=d.scenery?.smoothTerritory;
+  const pixelScale=smooth?Math.max(legacyScale,Math.min(24,2304/maxKm)):legacyScale;
+  canvas.width=Math.round(d.meta.widthKm*pixelScale);canvas.height=Math.round(d.meta.heightKm*pixelScale);
   const texture=new THREE.CanvasTexture(canvas), geometry=new THREE.PlaneBufferGeometry(d.meta.widthKm,d.meta.heightKm,groundMeshGrid().segmentsX,groundMeshGrid().segmentsZ);
   geometry.rotateX(-Math.PI/2); const p=geometry.attributes.position;
   for(let i=0;i<p.count;i++)p.setY(i,groundElevation(p.getX(i)+d.meta.widthKm/2,d.meta.heightKm/2-p.getZ(i))/GROUND_SCALE+.025);
   const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide}));
   mesh.renderOrder=4; groundBoard.add(mesh);
-  groundTerritory={canvas,texture,mesh,key:null,sections:groundRoadSections(d.objects.roads,groundSites)};
+  groundTerritory={canvas,texture,mesh,key:null,smooth,legacyScale,sections:groundRoadSections(d.objects.roads,groundSites)};
 }
 // 道路を通過する拠点で区切り、区間の中点までをそれぞれの拠点に結ぶ（見本案C）。
 function groundRoadSections(roads,sites){
@@ -3066,7 +3179,7 @@ function groundInfluenceAt(x,y,cache=null){
     if(!c||c.terrain!==d||c.grid!==grid||c.cells!==grid.cells||c.cols!==grid.cols||c.rows!==grid.rows||c.cellKm!==d.meta.cellKm||
       c.board!==d.display.board||c.sea!==d.water.sea||c.sites!==groundSites||c.net!==net||c.active!==active||
       c.sections!==sections||c.sources!==sources||c.roadWidth!==groundRuleSet().capture.roadWidthKm||
-      c.siteGeometry.length!==groundSites.length||c.siteGeometry.some((v,i)=>v.ref!==groundSites[i]||v.x!==v.ref.x||v.y!==v.ref.y||v.r!==v.ref.radiusKm)||
+      c.siteGeometry.length!==groundSites.length||c.siteGeometry.some((v,i)=>v.ref!==groundSites[i]||v.x!==v.ref.x||v.y!==v.ref.y||v.r!==v.ref.radiusKm||v.area!==v.ref.area)||
       c.sourceRefs.length!==sources.length||c.sourceRefs.some((v,i)=>v.ref!==sources[i]||v.path!==v.ref.path)){
       const floor=Math.floor,min=Math.min,max=Math.max,siteBins=new Map(),roadBins=new Map(),
         roadLimit=groundRuleSet().capture.roadWidthKm/2+(active&&net?1e-8:0);
@@ -3077,21 +3190,28 @@ function groundInfluenceAt(x,y,cache=null){
           if(list[list.length-1]!==ref)list.push(ref);
         }
       };
-      for(const site of groundSites){const r=site.radiusKm+1e-8;add(siteBins,site,site.x-r,site.y-r,site.x+r,site.y+r);}
+      for(const site of groundSites){
+        if(site.area){
+          const xs=site.area.map(p=>p[0]),ys=site.area.map(p=>p[1]);
+          add(siteBins,site,min(...xs)-1e-8,min(...ys)-1e-8,max(...xs)+1e-8,max(...ys)+1e-8);
+        }else{
+          const r=site.radiusKm+1e-8;add(siteBins,site,site.x-r,site.y-r,site.x+r,site.y+r);
+        }
+      }
       for(const source of sources)for(let i=1;i<source.path.length;i++){
         const a=source.path[i-1],b=source.path[i],r=roadLimit+1e-8;
         add(roadBins,source,min(a[0],b[0])-r,min(a[1],b[1])-r,max(a[0],b[0])+r,max(a[1],b[1])+r);
       }
       groundInfluenceCache={terrain:d,grid,cells:grid.cells,cols:grid.cols,rows:grid.rows,cellKm:d.meta.cellKm,
         board:d.display.board,sea:d.water.sea,sites:groundSites,net,active,sections,sources,roadWidth:groundRuleSet().capture.roadWidthKm,
-        siteGeometry:groundSites.map(ref=>({ref,x:ref.x,y:ref.y,r:ref.radiusKm})),sourceRefs:sources.map(ref=>({ref,path:ref.path})),
+        siteGeometry:groundSites.map(ref=>({ref,x:ref.x,y:ref.y,r:ref.radiusKm,area:ref.area})),sourceRefs:sources.map(ref=>({ref,path:ref.path})),
         siteBins,roadBins,roadLimit,supply:!!(active&&net)};
     }
     cache=groundInfluenceCache;
   }
   if(x===null&&y===null)return cache; // Paint validates geometry without a spatial query.
   const key=Math.floor(x)+','+Math.floor(y);let site=null,weight=Infinity;
-  for(const s of cache.siteBins.get(key)||[]){const ratio=Math.hypot(x-s.x,y-s.y)/s.radiusKm;if(ratio<=1&&ratio<weight){site=s;weight=ratio;}}
+  for(const s of cache.siteBins.get(key)||[]){const ratio=groundSiteRatio(s,x,y);if(ratio<=1&&ratio<weight){site=s;weight=ratio;}}
   if(site)return site;
   let distance=cache.roadLimit;
   for(const source of cache.roadBins.get(key)||[]){const dist=groundDistance(x,y,source.path);if(dist<distance){site=cache.supply?source:source.site;distance=dist;}}
@@ -3100,10 +3220,96 @@ function groundInfluenceAt(x,y,cache=null){
 // 拠点のモザイクのマスの大きさ（km。ユーザー 2026-11-20「モザイクは一つ一つ大きめでも構いません（建物と同じかそれ以上）」。町の建物は0.1〜0.2km。仮）
 const GROUND_MOSAIC_KM=.8;
 function groundTerritoryCellHash(x,y){let h=Math.imul(x,374761393)+Math.imul(y,668265263)|0;h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967296;}
+const GROUND_TERRITORY_COLORS=[[75,160,225],[230,85,72],[160,168,165],[238,225,183]];
+function groundTerritoryMosaic(site){
+  const [blue,red]=site.knownProgress||[0,0],sec=groundCaptureSeconds(site,site.knownOwner);
+  return {blue:site.knownOwner===0?0:blue/sec,red:site.knownOwner===1?1:1-red/sec,owner:site.knownOwner??2};
+}
+// 線分の近くだけを走査。中心線からの距離で丸い継ぎ目と先端を描き、重なりは最短の道を優先する。
+// 配置が変わったときだけ距離を測り直し、占領色が変わったときは該当画素だけ塗り直す。
+function groundSmoothTerritory(t,spatial,key){
+  const {width,height}=t.canvas,{widthKm:W,heightKm:H}=spatial.terrain.meta;
+  const sx=width/W,sy=height/H,roadCount=spatial.sources.length;
+  let pixels=groundTerritoryPixels;
+  if(!pixels||pixels.spatial!==spatial||pixels.territory!==t){
+    const members=new Uint16Array(width*height),distances=new Float64Array(members.length);
+    const feather=1/Math.min(sx,sy),reach=spatial.roadLimit+feather;
+    const visit=(x0,y0,x1,y1,range,at)=>{
+      const bottom=Math.max(0,Math.floor((H-y1)*sy)),top=Math.min(height-1,Math.floor((H-y0)*sy));
+      for(let py=bottom;py<=top;py++){
+        const y=H-(py+.5)/sy,[lo,hi]=range?range(y):[x0,x1];
+        const left=Math.max(0,Math.floor(lo*sx)),right=Math.min(width-1,Math.floor(hi*sx));
+        for(let px=left;px<=right;px++)at((px+.5)/sx,y,py*width+px);
+      }
+    };
+    spatial.sources.forEach(({path},source)=>{
+      for(let j=1;j<path.length;j++){
+        const [ax,ay]=path[j-1],[bx,by]=path[j],dx=bx-ax,dy=by-ay,len2=dx*dx+dy*dy;
+        if(!len2)continue;
+        const clamp=v=>Math.max(0,Math.min(1,v));
+        const range=y=>{
+          const a=ax+dx*(dy?clamp((y-reach-ay)/dy):0),b=ax+dx*(dy?clamp((y+reach-ay)/dy):1);
+          return [Math.min(a,b)-reach,Math.max(a,b)+reach];
+        };
+        visit(0,Math.min(ay,by)-reach,0,Math.max(ay,by)+reach,range,(x,y,i)=>{
+          const u=clamp(((x-ax)*dx+(y-ay)*dy)/len2),dist=(x-ax-dx*u)**2+(y-ay-dy*u)**2;
+          if(dist>=reach*reach||(members[i]&&dist>=distances[i]))return;
+          members[i]=source+1;distances[i]=dist;
+        });
+      }
+    });
+    spatial.siteGeometry.forEach(({ref,x,y,r,area},site)=>{
+      const xs=area?area.map(p=>p[0]):[x-r,x+r],ys=area?area.map(p=>p[1]):[y-r,y+r];
+      visit(Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys),null,(x,y,i)=>{
+        const ratio=groundSiteRatio(ref,x,y);
+        if(ratio>1||(members[i]>roadCount&&ratio>=distances[i]))return;
+        members[i]=roadCount+site+1;distances[i]=ratio;
+      });
+    });
+    const indices=new Uint32Array(members.reduce((count,member)=>count+(member!==0),0));
+    const sources=new Uint16Array(indices.length),coverage=new Uint8Array(indices.length);
+    for(let i=0,j=0;i<members.length;i++)if(members[i]){
+      indices[j]=i;sources[j]=members[i]-1;
+      coverage[j++]=members[i]>roadCount?255:Math.round(255*Math.min(1,(reach-Math.sqrt(distances[i]))/(2*feather)));
+    }
+    const ctx=t.canvas.getContext('2d'),img=ctx.createImageData(width,height);
+    const noise=new Float64Array(indices.length),stripes=new Uint8Array(indices.length);
+    // 元の描画と同じマス割りと乱数。高精細化はモザイクの大きさに影響しない。
+    const oldW=Math.round(W*t.legacyScale),oldH=Math.round(H*t.legacyScale);
+    const cell=Math.max(1,Math.round(GROUND_MOSAIC_KM*oldW/W));
+    for(let j=0;j<indices.length;j++){
+      const i=indices[j],px=(i%width+.5)*oldW/width,py=(Math.floor(i/width)+.5)*oldH/height;
+      noise[j]=groundTerritoryCellHash(Math.floor(px/cell),Math.floor(py/cell));
+      stripes[j]=Number((px+py)%12<3);
+    }
+    pixels=groundTerritoryPixels={spatial,territory:t,indices,sources,coverage,ctx,img,noise,stripes};
+  }else if(t.key===key)return;
+  const {ctx,img,noise,stripes}=pixels,raw=img.data;
+  const siteColors=new Map(groundSites.map(site=>[site,groundTerritoryMosaic(site)]));
+  const styles=spatial.sources.map(source=>{
+    const known=spatial.supply?(source.circle||source):source.site;
+    return siteColors.get(known)||{owner:known.knownOwner??2,stripe:known.knownContested};
+  }).concat([...siteColors.values()]);
+  for(let j=0;j<pixels.indices.length;j++){
+    const i=pixels.indices[j],style=styles[pixels.sources[j]],stripe=style.stripe&&stripes[j];
+    let owner=stripe?3:style.owner;
+    if(style.blue>0||style.red<1)owner=noise[j]<style.blue?0:noise[j]>=style.red?1:owner;
+    const [r,g,b]=GROUND_TERRITORY_COLORS[owner],k=i*4;
+    raw[k]=r;raw[k+1]=g;raw[k+2]=b;raw[k+3]=Math.round((stripe?190:102)*pixels.coverage[j]/255);
+  }
+  const path=poly=>{
+    for(const [i,[x,y]] of poly.entries())i?ctx.lineTo(x*sx,(H-y)*sy):ctx.moveTo(x*sx,(H-y)*sy);
+  };
+  ctx.putImageData(img,0,0);ctx.save();ctx.globalCompositeOperation='destination-out';
+  ctx.beginPath();path([[0,0],[W,0],[W,H],[0,H]]);path(spatial.board);ctx.fill('evenodd');
+  ctx.beginPath();path(spatial.sea);ctx.fill();ctx.restore();
+  t.texture.needsUpdate=true;t.key=key;
+}
 function groundPaintTerritory(){
   const t=groundTerritory;if(!t)return;
   // Validate once per paint, not once per pixel. Bridge state does not change spatial membership.
   const spatial=groundInfluenceAt(null,null),key=groundSites.map(s=>`${s.knownOwner}:${(s.knownProgress||[0,0]).map(p=>Math.round(p/groundCaptureSeconds(s,s.knownOwner)*50)).join(',')}`).join('|')+'/'+(groundSupplyActive()?groundSupplyNet?.edges.map(e=>`${e.knownOwner}:${e.knownContested}`).join('|'):'');
+  if(t.smooth){groundSmoothTerritory(t,spatial,key);return;}
   const width=t.canvas.width,height=t.canvas.height,d=WOS_TERRAIN[op.ground];
   let pixels=groundTerritoryPixels;
   const rebuild=!pixels||pixels.spatial!==spatial||pixels.territory!==t;
@@ -3118,7 +3324,7 @@ function groundPaintTerritory(){
     }
     pixels=groundTerritoryPixels={spatial,territory:t,mask,members};
   }
-  const ctx=t.canvas.getContext('2d'),img=ctx.createImageData(width,height),raw=img.data,colors=[[75,160,225],[230,85,72],[160,168,165]];
+  const ctx=t.canvas.getContext('2d'),img=ctx.createImageData(width,height),raw=img.data,colors=GROUND_TERRITORY_COLORS;
   const sites=new Set(groundSites),cell=Math.max(1,Math.round(GROUND_MOSAIC_KM*width/d.meta.widthKm));
   for(let py=0;py<height;py++)for(let px=0;px<width;px++){
     const i=py*width+px,s=pixels.members[i];if(pixels.mask[i]!==2||!s)continue;
@@ -3134,19 +3340,42 @@ function groundPaintTerritory(){
   }
   ctx.putImageData(img,0,0);t.texture.needsUpdate=true;t.key=key;
 }
-function groundCaptureDraw(){
-  groundRememberTerritory();groundPaintTerritory();groundRoadLabelsDraw();
+const groundSiteProject=new THREE.Vector3();
+const groundSiteView=new THREE.Matrix4(),groundSiteProjection=new THREE.Matrix4();
+let groundSiteViewWidth=0,groundSiteViewHeight=0;
+function groundCaptureDraw(throttle=false){
+  groundRememberTerritory(throttle);groundPaintTerritory();groundRoadLabelsDraw();
+  if(!groundSites.length)return;
+  const width=typeof W==='undefined'?0:W,height=typeof H==='undefined'?0:H;
+  const moved=!groundSiteView.equals(camera.matrixWorldInverse)||!groundSiteProjection.equals(camera.projectionMatrix)||
+    groundSiteViewWidth!==width||groundSiteViewHeight!==height;
+  if(moved){
+    groundSiteView.copy(camera.matrixWorldInverse);groundSiteProjection.copy(camera.projectionMatrix);
+    groundSiteViewWidth=width;groundSiteViewHeight=height;
+  }
   for(const s of groundSites){
-    const color=s.knownOwner===0?'#8bdfff':s.knownOwner===1?'#ff998b':'#cad1c5',p=proj(s.pos.clone().add(new THREE.Vector3(0,1,0)));
-    s.ring.material.color.set(color); s.el.style.color=color;
-    /* 札は占拠の円の画面でいちばん上の点より上に置き、円の中の部隊を隠さない（ユーザー 2026-11-14「拠点のラベルが大きく、場所が低い」） */
-    const ringPos=s.ring.geometry.attributes.position;let top=p.y;
-    for(let i=0;i<ringPos.count;i+=6){const q=proj(new THREE.Vector3(ringPos.getX(i),ringPos.getY(i),ringPos.getZ(i)));if(q.z<=1)top=Math.min(top,q.y);}
-    s.el.style.visibility=p.z>1?'hidden':'visible'; s.el.style.transform=`translate(${p.x}px,${top-6}px) translate(-50%,-100%)`;
-    const owner=s.knownOwner===0?'地球連合':s.knownOwner===1?'惑星共和国':'中立',progress=(s.knownProgress||[0,0]).map(n=>Math.floor(n/groundCaptureSeconds(s,s.knownOwner)*100));
-    // 青と赤の進み具合は札のゲージで見せ、文字には出さない（札を小さくするため）。
-    s.el.querySelector('small').textContent=`${s.knownOwner!==null&&s.knownOwner!==undefined&&Object.values(op.groundHQ||{}).includes(s.id)?'本営 / ':''}${owner} / ${groundSiteReadout(s)}${groundSupplyActive()&&s.owner===0&&s.knownOwner===0?' / '+(groundSupplyAt({pos:s.pos,team:0}).rate===1?'接続':groundSupplyAt({pos:s.pos,team:0}).rate===.5?'半速':'切断'):''}`;
-    s.el.querySelectorAll('i').forEach((bar,i)=>bar.style.width=`${progress[i]}%`);
+    const color=s.knownOwner===0?'#8bdfff':s.knownOwner===1?'#ff998b':'#cad1c5';
+    if(s.drawnColor!==color){s.drawnColor=color;s.ring.material.color.set(color);s.el.style.color=color;}
+    if(moved||!s.labelProjected){
+      // 札は占領円の上辺にそろえる。カメラと画面が同じなら頂点の投影も同じ。
+      const p=proj(groundSiteProject.copy(s.pos).setY(s.pos.y+1));
+      const ring=s.ring.geometry.attributes.position;let top=p.y;
+      for(let i=0;i<ring.count;i+=s.area?1:6){
+        const q=proj(groundSiteProject.fromBufferAttribute(ring,i));
+        if(q.z<=1)top=Math.min(top,q.y);
+      }
+      groundSetStyle(s.el,'visibility',p.z>1?'hidden':'visible');
+      groundSetStyle(s.el,'transform',`translate(${p.x}px,${top-6}px) translate(-50%,-100%)`);
+      s.labelProjected=true;
+    }
+    const owner=s.knownOwner===0?'地球連合':s.knownOwner===1?'惑星共和国':'中立';
+    const supplied=groundSupplyActive()&&s.owner===0&&s.knownOwner===0;
+    const rate=supplied?groundSupplyAt({pos:s.pos,team:0}).rate:0;
+    const hq=s.knownOwner!=null&&Object.values(op.groundHQ||{}).includes(s.id);
+    groundSetText(s.readout??=s.el.querySelector('small'),`${hq?'本営 / ':''}${owner} / ${groundSiteReadout(s)}${supplied?' / '+(rate===1?'接続':rate===.5?'半速':'切断'):''}`);
+    const seconds=groundCaptureSeconds(s,s.knownOwner);
+    const bars=s.bars??=s.el.querySelectorAll('i');
+    for(let i=0;i<bars.length;i++)groundSetStyle(bars[i],'width',`${Math.floor((s.knownProgress?.[i]??0)/seconds*100)}%`);
   }
 }
 
@@ -3297,7 +3526,7 @@ function groundRangesDraw(list){
       if(result.done){groundRangeSetPoints(job.line,result.value);v.jobs.shift();}
     }
     if(v.jobs&&!v.jobs.length)v.jobs=null;if(v.jobs)pending++;
-    const p=proj(new THREE.Vector3(f.pos.x,groundSurfaceHeight(f.pos.x,f.pos.z)+1.5,f.pos.z));
+    const at=groundDisplayPosition(f),p=proj(new THREE.Vector3(at.x,groundSurfaceHeight(at.x,at.z)+1.5,at.z));
     v.el.hidden=p.z>1||p.x<0||p.y<0||p.x>innerWidth||p.y>innerHeight;
     v.el.style.transform=`translate(${p.x}px,${p.y+30}px)`;
     v.el.textContent=info.entries.map(e=>e.text+' '+(e.min>0?(e.min/GROUND_SCALE).toFixed(1)+'〜':'')+(e.range/GROUND_SCALE).toFixed(1)+'km').join(' / ')+(v.jobs?' / 射程計算中':'');

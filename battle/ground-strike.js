@@ -136,8 +136,8 @@ function groundStrikeStep(dt){
   if(typeof groundAreaSalvoStep==='function')groundAreaSalvoStep();
 }
 function groundStrikeAI(f){
-  if(groundStaticTarget(f)||!groundStrikeWeapon(f)||(f.groundStrikeCooldown||0)>0)return;
-  const seen=fleets.filter(t=>t.team!==f.team&&t.alive&&!t.embarked&&(t.band==='ground'&&!groundWasFlying(t)||f.groundKind==='sea'&&t.band==='sea')&&groundSeenBy(f.team,t));
+  if(f.groundConvoy||groundStaticTarget(f)||!groundStrikeWeapon(f)||(f.groundStrikeCooldown||0)>0)return;
+  const seen=fleets.filter(t=>t.team!==f.team&&t.alive&&!t.embarked&&!t.groundConvoy&&(t.band==='ground'&&!groundWasFlying(t)||f.groundKind==='sea'&&t.band==='sea')&&groundSeenBy(f.team,t));
   let best=null,count=0;
   const weapon=groundStrikeWeapon(f),points=seen.flatMap(t=>{
     const radius2=groundStrikeRadius(weapon,t)**2;

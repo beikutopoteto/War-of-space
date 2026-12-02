@@ -1,6 +1,11 @@
 /* 地上と指揮官の橋渡し。km座標で状況を作り、通常の命令だけを発行する。 */
 let npcGroundState=null;
 function npcGroundActive(team){return !!(op.ground&&!op.groundDrill&&(op.npc?.[team]||team===0&&op.npc&&autoMode));}
+function npcGroundControlled(f){
+  if(!npcGroundActive(f.team)||f.groundConvoy)return false;
+  if(f.team===0&&op.npc?.[0]?.side==='ally'&&!(typeof autoMode!=='undefined'&&autoMode))return !!f.ally;
+  return !npcAutoPlayerUnit(f);
+}
 function npcGroundReset(){
   for(const f of npcGroundState?.synced||[])f.syncSpeed=null;
   npcGroundState=null;
@@ -68,7 +73,12 @@ function npcAutoSituation(state,c,sit,point){
 function npcAllyCommunicate(state,c,sit,plan){
   if(c.side!=='ally'){c.radioTasks=new Map();c.radioMode=null;return;}
   if(!state.radio)state.radio=new Map();
-  const say=text=>{if(gameSec-(state.radio.get(text)??-Infinity)<30)return;state.radio.set(text,gameSec);logEvent(text,'');};
+  const say=text=>{
+    if(gameSec-(state.radio.get(text)??-Infinity)<30)return;
+    state.radio.set(text,gameSec);
+    if(op.ground)groundSpeedAttention=true;
+    logEvent(text,'');
+  };
   if(plan.lead?.mode!==c.radioMode){
     if(plan.lead?.mode==='rescue')say('友軍: 支援に入る');
     if(plan.lead?.mode==='quiet')say('友軍: 残敵は任せる');
@@ -103,7 +113,7 @@ function npcGroundPower(f){
 }
 function npcGroundFree(f){
   return !f.groundDrone&&f.alive&&f.hpPool>0&&!f.locked&&!f.embarked&&!f.groundRout&&!f.groundRecover&&!f.groundAirState&&!f.groundBuilding&&!f.groundUnloading&&
-    !f.groundSupplyTrip&&!f.groundSupplyRetreat&&!(f.groundKind==='supply'&&groundSupplyActive()&&f.groundSupply===0)&&
+    !f.groundSupplyTrip&&!f.groundSupplyRetreat&&!f.order?.groundEntry&&!(f.groundKind==='supply'&&groundSupplyActive()&&f.groundSupply===0)&&
     !['board','bridge','land'].includes(f.order?.type)&&groundCommandAllowed(f,'move');
 }
 function npcGroundInit(){
@@ -113,9 +123,18 @@ function npcGroundInit(){
   for(const [key,cfg] of Object.entries(op.npc)){
     const team=Number(key),D=N.doctrines[cfg.doctrine],L=N.levels[cfg.level];
     if(![0,1].includes(team)||!D||!L)continue;
+    const allyOnly=team===0&&cfg.side==='ally';
     const c=npcCommander({team,side:cfg.side,doctrine:D,level:L,styles:N.styles,seed:(op.npcSeed??1)+team*7});
-    c.nextThink=gameSec+team*L.think/2;commanders.set(team,c);
-    for(const f of fleets)if(f.team===team)f.stance='engage';
+    c.nextThink=gameSec+team*L.think/2;
+    if(allyOnly){
+      c.key='0:ally';c.cfg=cfg;c.allyOnly=true;
+      c.leadFull=fleets.filter(f=>f.team===0&&!f.ally&&!f.ward&&!f.groundConvoy&&!f.groundDrone&&f.alive).reduce((v,f)=>v+(N.power.ground[f.groundKind]??1),0);
+      commanders.set('0:ally',c);
+      for(const f of fleets)if(f.team===0&&f.ally&&!f.groundConvoy)f.stance='engage';
+    }else{
+      commanders.set(team,c);
+      for(const f of fleets)if(f.team===team&&!f.groundConvoy)f.stance='engage';
+    }
   }
   npcGroundState={sites:groundSites,commanders,initial:new Map(groundSites.map(s=>[s.id,s.owner])),last:new Map(),links:null,linkKey:null,
     holds:new Map(),modes:new Map(),synced:new Set(),timings:{count:0,total:0,max:0}};
@@ -165,18 +184,25 @@ function npcGroundSituation(c){
     return {id:s.id,name:s.name||s.id,x:s.x,z:s.y,r:s.radiusKm,owner:seen?relative(s.owner):null,seen,known:relative(npcGroundState.initial.get(s.id)),
       base,goal:base==='foe',final:base==='foe',supply:s.owner===team?groundSupplyAt({pos:s.pos,team}).rate:0};
   });
-  const units=fleets.filter(f=>f.team===team&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundDrone).map(f=>({id:f.id,role:N.roles.ground[f.groundKind]||'line',power:npcGroundPower(f),antiArmor:!!counters[f.groundKind]?.length,
+  const units=fleets.filter(f=>f.team===team&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundApproach&&!f.groundDrone&&!f.groundConvoy&&(!c.allyOnly||f.ally)&&(!c.debugAuto||!f.ally)).map(f=>({id:f.id,role:N.roles.ground[f.groundKind]||'line',power:npcGroundPower(f),antiArmor:!!counters[f.groundKind]?.length,
     x:groundMapX(f.pos.x),z:groundMapY(f.pos.z),speed:speedOf(f)/GROUND_SCALE,health:Math.max(0,f.hpPool/(f.groundMaxHp||f.n*f.hp)),
     canHold:groundCanCapture(f),canPair:groundCaptureCounts(f),morale:(f.groundMorale??max)/max,supply:(f.groundSupply??max)/max,free:npcGroundFree(f)&&(f.groundKind!=='sea'||npcGroundLiftActive()&&groundLandingShip(f)),
     ...(npcGroundLiftActive()?npcGroundLiftUnit(f):{}),
     engaged:!!(f.fireTarget||f.order?.type==='attack'||f.groundHitLeft>0)}));
   // 死亡・現在の耐久・現在位置を視界外から読まない。最後に見たときの記録だけ。
   const contacts=[];
-  for(const f of fleets){if(f.team===team||!f.alive||f.groundExited||f.groundDrone)continue;const k=f.groundContacts?.[team];if(!k||k.power===undefined)continue;
+  for(const f of fleets){if(f.team===team||!f.alive||f.groundExited||f.groundDrone||f.groundConvoy)continue;const k=f.groundContacts?.[team];if(!k||k.power===undefined)continue;
     contacts.push({id:f.id,x:groundMapX(k.pos.x),z:groundMapY(k.pos.z),power:k.power,role:k.role,armor:armorKinds.has(k.kind),age:f.groundVisible?.[team]?0:Math.max(0,gameSec-k.at)});
   }
   const sit={time:gameSec,captureGroup:groundRuleSet().capture.group,zones,links:[...npcGroundLinks(),...(npcGroundLiftActive()?npcGroundLiftLinks():[])],units,contacts,goal:{type:'seize',...(groundScriptIntent(team)||(c.cfg||op.npc[team])?.intent||{})}}; // 作戦の意図（npc の intent: type・zones・until・style）
-  if(c.side==='ally'&&!c.debugAuto){
+  if(c.allyOnly){
+    const home=zones.find(z=>z.base==='own'),own=zones.filter(z=>z.owner==='own');
+    const front=op.npc[team]?.lead?.front??own.sort((a,b)=>Math.hypot(b.x-(home?.x||0),b.z-(home?.z||0))-Math.hypot(a.x-(home?.x||0),a.z-(home?.z||0)))[0]?.id;
+    const lead=fleets.filter(f=>f.team===0&&!f.ally&&!f.ward&&!f.groundConvoy&&!f.groundDrone&&!f.groundExited&&f.alive&&f.hpPool>0);
+    const nearestZone=pos=>zones.reduce((best,z)=>{const d=Math.hypot(groundMapX(pos.x)-z.x,groundMapY(pos.z)-z.z);return d<best.d?{id:z.id,d}:best;},{id:null,d:Infinity}).id;
+    sit.lead={front,full:c.leadFull||lead.reduce((v,f)=>v+npcGroundPower(f),0),
+      units:lead.map(f=>({id:f.id,x:groundMapX(f.pos.x),z:groundMapY(f.pos.z),power:npcGroundPower(f),to:f.order?.dest?nearestZone(f.order.dest):null}))};
+  }else if(c.side==='ally'&&!c.debugAuto){
     // 明示の先頭拠点を優先。未指定なら既知の自軍拠点まで（最終目標は頭でも除外する）。
     const home=zones.find(z=>z.base==='own'),own=zones.filter(z=>z.owner==='own');
     sit.lead={front:op.npc[team]?.lead?.front??own.sort((a,b)=>Math.hypot(b.x-(home?.x||0),b.z-(home?.z||0))-Math.hypot(a.x-(home?.x||0),a.z-(home?.z||0)))[0]?.id};
@@ -293,24 +319,25 @@ function npcGroundDestination(c,sit,k,x,index,count){
   const ranges=groundFireRanges(f),direct=!groundAutoIndirect(f)&&ranges.direct,range=(direct||ranges.indirect?.max||ranges.direct||ranges.ground||ranges.air||f.range||0)/GROUND_SCALE;
   // 後方距離の固定値は仮（docs/menu.md）。
   let region=null,px=z.x,py=z.z,back=0,offset=(index-(count-1)/2)*1.5;
-  const capture=groundSites.find(s=>s.id===z.id).captureRadius/GROUND_SCALE;
+  const site=groundSites.find(s=>s.id===z.id),capture=site.captureRadius/GROUND_SCALE;
+  const canOccupy=(a,b)=>groundCaptureIncludes(site,a,b);
   if(k.type==='seize'&&k.stage==='assemble'){px=from.x;py=from.z;back=-Math.min(1,from.r*.25);}
   else if(k.type==='fix')back=Math.max(capture+1,range*.8);
   else if(k.type==='recon')back=groundSightRange(f)/GROUND_SCALE*.8;
   else if(k.type==='hold'){
-    region=(a,b)=>Math.hypot(a-z.x,b-z.z)<=(u.canHold?capture:1);
+    region=u.canHold||k.fixed?canOccupy:(a,b)=>Math.hypot(a-z.x,b-z.z)<=1;
     if(u.canHold){
       const holders=k.units.filter(x=>sit.units.find(u=>u.id===x.id)?.canHold),at=holders.findIndex(h=>h.id===x.id);
       offset=(at-(holders.length-1)/2)*Math.min(1.5,capture*1.6/Math.max(1,holders.length-1));
     }else {back=.6;offset=(index-(count-1)/2)*Math.min(1.5,1.6/Math.max(1,count-1));}
   }
   else if((k.type==='seize'||k.type==='cut')&&k.stage==='assault'&&x.as==='main'&&u.canPair&&!k.units.some(x=>x.as==='main'&&sit.units.find(u=>u.id===x.id)?.canHold)){
-    region=(a,b)=>Math.hypot(a-z.x,b-z.z)<=capture;
+    region=canOccupy;
     offset=(index-(count-1)/2)*Math.min(1.5,capture*1.6/Math.max(1,count-1));
   }
-  else if(k.type==='seize'&&(k.stage==='advance'&&x.as==='main'||k.stage==='assault'&&!npcGroundArmed(f))){back=z.r+1;region=(a,b)=>Math.hypot(a-z.x,b-z.z)>z.r;}
+  else if(k.type==='seize'&&(k.stage==='advance'&&x.as==='main'||k.stage==='assault'&&!npcGroundArmed(f))){back=z.r+1;region=(a,b)=>groundSiteRatio(site,a,b)>1;}
   else if(k.type==='seize'&&k.stage==='assault'&&!(x.as==='support'&&u.role==='fires')){
-    region=(a,b)=>Math.hypot(a-z.x,b-z.z)<=(u.canHold?capture:1);
+    region=(a,b)=>u.canHold?canOccupy(a,b):Math.hypot(a-z.x,b-z.z)<=1;
     const limit=u.canHold?capture*.8:.8;
     offset=(index-(count-1)/2)*Math.min(1.5,2*limit/Math.max(1,count-1));
   }
@@ -402,7 +429,10 @@ function npcGroundRefitEntry(f,points){
     const add=t=>{if(t>0&&t<1)cuts.push(t);};
     const circle=(x,y,radius)=>{const x0=ax-x,y0=ay-y,A=dx*dx+dy*dy,B=2*(x0*dx+y0*dy),C=x0*x0+y0*y0-radius*radius,D=B*B-4*A*C;
       if(A>0&&D>=0){add((-B-Math.sqrt(D))/(2*A));add((-B+Math.sqrt(D))/(2*A));}};
-    for(const s of circles)circle(s.x,s.y,s.radiusKm);
+    for(const s of circles){
+      if(s.area)groundSiteAreaCuts(s.area,[ax,ay],[ax+dx,ay+dy],add);
+      else circle(s.x,s.y,s.radiusKm);
+    }
     for(const e of roads)for(let j=1;j<e.path.length;j++){const p=e.path[j-1],q=e.path[j],ex=q[0]-p[0],ey=q[1]-p[1],len=Math.hypot(ex,ey);if(!len)continue;
       circle(...p,r);circle(...q,r);
       const cross=(ax-p[0])*ey-(ay-p[1])*ex,delta=dx*ey-dy*ex;
@@ -429,8 +459,8 @@ function npcGroundRefitPoint(f,z){
 
 // 輸送・工作・補給は武装隊として突入させない。
 function npcGroundArmed(f){return !['engineer','supply'].includes(f.groundKind)&&Object.values(groundFireRanges(f)).some(r=>typeof r==='number'?r>0:r?.max>0);}
-function npcGroundFires(f){return npcGroundActive(f.team)&&['artillery','guidedRocket'].includes(f.groundKind);}
-function npcGroundVisibleEnemy(team,t){return t.team!==team&&t.alive&&t.hpPool>0&&!t.embarked&&!groundAbsent(t)&&groundSeenBy(team,t);}
+function npcGroundFires(f){return npcGroundControlled(f)&&['artillery','guidedRocket'].includes(f.groundKind);}
+function npcGroundVisibleEnemy(team,t){return t.team!==team&&t.alive&&t.hpPool>0&&!t.embarked&&!groundAbsent(t)&&!t.groundConvoy&&groundSeenBy(team,t);}
 function npcGroundInZone(t,z,scale=1){return Math.hypot(groundMapX(t.pos.x)-z.x,groundMapY(t.pos.z)-z.z)<=z.r*scale;}
 function npcGroundSupportFire(c,k,z){
   if(!z)return;
@@ -449,6 +479,7 @@ function npcGroundSupportFire(c,k,z){
 // 通常の追撃経路が守備円の外へ出るなら進まない。見失い・交戦範囲からの離脱は思考間隔を待たず帰す。
 function npcGroundHoldChase(f,t){
   const h=npcGroundState?.holds.get(f.id);if(!h)return true;
+  if(h.fixed)return false; // 持ち場指定の守備隊は陣地から応射する。
   return npcGroundInZone(t,h.z)&&npcGroundInZone(f,h.z)&&
     (!f.order?.path||f.order.path.points.every(pos=>npcGroundInZone({pos},h.z)));
 }
@@ -456,7 +487,7 @@ function npcGroundHoldStep(){
   for(const [id,h] of npcGroundState.holds){
     const f=fleets.find(f=>f.id===id);if(!f||!npcGroundFree(f)||f.order?.type!=='attack')continue;
     const t=f.order.target;
-    if(!npcGroundVisibleEnemy(f.team,t)||groundDistanceTo(f,t)>groundTargetRange(f,t)*1.5){
+    if(h.fixed?!groundFireSolution(f,t):!npcGroundVisibleEnemy(f.team,t)||groundDistanceTo(f,t)>groundTargetRange(f,t)*1.5){
       npcGroundMove(f,h.dest.clone());npcGroundState.last.set(f.id,h.dest.clone());
     }
   }
@@ -552,17 +583,18 @@ function npcGroundApply(c,sit,plan){
       if(!special&&z){
         const assault=(k.type==='seize'||k.type==='cut'&&x.as==='escort')&&k.stage==='assault'&&npcGroundArmed(f)&&!(x.as==='support'&&npcGroundFires(f));
         const defend=k.type==='hold'&&k.stage==='defend'&&npcGroundArmed(f);
-        if(k.type==='hold')npcGroundState.holds.set(f.id,{z,dest:dest.clone()});
+        if(k.type==='hold')npcGroundState.holds.set(f.id,{z,dest:dest.clone(),fixed:k.fixed});
+        const inPosition=k.fixed?groundCaptureIncludes(groundSites.find(s=>s.id===z.id),groundMapX(f.pos.x),groundMapY(f.pos.z)):npcGroundInZone(f,z);
         const eligible=t=>npcGroundVisibleEnemy(c.team,t)&&groundManualTargetAllowed(f,t)&&
-          (assault?npcGroundInZone(t,z,1.5):defend&&npcGroundInZone(f,z)&&
-            groundDistanceTo(f,t)<=groundTargetRange(f,t)*1.5);
+          (assault?npcGroundInZone(t,z,1.5):defend&&inPosition&&
+            (k.fixed?groundFireSolution(f,t):groundDistanceTo(f,t)<=groundTargetRange(f,t)*1.5));
         // 突入では生きて見えている既存目標を維持し、近い敵が現れても出し直さない。
         const old=f.order?.type==='attack'?f.order.target:null;
         if((assault&&!changed&&old&&npcGroundVisibleEnemy(c.team,old)&&groundManualTargetAllowed(f,old))||(defend&&old&&eligible(old)))target=old;
         else if(assault||defend)target=groundSelectEnemy(f,eligible,groundFireSolution);
       }
       if(target){
-        if(f.order?.type!=='attack'||f.order.target!==target)order(f,{type:'attack',target});
+        if(f.order?.type!=='attack'||f.order.target!==target)order(f,{type:'attack',target,groundHoldPosition:k.fixed});
         npcGroundState.last.set(f.id,dest.clone());
       }else if(changed||!last||distance(last)>=precision||f.order?.type==='attack'||!f.order&&distance(f.pos)>=precision){
         npcGroundMove(f,dest);npcGroundState.last.set(f.id,dest.clone());
@@ -573,12 +605,25 @@ function npcGroundApply(c,sit,plan){
   }
   for(const [f,{contacts,aim}] of scouts)groundDroneNpc(f,contacts,aim);
 }
+// 持ち場を指定された友軍には、道路確保や戦力による守備隊の再配分を行わない。
+function npcGroundFixedHold(c,sit){
+  const tasks=new Map();
+  for(const u of sit.units){
+    const home=fleets.find(f=>f.id===u.id)?.groundHoldSite;
+    const zone=sit.goal.posts?.[home]??home;
+    if(!sit.goal.zones.includes(zone))continue;
+    if(!tasks.has(zone))tasks.set(zone,{key:'hold:'+zone,type:'hold',stage:'defend',zone,fixed:true,units:[]});
+    tasks.get(zone).units.push({id:u.id,as:u.role==='fires'?'support':'main'});
+  }
+  c.posture='defend';
+  return c.plan={tasks:[...tasks.values()]};
+}
 function npcGroundStep(){
   if(!op.ground||op.groundDrill||!op.npc)return;
   if(!npcGroundState||npcGroundState.sites!==groundSites)npcGroundInit();
   npcGroundAutoSync();
   for(const f of fleets){
-    if(!f.groundWasNpcCruise||!npcGroundActive(f.team)||npcAutoPlayerUnit(f))continue;
+    if(!f.groundWasNpcCruise||!npcGroundControlled(f))continue;
     if(!groundWasFlying(f))f.groundWasNpcCruise=false;
     // 交戦中の巡航は射撃側が引き継ぎ、交戦が終わってから着陸する。
     else if(f.order?.type!=='move'&&!(f.stance==='engage'&&f.fireTarget?.alive))groundWasToggle(f);
@@ -588,9 +633,10 @@ function npcGroundStep(){
   for(const f of npcGroundState.synced)if(!npcGroundFree(f)||!npcGroundActive(f.team)){f.syncSpeed=null;npcGroundState.synced.delete(f);}
   for(const c of npcGroundState.commanders.values()){
     if(gameSec+1e-8<c.nextThink)continue;c.nextThink=gameSec+c.L.think;
-    for(const f of fleets)if(f.team===c.team&&!npcAutoPlayerUnit(f)&&(!c.unitIds||c.unitIds.has(f.id)))f.stance='engage';
-    const sit=npcGroundSituation(c),start=performance.now(),plan=npcThink(c,sit),ms=performance.now()-start,m=npcGroundState.timings;
-    m.count++;m.total+=ms;m.max=Math.max(m.max,ms);npcAllyCommunicate(npcGroundState,c,sit,plan);npcIssuing=true;try{npcGroundApply(c,sit,plan);}finally{npcIssuing=false;}
+    for(const f of fleets)if(f.team===c.team&&!f.groundConvoy&&(!c.allyOnly||f.ally)&&(!c.debugAuto||!f.ally)&&!npcAutoPlayerUnit(f)&&(!c.unitIds||c.unitIds.has(f.id)))f.stance='engage';
+    const sit=npcGroundSituation(c),fixed=c.allyOnly&&c.cfg.fixedHold&&sit.goal.type==='hold';
+    const start=performance.now(),plan=fixed?npcGroundFixedHold(c,sit):npcThink(c,sit),ms=performance.now()-start,m=npcGroundState.timings;
+    m.count++;m.total+=ms;m.max=Math.max(m.max,ms);if(!fixed)npcAllyCommunicate(npcGroundState,c,sit,plan);npcIssuing=true;try{npcGroundApply(c,sit,plan);}finally{npcIssuing=false;}
   }
 }
 function npcDebug(){
