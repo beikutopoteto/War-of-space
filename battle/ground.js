@@ -2605,6 +2605,8 @@ function groundDraw(realDt,mix=1){
     const model=f.groundModel; if(!model)continue; model.visible=f.alive&&!f.embarked&&(!!f.groundApproach||!groundAbsent(f)&&(f.team===0||groundSeenBy(0,f)||typeof revealMode!=='undefined'&&revealMode));
     const {pose,rig,special,formation,material}=model.userData;
     if(pose)for(const body of pose.stand){
+      const flightPose=body.userData.wasFlightPose;
+      if(flightPose){body.quaternion.copy(flightPose);delete body.userData.wasFlightPose;}
       if(body.userData.baseYaw!==undefined){body.rotation.y=body.userData.baseYaw;delete body.userData.baseYaw;}
     }
     const at=groundDisplayPosition(f),heading=groundDisplayHeading(f),previous=groundPreviousDraw(f);
@@ -2643,7 +2645,11 @@ function groundDraw(realDt,mix=1){
         }
         const passFiring=swarm&&body.userData.wasPassFiring;
         const reverseFiring=!swarm&&!!body.userData.wasReverseFire;
-        const shooting=!(counter&&walking)&&(aim||passFiring||reverseFiring);
+        const flightLook=body.userData.wasDirectLook;
+        const passUnit=body.userData.wasPassUnit??f.fireTarget;
+        const passLook=alive&&passFiring&&passUnit?.alive&&groundWasPassLook(body,f,passUnit);
+        const holding=flyingWas&&(flightLook?.until>animationTime||body.userData.wasPassLook?.until>animationTime);
+        const shooting=!(counter&&walking)&&(aim||passFiring||reverseFiring||holding);
         const key=was?groundWasVisualPose(f,shooting,now-pose.slidAt<.4,guard):
           aim?.missile&&special?.has('hinfMsl')?'hinfMsl':groundVisualInfantryPose(formation.spec.key,aim);
         if(alive&&(was||infantry))groundVisualBodyAimDraw(body,moves,shooting?aim:null,heading,aimDt,flyingWas);
@@ -2651,12 +2657,18 @@ function groundDraw(realDt,mix=1){
         const at=moving?base+(clock.start+Math.floor(animationTime/clock.stepSec+clock.phase))%(cyc||moves.length):-1;
         body.visible=!moving&&alive;
         if(special?.size)body.geometry=special.get(key)||pose.rest;
+        if(flyingWas&&alive)groundWasFlightAimDraw(body,flightLook,passLook,animationTime,aimDt);
+        if(was&&!flyingWas){
+          if(alive)delete body.userData.wasBodyAim;
+          delete body.userData.wasDirectLook;
+          delete body.userData.wasPassLook;
+        }
         if(alive&&thrust?.poses.includes(key)&&model.visible){
           plumes.push({body,boost:body.userData.wasThrust?.boost??0,config:thrust,transitionPower});
         }
         if(alive&&model.visible&&f.fireTarget?.alive&&passFiring&&animationTime-(body.userData.wasPassShotAt??-Infinity)>=flashEvery){
           body.userData.wasPassShotAt=animationTime;
-          groundWasPassFlash(body,f,body.userData.wasPassUnit??f.fireTarget,now);
+          groundWasPassFlash(body,f,passUnit,now,passLook);
         }
         moves.forEach((body,j)=>body.visible=moving&&j===at&&alive);
       });
