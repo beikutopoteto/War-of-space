@@ -1962,5 +1962,6 @@ function groundShapeGeo(key,mono=false){
   if(parts.rockets)geo.userData.rockets=parts.rockets;
   if(parts.nozzles)geo.userData.nozzles=parts.nozzles;
   if(parts.wasEarth)geo.userData.wasEarth=true;
+  if(typeof groundLodTag==='function')groundLodTag(geo,key);
   return geo;
 }

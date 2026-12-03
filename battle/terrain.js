@@ -1492,6 +1492,8 @@ for(const [spec,t] of townLayouts){const id=spec.site||spec.id;
 // bounds for all of its instances. Town vegetation is split into local cells to cull off-screen trees.
 const bounds=()=>groundBoundScenery(world,d.meta.id==='kuwaitSouth');
 if(typeof groundWithVisualRandom==='function'&&typeof GFX!=='undefined')groundWithVisualRandom(bounds);else bounds();
+// Far scenery is drawn with simple shapes (battle/ground-lod.js).
+if(typeof groundLodScenery==='function')groundLodScenery(world);
 // Shape geometries not used by this map have no mesh to dispose them on the next setup.
 for(const [key,g] of Object.entries(buildingGeos))if(![...townLayouts.values()].some(t=>t.buildings.some(b=>b.key===key)||t.facilities.some(b=>b.key===key)))g.dispose();
 
