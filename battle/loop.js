@@ -287,7 +287,7 @@ function drawFrame(now,elapsed,rdt,dt){
 
   stepCam(rdt); rotateByKeys(rdt); panCamera(rdt);
   controls.update(); tutorialFrame();
-  if(!menuOpen){ if(cutOn) cutTick(rdt); else if(composer&&!op.ground) composer.render(); else renderer.render(scene,camera); }   // a still scene behind the talk (cut.js)
+  if(!menuOpen){ if(cutOn) cutTick(rdt); else if(composer&&!op.ground) composer.render(); else if(op.ground&&typeof groundLodRender==='function') groundLodRender(scene,camera); else renderer.render(scene,camera); }   // a still scene behind the talk (cut.js)
 
   drawFleetLabels();
   drawRoute();   // 第6節: the battleships' way down to the mine (hud.js)
