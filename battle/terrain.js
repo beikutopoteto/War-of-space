@@ -964,6 +964,20 @@ function surfaceColor(type,surface,col=0,row=0){
  if(type==='砂漠'&&surface?.type==='salt')return '#c5bda6';
  return terrainColors[type];
 }
+// 広い自然の地表（油田の砂地・砂丘・塩の平地・礫・岩）は縁から内へだんだん濃くし、角張った面に見せない。
+// 形は変えない: 多角形の外へははみ出さず、縁から約 surfaceFeatherKm（仮 1.0 km）で周りの色から地表の色へ移る（ユーザー決定 2026-12-02）。
+const SURFACE_FEATHER_TYPES=new Set(['oilfield','sand','sabkha','gravel','rock']);
+function featherSurface(ctx,surface,scale){
+ const w=Math.max(2,(scenery?.surfaceFeatherKm??1.0)*scale),pad=Math.ceil(w);
+ const xs=surface.polygon.map(p=>px(p[0],scale)),ys=surface.polygon.map(p=>py(p[1],scale));
+ const left=Math.floor(Math.min(...xs))-pad,top=Math.floor(Math.min(...ys))-pad;
+ const layer=document.createElement('canvas');layer.width=Math.ceil(Math.max(...xs))+pad-left;layer.height=Math.ceil(Math.max(...ys))+pad-top;
+ const g=layer.getContext('2d');g.translate(-left,-top);
+ polyPath(g,surface.polygon,scale);g.fillStyle=surfaceColor(surface.as,surface);g.fill();
+ // 縁から w/2 内側までを消し、残りを w/4 でぼかす。縁で 0、縁から約 w 内側で元の色になる。
+ g.globalCompositeOperation='destination-out';g.lineWidth=w;g.lineJoin='round';g.stroke();
+ ctx.save();polyPath(ctx,surface.polygon,scale);ctx.clip();ctx.filter=`blur(${w/4}px)`;ctx.drawImage(layer,left,top);ctx.restore();
+}
 const blendKm=scenery?.surfaceBlendKm,cellSurfaces=blendKm?d.surface.filter(s=>s.cellPalette):d.surface;
 for(let row=0;row<d.terrain.rows;row++)for(let col=0;col<d.terrain.cols;col++){
  const type=d.terrain.cells[row*d.terrain.cols+col];if(!type)continue;
@@ -979,6 +993,7 @@ if(blendKm){
   if(surface.cellPalette)continue;
   polyPath(ctx,surface.polygon,scale);
   if(surface.type!=='field'){
+   if(SURFACE_FEATHER_TYPES.has(surface.type)){featherSurface(ctx,surface,scale);continue;}
    ctx.fillStyle=surfaceColor(surface.as,surface);ctx.fill();continue;
   }
   ctx.save();ctx.clip();
