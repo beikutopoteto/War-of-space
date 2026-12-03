@@ -180,6 +180,15 @@ function groundSupplyShot(f,strike=false,share=1){
   const factor=f.groundKind==='was'?groundRuleSet().wasCombat.shotSupplyFactor??1:1;
   groundSupplySpend(f,base*factor*Math.max(0,Number.isFinite(share)?share:1));
 }
+// 道の外接の箱から幅より離れた道は、距離を測らずに飛ばす（結果は全部の道を測るのと同じ）
+function groundNearAnyRoad(d,x,y,width){
+  for(const p of d.objects.roads){
+    const {minX,minY,maxX,maxY}=groundRoadBoundsOf(p.points);
+    if(minX-x>width||x-maxX>width||minY-y>width||y-maxY>width)continue;
+    if(groundDistance(x,y,p.points)<=width)return true;
+  }
+  return false;
+}
 function groundSupplyMoved(f,a,b){
   if(!groundSupplyActive()||f.embarked||!Number.isFinite(f.groundSupply))return;
   if(!groundSupplyLand(f))return;f.groundMoved=true;
@@ -190,7 +199,7 @@ function groundSupplyMoved(f,a,b){
   if(!Number.isFinite(f.groundMorale)||f.groundRout)return;
   if(flying){f.groundMorale=Math.max(0,f.groundMorale-km*r.terrainMove['平地']);return;}
   const d=WOS_TERRAIN[op.ground],n=Math.max(1,Math.ceil(km/(d.meta.cellKm/4)));let spent=0;
-  for(let i=0;i<n;i++){const t=(i+.5)/n,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t,gx=groundMapX(x),gy=groundMapY(z),type=d.terrain.cells[Math.floor(gy/d.meta.cellKm)*d.terrain.cols+Math.floor(gx/d.meta.cellKm)]||'平地',road=groundRoadAt(gx,gy)||d.objects.roads.some(p=>groundDistance(gx,gy,p.points)<=groundRuleSet().capture.roadWidthKm/2),cover=!road&&(groundInForest(x,z)||d.objects.settlements.some(s=>{const poly=s.polygon||s.clip;return poly&&groundInside(gx,gy,poly);}));spent+=km/n*(r.terrainMove[type]||1)*(road?.5:cover?.75:1);}
+  for(let i=0;i<n;i++){const t=(i+.5)/n,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t,gx=groundMapX(x),gy=groundMapY(z),type=d.terrain.cells[Math.floor(gy/d.meta.cellKm)*d.terrain.cols+Math.floor(gx/d.meta.cellKm)]||'平地',road=groundRoadAt(gx,gy)||groundNearAnyRoad(d,gx,gy,groundRuleSet().capture.roadWidthKm/2),cover=!road&&(groundInForest(x,z)||d.objects.settlements.some(s=>{const poly=s.polygon||s.clip;return poly&&groundInside(gx,gy,poly);}));spent+=km/n*(r.terrainMove[type]||1)*(road?.5:cover?.75:1);}
   f.groundMorale=Math.max(0,f.groundMorale-spent);
 }
 function groundMoraleHit(f,amount,cover,morale,blast){

@@ -637,8 +637,12 @@ function groundPathSampler(center,dir,aheadPts,behindPts,lo,hi,smooth){
   for(let k=back;k>=0;k--){wb((back-k)*H,q);xs[k]=q.x;zs[k]=q.z;}
   for(let k=back+1;k<K;k++){wa((k-back)*H,q);xs[k]=q.x;zs[k]=q.z;}
   for(let k=0;k<K;k++){sx[k+1]=sx[k]+xs[k];sz[k+1]=sz[k]+zs[k];}
-  const w=Math.round(smooth/H),sm=k=>{k=Math.max(0,Math.min(K-1,k));const a=Math.max(0,k-w),b=Math.min(K-1,k+w),c=b-a+1;return {x:(sx[b+1]-sx[a])/c,z:(sz[b+1]-sz[a])/c};};
-  return u=>{const t=(u-L0)/H,k=Math.floor(t),e=t-k,a=sm(k),b=sm(k+1);return {x:a.x+(b.x-a.x)*e,z:a.z+(b.z-a.z)*e};};
+  const w=Math.round(smooth/H);
+  // ならした点 k と k+1 のあいだを直線で結ぶ（式は前と同じ。途中のオブジェクトを作らない）
+  return u=>{const t=(u-L0)/H,k=Math.floor(t),e=t-k;
+    const k0=Math.max(0,Math.min(K-1,k)),a0=Math.max(0,k0-w),b0=Math.min(K-1,k0+w),c0=b0-a0+1,ax=(sx[b0+1]-sx[a0])/c0,az=(sz[b0+1]-sz[a0])/c0;
+    const k1=Math.max(0,Math.min(K-1,k+1)),a1=Math.max(0,k1-w),b1=Math.min(K-1,k1+w),c1=b1-a1+1,bx=(sx[b1+1]-sx[a1])/c1,bz=(sz[b1+1]-sz[a1])/c1;
+    return {x:ax+(bx-ax)*e,z:az+(bz-az)*e};};
 }
 // 列の中の体の位置（shift: 道筋の中心からさらに進んだ距離）。a は道筋の中心からの距離
 function groundMarchBody(at,half,b,shift,now){
@@ -674,11 +678,13 @@ function groundBodyMove(f,T,tgt,dt){
   const spec=f.groundBodySpec,kind=groundDriveKind(spec),M=GROUND_MOVE[kind],GAIN=GROUND_MOVE.gain,n=tgt.length,{len,wid}=groundBodyDims(spec);
   const vU=Math.max(.5,(f.groundApproach?.speed??f.speed)||1),L=Math.max(len,.05),sepR=wid*1.6;   // よける距離: 体の幅の1.6倍（並びの横の間隔より狭く）
   for(let i=0;i<n;i++){
-    const p=tgt[i],Px=f.pos.x+p.x,Pz=f.pos.z+p.z,id=T.mode[i]+(T.mode[i]==='s'?T.arrSlot[i]:T.slot[i])+'|'+T.key;
+    // 行き先の名札（並びの種類・位置の番号・並びの鍵）。文字列を毎回作らず、3つの値をそのまま比べる
+    const p=tgt[i],Px=f.pos.x+p.x,Pz=f.pos.z+p.z,mode=T.mode[i],slot=mode==='s'?T.arrSlot[i]:T.slot[i],psM=T.psM??=[],psS=T.psS??=[],psK=T.psK??=[];
+    const same=psM[i]===mode&&psS[i]===slot&&psK[i]===T.key;
     // 行き先の動き（並びの位置が中隊と一緒に動いていれば、その速さで先回りする）
-    let vtx=0,vtz=0;
-    if(T.ps[i]===id&&T.pp[i]){vtx=(Px-T.pp[i].x)/dt;vtz=(Pz-T.pp[i].z)/dt;const m=Math.hypot(vtx,vtz),cap=vU*1.3;if(m>cap){vtx*=cap/m;vtz*=cap/m;}}
-    T.pp[i]={x:Px,z:Pz};T.ps[i]=id;
+    let vtx=0,vtz=0;const prev=T.pp[i];
+    if(same&&prev){vtx=(Px-prev.x)/dt;vtz=(Pz-prev.z)/dt;const m=Math.hypot(vtx,vtz),cap=vU*1.3;if(m>cap){vtx*=cap/m;vtz*=cap/m;}}
+    if(prev){prev.x=Px;prev.z=Pz;}else T.pp[i]={x:Px,z:Pz};psM[i]=mode;psS[i]=slot;psK[i]=T.key;
     const ex=Px-T.ax[i],ez=Pz-T.az[i],e=Math.hypot(ex,ez),vmax=(p.walk?1:1.5)*vU,still=Math.hypot(vtx,vtz)<.08*vU;
     const arrive=kind==='foot'?.02:kind==='wheel'?Math.max(.05,L*.3):Math.max(.04,L*.12);
     let dx=vtx+ex*GAIN,dz=vtz+ez*GAIN;

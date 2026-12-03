@@ -29,6 +29,39 @@ function groundSightHeight(x,z,g=groundSightGrid()){
   if(tx+tz<=1)return groundSightVertex(i,x0,z0)*(1-tx-tz)+groundSightVertex(i+1,x0+g.stepX,z0)*tx+groundSightVertex(i+g.verticesX,x0,z0+g.stepZ)*tz;
   return groundSightVertex(i+g.verticesX+1,x0+g.stepX,z0+g.stepZ)*(tx+tz-1)+groundSightVertex(i+g.verticesX,x0,z0+g.stepZ)*(1-tx)+groundSightVertex(i+1,x0+g.stepX,z0)*(1-tz);
 }
+/* 射線の早道（2026-12-04。結果は1点ずつ調べるのと同じ）: 格子を8×8升の区画に分け、区画の頂点の最高の高さを覚える。
+   射線のひと続きの検査点が、通る区画の最高点より上にあれば、その検査点は地面に遮られない（面の高さは三角形の頂点の高さを超えない）。 */
+const GROUND_SIGHT_BLOCK=8,GROUND_SIGHT_CHUNK=12;
+let groundSightBlocks=null;
+const groundSightHeightBase=groundSightHeight;
+function groundSightBlockMax(g,c0,c1,r0,r1){
+  // c,r: 升の番号。範囲は呼ぶ側で1升広げてある
+  const B=GROUND_SIGHT_BLOCK,bx=Math.ceil(g.segmentsX/B),bz=Math.ceil(g.segmentsZ/B);
+  if(!groundSightBlocks||groundSightBlocks.heights!==groundSightHeights){groundSightBlocks={heights:groundSightHeights,max:new Float64Array(bx*bz).fill(NaN)};}
+  const M=groundSightBlocks.max;let top=-Infinity;
+  for(let z=Math.max(0,Math.floor(r0/B));z<=Math.min(bz-1,Math.floor(r1/B));z++)for(let x=Math.max(0,Math.floor(c0/B));x<=Math.min(bx-1,Math.floor(c1/B));x++){
+    const k=z*bx+x;let v=M[k];
+    if(Number.isNaN(v)){
+      v=-Infinity;
+      for(let iz=z*B;iz<=Math.min(g.segmentsZ,z*B+B);iz++)for(let ix=x*B;ix<=Math.min(g.segmentsX,x*B+B);ix++)
+        v=Math.max(v,groundSightVertex(iz*g.verticesX+ix,g.originX+ix*g.stepX,g.originZ+iz*g.stepZ));
+      M[k]=v;
+    }
+    if(v>top)top=v;
+  }
+  return top;
+}
+// 検査点 i0..i1（t=i/n）のどれかが地面（＋lift）より低い可能性があれば true。false なら1点ずつ調べなくてよい。
+function groundSightChunkMayHit(g,ax,az,ay,dx,dz,dy,i0,i1,n,lift){
+  // 高さの関数が差し替えられている（テストの丘など）ときは、区画の最高点が当てにならないので1点ずつ
+  if(groundSightHeight!==groundSightHeightBase)return true;
+  const t0=i0/n,t1=i1/n,x0=ax+dx*t0,x1=ax+dx*t1,z0=az+dz*t0,z1=az+dz*t1;
+  const gx0=(Math.min(x0,x1)-g.originX)/g.stepX,gx1=(Math.max(x0,x1)-g.originX)/g.stepX,gz0=(Math.min(z0,z1)-g.originZ)/g.stepZ,gz1=(Math.max(z0,z1)-g.originZ)/g.stepZ;
+  // 格子の外を通るときは、1点ずつ（格子の外は解析の高さを使う）
+  if(!(gx0>=0&&gx1<=g.segmentsX&&gz0>=0&&gz1<=g.segmentsZ))return true;
+  const low=Math.min(ay+dy*t0,ay+dy*t1),top=groundSightBlockMax(g,Math.floor(gx0)-1,Math.floor(gx1)+1,Math.floor(gz0)-1,Math.floor(gz1)+1);
+  return !(low>top+lift+1e-9*(1+Math.abs(top)+Math.abs(lift)));
+}
 // 高度切り替え中の索敵も、射撃と同じく到着までは元の段を使う。
 function groundEye(f){
   if(f.groundKind==='drone')return {x:f.pos.x,z:f.pos.z,y:f.pos.y};
@@ -115,7 +148,11 @@ function groundTownHit(a,b,t,firstBlockedOnly=false){
   const [lo,hi]=range,dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,grid=groundSightGrid();
   const n=Math.max(1,Math.ceil(Math.hypot(dx,dz)*(hi-lo)/.1));
   const {x,y,z}=a,roof=t.roof;
-  for(let i=0;i<=n;i++){const u=lo+(hi-lo)*i/n;
+  for(let i=0;i<=n;i++){
+    // 区画の最高点＋屋根より上を通るひと続きは飛ばす（u は lo..hi を n 等分）
+    if(i%GROUND_SIGHT_CHUNK===0){const i1=Math.min(n,i+GROUND_SIGHT_CHUNK-1);
+      if(!groundSightChunkMayHit(grid,x+dx*lo,z+dz*lo,y+dy*lo,dx*(hi-lo),dz*(hi-lo),dy*(hi-lo),i,i1,n,roof)){i=i1;continue;}}
+    const u=lo+(hi-lo)*i/n;
     if(y+dy*u<groundSightHeight(x+dx*u,z+dz*u,grid)+roof){
       if(!i||firstBlockedOnly)return u;
       // 屋根より低くなった位置を、最初の検出区間内で詰める。
@@ -147,9 +184,13 @@ function groundClearLine(a,b){
   const dx=b.x-a.x,dz=b.z-a.z,dy=b.y-a.y,n=Math.ceil(Math.hypot(dx,dz)/groundSightRules().rayStep);
   if(n<=1)return true;
   const grid=groundSightGrid();
-  for(let i=1;i<n;i++){
-    const t=i/n;
-    if(groundSightHeight(a.x+dx*t,a.z+dz*t,grid)>a.y+dy*t)return false;
+  for(let i0=1;i0<n;i0+=GROUND_SIGHT_CHUNK){
+    const i1=Math.min(n-1,i0+GROUND_SIGHT_CHUNK-1);
+    if(!groundSightChunkMayHit(grid,a.x,a.z,a.y,dx,dz,dy,i0,i1,n,0))continue;
+    for(let i=i0;i<=i1;i++){
+      const t=i/n;
+      if(groundSightHeight(a.x+dx*t,a.z+dz*t,grid)>a.y+dy*t)return false;
+    }
   }
   return true;
 }
