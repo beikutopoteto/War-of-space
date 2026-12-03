@@ -169,8 +169,40 @@ function groundSupplySpeedFactor(f){
   const blast=f.groundBlastUntil>gameSec||f.groundMobilityUntil>gameSec?groundStrikeSpeedFactor(f):1;
   if(!groundSupplyActive())return blast;
   const r=groundSupplyRules(),supply=Number.isFinite(f.groundSupply)&&f.groundKind!=='supply'?.7+.3*f.groundSupply/r.max:1;
-  const direct=f.groundRout!=='routing'&&f.groundHitLeft>0?r.hitSlow:1;
-  return supply*Math.min(direct,blast);
+  return supply*Math.max(r.directSlow?.floor??0,groundDirectSlowFactor(f,r)*blast);
+}
+// 直射で足が止まる（2026-12-04）。敗走中・飛んでいる隊・航空機は止まらない。
+function groundDirectSlowFactor(f,r=groundSupplyRules()){
+  const spec=r.directSlow;
+  if(!spec)return f.groundRout!=='routing'&&f.groundHitLeft>0?r.hitSlow:1;
+  if(f.groundRout==='routing'||groundWasFlying(f)||groundFlyingAircraft(f)||!(f.groundDirectDose>0))return 1;
+  return 1/(1+f.groundDirectDose/spec.window/spec.rateRef);
+}
+// 直射の記録を薄める（毎ステップ）。dose: 最大耐久に対する損害の割合、loss: 士気の減り、hx/hz/hw: 撃ってきた向き（損害の重み）
+function groundDirectDecay(f,dt,r=groundSupplyRules()){
+  if(!r.directSlow||!(f.groundDirectDose>0||f.groundDirectLoss>0))return;
+  const k=Math.exp(-dt/r.directSlow.window);
+  f.groundDirectDose*=k;f.groundDirectLoss=(f.groundDirectLoss||0)*k;f.groundHitX=(f.groundHitX||0)*k;f.groundHitZ=(f.groundHitZ||0)*k;f.groundHitW=(f.groundHitW||0)*k;
+  if(f.groundDirectDose<1e-6){f.groundDirectDose=0;f.groundDirectLoss=0;f.groundHitX=f.groundHitZ=f.groundHitW=0;}
+}
+// 自動交戦の隊は、直射で士気が減っているあいだ撃ってくる向きの反対へ少しずつ下がる（士気が高いほど遅い）。命令優先は下がらない（死守）
+function groundYieldStep(f,dt,r=groundSupplyRules()){
+  const y=r.yield;if(!y||!r.directSlow)return;
+  if(f.stance==='evade'||f.groundRout||f.embarked||!f.alive||groundStaticTarget(f)||groundWasFlying(f)||groundFlyingAircraft(f)||!Number.isFinite(f.groundMorale)||f.groundKind==='sea'){f.groundYieldFrom=null;return;}
+  // 自分の側の拠点の円の中では下がらない（持ち場を明け渡さない）
+  const mx0=groundMapX(f.pos.x),my0=groundMapY(f.pos.z);
+  if(typeof groundSites!=='undefined'&&groundSites.some(s=>s.owner===f.team&&groundSiteRatio(s,mx0,my0)<=1))return;
+  const loss=(f.groundDirectLoss||0)/r.directSlow.window;
+  if(!(loss>=y.minLoss)||!(f.groundHitW>0)){if(!(f.groundDirectDose>0))f.groundYieldFrom=null;return;}
+  const mx=f.groundHitX/f.groundHitW,mz=f.groundHitZ/f.groundHitW,mean=Math.hypot(mx,mz);
+  if(mean<y.surrounded)return;
+  const from=f.groundYieldFrom??=f.pos.clone();
+  const speed=(f.speed||0)*Math.min(y.max,y.gain*loss)*(1-y.moraleWeight*Math.min(1,f.groundMorale/groundMoraleMax(f)));
+  const step=speed*dt;if(!(step>0))return;
+  const nx=f.pos.x+mx/mean*step,nz=f.pos.z+mz/mean*step;
+  if(Math.hypot(nx-from.x,nz-from.z)>y.km*GROUND_SCALE)return;
+  if(!groundPass(groundMapX(nx),groundMapY(nz),groundMoveKind(f)))return;
+  f.pos.x=nx;f.pos.z=nz;f.pos.y=groundUnitHeight(f);
 }
 function groundAirSupplyActive(){return !!op.ground&&(!op.groundDrill||groundSupplyActive());}
 function groundSupplySpend(f,amount){if((groundSupplyAir(f)?groundAirSupplyActive():groundSupplyActive())&&Number.isFinite(f.groundSupply))f.groundSupply=Math.max(0,f.groundSupply-amount);}
@@ -202,19 +234,28 @@ function groundSupplyMoved(f,a,b){
   for(let i=0;i<n;i++){const t=(i+.5)/n,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t,gx=groundMapX(x),gy=groundMapY(z),type=d.terrain.cells[Math.floor(gy/d.meta.cellKm)*d.terrain.cols+Math.floor(gx/d.meta.cellKm)]||'平地',road=groundRoadAt(gx,gy)||groundNearAnyRoad(d,gx,gy,groundRuleSet().capture.roadWidthKm/2),cover=!road&&(groundInForest(x,z)||d.objects.settlements.some(s=>{const poly=s.polygon||s.clip;return poly&&groundInside(gx,gy,poly);}));spent+=km/n*(r.terrainMove[type]||1)*(road?.5:cover?.75:1);}
   f.groundMorale=Math.max(0,f.groundMorale-spent);
 }
-function groundMoraleHit(f,amount,cover,morale,blast){
+function groundMoraleHit(f,amount,cover,morale,blast,src=null){
   const damage=amount*cover.h;
   if(!(amount>0))return damage;
   if(!groundSupplyActive())return damage;
   const r=groundSupplyRules();
-  if(!blast)f.groundHitLeft=r.hitSeconds;
+  const maxHp=f.groundMaxHp??f.n*f.hp;
+  if(!blast){
+    f.groundHitLeft=r.hitSeconds;
+    // 直射の損害（士気の軽減の前）と、撃ってきた向き（損害で重みをつけた単位ベクトル）を記録する
+    if(r.directSlow&&maxHp>0){
+      const share=damage/maxHp;f.groundDirectDose=(f.groundDirectDose||0)+share;
+      if(src?.pos){const dx=f.pos.x-src.pos.x,dz=f.pos.z-src.pos.z,l=Math.hypot(dx,dz);
+        if(l>1e-6){f.groundHitX=(f.groundHitX||0)+dx/l*share;f.groundHitZ=(f.groundHitZ||0)+dz/l*share;f.groundHitW=(f.groundHitW||0)+share;}}
+    }
+  }
   f.groundSupplyCombatAt=gameSec;
   f.groundRest=0;
   if(!Number.isFinite(f.groundMorale))return damage;
   // 小隊数を含む隊の最大耐久で割る。カット率には打撃を受ける直前の士気を使う。
-  const cut=r.moraleCut*Math.min(1,f.groundMorale/groundMoraleMax(f));
-  const maxHp=f.groundMaxHp??f.n*f.hp;
-  if(maxHp>0)groundMoraleLose(f,amount*cover.m*morale*r.moraleLoss*100/maxHp);
+  // 命令優先は士気による軽減を受けない（強行突破・死守。2026-12-04）
+  const cut=f.stance==='evade'&&r.orderFirstMoraleCut===false?0:r.moraleCut*Math.min(1,f.groundMorale/groundMoraleMax(f));
+  if(maxHp>0){const lose=amount*cover.m*morale*r.moraleLoss*100/maxHp;if(!blast&&r.directSlow)f.groundDirectLoss=(f.groundDirectLoss||0)+Math.min(lose,f.groundMorale);groundMoraleLose(f,lose);}
   return damage*(1-cut);
 }
 function groundMoraleBodyLoss(f){
@@ -671,9 +712,10 @@ function groundSupplyBefore(dt){
   if(!groundSupplyActive())return;
   if(op.groundDrill&&!groundSites.some(s=>s.id==='B'))groundSupplyDrillSetup(!!tutorial?.skipped);
   if(!groundSupplyNet)groundSupplyBuild();
+  const r0=groundSupplyRules();
   for(const f of fleets){if(!f.alive||f.groundExited||f.groundApproach||f.embarked||groundStaticTarget(f)||(typeof groundScriptDescending==='function'&&groundScriptDescending(f)))continue;
     if((groundSupplyLand(f)||groundSupplyAir(f))&&!Number.isFinite(f.groundSupply))groundSupplyInitUnit(f);
-    f.groundHitLeft=Math.max(0,(f.groundHitLeft||0)-dt);f.groundMoved=false;f.groundSupplyAITimer=Math.max(0,(f.groundSupplyAITimer||0)-dt);
+    f.groundHitLeft=Math.max(0,(f.groundHitLeft||0)-dt);groundDirectDecay(f,dt,r0);if(groundSupplyLand(f))groundYieldStep(f,dt,r0);f.groundMoved=false;f.groundSupplyAITimer=Math.max(0,(f.groundSupplyAITimer||0)-dt);
     if(groundSupplyLand(f)){if(f.groundMorale<=0&&!f.groundRout)groundRoutStart(f);groundRoutStep(f,dt);groundSupplyStartTrip(f);if(!op.npc?.[f.team]||op.groundDrill)groundSupplyAI(f);}
   }
 }

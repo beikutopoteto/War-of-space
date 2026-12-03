@@ -91,7 +91,8 @@ async function checkGroundCapture(page, check) {
         if(src===source&&t===victim){
           calls++;
           const want=rawPower*groundSupplyAttackFactor(source)/groundBodiesPerPlatoon(source);
-          const cut=groundSupplyActive()?.5*victim.groundMorale/groundMoraleMax(victim):0;
+          // 命令優先の隊は士気による軽減を受けない（2026-12-04）
+          const cut=groundSupplyActive()&&victim.stance!=='evade'?.5*victim.groundMorale/groundMoraleMax(victim):0;
           valid&&=Math.abs(n-want)<1e-7&&Math.abs(weapon.armorFactor-armor)<1e-7&&weapon.morale===moraleFactor;
           expected+=want*groundRuleSet().combat.damageScale*armor*groundDamageFactor(victim).h*(1-cut);
         }

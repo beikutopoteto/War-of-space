@@ -133,10 +133,15 @@ function supplyCases(){
     truck.groundMorale=50;truck.groundRest=5;truck.groundMoved=false;groundSupplyAfter(1);
     check('分配中も補給部隊自身の士気は休息回復する',near(truck.groundMorale,52)&&truck.groundSupplyGiving);
     truck.groundGiving=null;
-    f.groundMorale=3;const hp=f.hpPool,src=unit(1,'artillery',15,27);fleets.push(src);damage(f,8,src,{source:src,resolving:true,impact:f.pos.clone(),radius:4});
+    f.stance='engage';f.groundMorale=3;const hp=f.hpPool,src=unit(1,'artillery',15,27);fleets.push(src);damage(f,8,src,{source:src,resolving:true,impact:f.pos.clone(),radius:4});
     check('実damageで打撃直前の士気で耐久を軽減し、同じ一撃で士気0なら敗走',f.groundMorale===0&&near(f.hpPool,hp-8*groundRuleSet().combat.damageScale*2*(1-.5*3/100))&&f.groundRout==='routing');
     const original=f.order;order(f,{type:'move',dest:groundPoint(10,29)});check('敗走中は命令を拒否',f.order===original&&!groundCanCapture(f)&&!groundStrikeWeapon(f)&&!groundCanBoardAny(f));
-    f.groundSupply=100;f.groundBlastUntil=0;f.groundHitLeft=2;check('敗走中は直射の被弾減速なし',near(groundSupplySpeedFactor(f),1)&&near(speedOf(f),f.speed));f.groundRout=null;f.groundMorale=100;check('通常時は被弾で0.65倍',near(groundSupplySpeedFactor(f),.65)&&near(speedOf(f),f.speed*.65));
+    f.groundSupply=100;f.groundBlastUntil=0;f.groundHitLeft=2;check('敗走中は直射の被弾減速なし',near(groundSupplySpeedFactor(f),1)&&near(speedOf(f),f.speed));f.groundRout=null;f.groundMorale=100;f.groundHitLeft=0;
+    // 直射の減速は受けた損害の割合で決まる（2026-12-04）: 3秒で6%（毎秒2%）なら0.5倍、18%なら0.25倍、下限0.1
+    f.groundDirectDose=.06;check('直射で毎秒最大耐久の2%を受けると0.5倍',near(groundSupplySpeedFactor(f),.5)&&near(speedOf(f),f.speed*.5));
+    f.groundDirectDose=.18;check('直射で毎秒6%なら0.25倍',near(groundSupplySpeedFactor(f),.25));
+    f.groundDirectDose=3;check('直射の減速の下限は0.1倍',near(groundSupplySpeedFactor(f),.1));
+    f.groundDirectDose=.03;groundDirectDecay(f,3);check('直射の記録は3秒で1/eに薄れる',near(f.groundDirectDose,.03*Math.exp(-1)));f.groundDirectDose=0;
     f.groundMorale=0;groundRoutStart(f);groundRoutStep(f,.05);check('最寄りの味方へ実経路で自動撤退',f.groundRoutTarget===truck&&f.order?.path&&f.groundRout==='routing');
     const path=f.order?.path;groundMoraleHit(f,1,{h:1,m:1},1,false);check('敗走中に撃たれても退路を保持',f.order?.path===path&&f.groundRout==='routing');
     f.pos.copy(truck.pos);groundRoutStep(f,.05);check('到着で再集結し移動と搭乗のみ操作を返す',f.groundRout==='regroup'&&groundCommandAllowed(f,'move')&&groundCommandAllowed(f,'board')&&!groundCommandAllowed(f,'attack'));
@@ -196,7 +201,8 @@ function supplyCases(){
     check('一覧の士気の棒は自分の最大に対する割合',groundSupplyReadings([inf]).find(r=>r.key==='groundMorale').value===50);
     fleets=[inf];inf.groundRest=5;inf.groundMoved=false;inf.groundMorale=239;groundSupplyAfter(1);check('味方色の外では歩兵の士気240で回復が止まる',near(inf.groundMorale,240));
     inf.pos.copy(groundPoint(12,29));inf.groundMorale=299;groundSupplyAfter(1);check('味方拠点では歩兵の士気300まで回復',near(inf.groundMorale,300));
-    inf.groundMorale=300;check('歩兵は士気満タンでも耐久への打撃を半分受けて敗走する',groundMoraleHit(inf,280,{h:1,m:1},1,false)===140&&inf.groundMorale===0&&inf.groundRout==='routing');inf.groundRout=null;
+    inf.stance='engage';inf.groundMorale=300;check('歩兵は士気満タンでも耐久への打撃を半分受けて敗走する',groundMoraleHit(inf,280,{h:1,m:1},1,false)===140&&inf.groundMorale===0&&inf.groundRout==='routing');inf.groundRout=null;
+    inf.stance='evade';inf.groundMorale=300;check('命令優先は士気満タンでも軽減なしで全部受ける',groundMoraleHit(inf,100,{h:1,m:1},1,false)===100);inf.groundRout=null;inf.stance='engage';
     const giver=unit(0,'supply',15.6,27);inf.pos.copy(groundPoint(15,27));fleets=[inf,giver];inf.groundSupply=100;inf.groundMorale=239;giver.groundSupply=100;
     const ordered=groundSupplyCommand([giver],inf);groundSupplyGive(2,new Map());
     check('補給部隊は歩兵の士気を自分の最大の8割（240）まで戻せる',ordered&&near(inf.groundMorale,240)&&near(giver.groundSupply,99.5));

@@ -54,7 +54,7 @@ function nodeChecks(){
   op.groundHQ={0:'A',1:'F'};
   const f=weaponsUnit('vehicle',0,-2),scale=groundRuleSet().combat.damageScale;
   return [100,50,0].every((morale,i)=>{
-   const t=weaponsUnit('vehicle',1,0);t.groundMorale=morale;
+   const t=weaponsUnit('vehicle',1,0);t.stance='engage';t.groundMorale=morale;
    const hp=t.hpPool;damage(t,10,f);
    return weaponsClose(hp-t.hpPool,10*scale*[.5,.75,1][i])&&weaponsClose(t.groundMorale,Math.max(0,morale-10*scale*200/t.groundMaxHp));
   });`);
@@ -71,7 +71,7 @@ function nodeChecks(){
  check('W.A.S. は地上・飛行の回避と士気の軽減を受け、被弾・体の損失で士気が減る',`
   op.groundHQ={0:'A',1:'F'};
   return [['ground',.7],['cruise',.4]].every(([band,evasionFactor])=>{
-   const f=weaponsUnit('vehicle',0,-2),t=weaponsUnit('was',1,0);t.band=band;
+   const f=weaponsUnit('vehicle',0,-2),t=weaponsUnit('was',1,0);t.stance='engage';t.band=band;
    const body=t.bodies[0],raw=10*groundRuleSet().combat.damageScale*evasionFactor;
    const max=groundMoraleMax(t);
    for(const morale of [max,max/2]){
@@ -120,14 +120,15 @@ function nodeChecks(){
   ];
   for(const [kind,soft,resist,slow,seconds] of cases){
    gameSec=0;
-   const t=weaponsUnit(kind,1,0);fleets=[f,t];weaponsLayout(t,t.bodies.map(()=>[0,0]));
+   const t=weaponsUnit(kind,1,0);t.stance='engage';fleets=[f,t];weaponsLayout(t,t.bodies.map(()=>[0,0]));
    const raw=scale*soft*(kind==='was'?.7:1)/t.bodies0,max=groundMoraleMax(t),hp=t.hpPool,loss=raw*2.5*resist*200/hp;
    const expected=t.bodies.reduce((sum,b,i)=>sum+raw*(1-.5*(max-i*loss)/max),0);
    weaponsBlast(f,t.pos);
    if(!weaponsClose(hp-t.hpPool,expected)||!weaponsClose(t.groundMorale,max-loss*t.bodies0)||!weaponsClose(groundSupplySpeedFactor(t),slow))return false;
-   t.groundHitLeft=2;
-   if(!weaponsClose(groundSupplySpeedFactor(t),Math.min(.65,slow)))return false;
-   t.groundHitLeft=0;gameSec=seconds-.01;
+   // 直射の減速（3秒で最大耐久の6% = 毎秒2% → 0.5倍）と砲撃の減速は掛け算、下限0.1（2026-12-04）
+   t.groundDirectDose=.06;
+   if(!weaponsClose(groundSupplySpeedFactor(t),Math.max(.1,.5*slow)))return false;
+   t.groundDirectDose=0;gameSec=seconds-.01;
    if(!weaponsClose(groundSupplySpeedFactor(t),slow))return false;
    gameSec=seconds;if(groundSupplySpeedFactor(t)!==1)return false;
   }
