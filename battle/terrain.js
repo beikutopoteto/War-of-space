@@ -125,9 +125,48 @@ function groundForestSampler(d,random){
 }
 // 描画と同じ樹冠・建物の位置を地上の索敵に渡す（戦闘単位）。
 let groundForests=[], groundBuildings=[];
-function groundInside(x,y,poly){ let hit=false; for(let i=0,j=poly.length-1;i<poly.length;j=i++){ const a=poly[i],b=poly[j]; if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]) hit=!hit; } return hit; }
+function groundInsidePlain(x,y,poly){ let hit=false; for(let i=0,j=poly.length-1;i<poly.length;j=i++){ const a=poly[i],b=poly[j]; if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]) hit=!hit; } return hit; }
+/* 多角形の内外判定を升で速くする（2026-12-04。結果は groundInsidePlain と同じ）。辺が通らない升の中では内外が一定なので、升ごとに1回だけ調べて覚える。
+   辺の通る升と外枠のすぐそばだけ、毎回すべての辺を調べる。多角形は配列ごと差し替える決まり（同じ配列の点を書き換えない） */
+const groundInsideGrids=new WeakMap(),GROUND_INSIDE_N=64,GROUND_INSIDE_PAD=1e-9;
+function groundInsideGrid(poly){
+  let g=groundInsideGrids.get(poly);
+  if(g&&g.n===poly.length&&g.ax===poly[0][0]&&g.ay===poly[0][1])return g;
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  for(const [x,y] of poly){if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;}
+  const N=GROUND_INSIDE_N,sx=(maxX-minX)/N||1,sy=(maxY-minY)/N||1,state=new Int8Array(N*N);   // 0 未調査、1 内、-1 外、2 辺が通る
+  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+    const a=poly[i],b=poly[j];
+    const c0=Math.max(0,Math.floor((Math.min(a[0],b[0])-GROUND_INSIDE_PAD-minX)/sx)),c1=Math.min(N-1,Math.floor((Math.max(a[0],b[0])+GROUND_INSIDE_PAD-minX)/sx));
+    const r0=Math.max(0,Math.floor((Math.min(a[1],b[1])-GROUND_INSIDE_PAD-minY)/sy)),r1=Math.min(N-1,Math.floor((Math.max(a[1],b[1])+GROUND_INSIDE_PAD-minY)/sy));
+    // 斜めの辺は外接の箱の升をすべて「辺が通る」にする（広めに取るぶんには結果は変わらない）
+    for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++)state[r*N+c]=2;
+  }
+  g={n:poly.length,ax:poly[0][0],ay:poly[0][1],minX,minY,maxX,maxY,sx,sy,state};
+  groundInsideGrids.set(poly,g);return g;
+}
+function groundInside(x,y,poly){
+  if(poly.length<16)return groundInsidePlain(x,y,poly);
+  const g=groundInsideGrid(poly),P=GROUND_INSIDE_PAD;
+  // 外枠の外は必ず外（横の線と交わる辺がない、または交点がすべて片側）
+  if(x<g.minX-P||x>g.maxX+P||y<g.minY-P||y>g.maxY+P)return false;
+  const c=Math.floor((x-g.minX)/g.sx),r=Math.floor((y-g.minY)/g.sy);
+  if(c<0||r<0||c>=GROUND_INSIDE_N||r>=GROUND_INSIDE_N)return groundInsidePlain(x,y,poly);
+  // 升の端に近い点は、隣の升の辺に触れうるので毎回調べる
+  const fx=(x-g.minX)/g.sx-c,fy=(y-g.minY)/g.sy-r;
+  if(fx<1e-6||fx>1-1e-6||fy<1e-6||fy>1-1e-6)return groundInsidePlain(x,y,poly);
+  const k=r*GROUND_INSIDE_N+c,v=g.state[k];
+  if(v===2)return groundInsidePlain(x,y,poly);
+  if(v)return v===1;
+  const hit=groundInsidePlain(x,y,poly);g.state[k]=hit?1:-1;return hit;
+}
 // 端に乗った部隊は円と同じく拠点内。多角形の座標は地図上の km。
+const groundSiteAreaBounds=new WeakMap();
 function groundSiteAreaContains(area,x,y){
+ // 外枠から十分に離れた点は、内でも辺の上でもない（辺までの距離が 1e-8 を超える）
+ let b=groundSiteAreaBounds.get(area);
+ if(!b||b.n!==area.length){b={n:area.length,minX:Math.min(...area.map(p=>p[0])),maxX:Math.max(...area.map(p=>p[0])),minY:Math.min(...area.map(p=>p[1])),maxY:Math.max(...area.map(p=>p[1]))};groundSiteAreaBounds.set(area,b);}
+ if(x<b.minX-1e-6||x>b.maxX+1e-6||y<b.minY-1e-6||y>b.maxY+1e-6)return false;
  if(groundInside(x,y,area))return true;
  return area.some((a,i)=>townSegDist(x,y,a,area[(i+1)%area.length])<=1e-8);
 }
