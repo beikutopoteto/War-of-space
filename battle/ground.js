@@ -3010,7 +3010,7 @@ function groundDamageAmount(t,raw,src,impact,weapon,body=null){
     let hit=weapon?.evasionFactor==null?raw:raw*(1-evasion*weapon.evasionFactor);
     // W.A.S. のリアクティブアーマーは、爆弾・赤外線ミサイルの初撃も半分にする（ユーザー決定 2026-11-29）
     if(t.groundKind==='was'&&body?.alive&&!body.groundWasArmorSpent&&hit>0){hit*=rules.wasCombat.reactiveArmor.fixedDamageFactor??.5;body.groundWasArmorSpent=true;}
-    groundMoraleHit(t,hit,cover,morale,!!impact);
+    groundMoraleHit(t,hit,cover,morale,!!impact,src);
     return hit;
   }
   const d=groundRulesFor(t,rules).wasCombat.dogfight;
@@ -3018,7 +3018,7 @@ function groundDamageAmount(t,raw,src,impact,weapon,body=null){
   const amount=raw*rules.combat.damageScale*(duel?d.damageScale:1)*(weapon?.armorFactor??1);
   let evasion=groundTargetEvasion(t,rules),armor=1;
   if(weapon?.luckyKill&&body?.alive&&amount>0&&Math.random()<weapon.luckyKill*(1-evasion)){
-    groundMoraleHit(t,body.hp,cover,morale,false);
+    groundMoraleHit(t,body.hp,cover,morale,false,src);
     return body.hp;
   }
   if(t.groundKind==='was'){
@@ -3034,7 +3034,7 @@ function groundDamageAmount(t,raw,src,impact,weapon,body=null){
   }
   if(weapon?.evasionFactor!=null)evasion*=weapon.evasionFactor;
   const hit=amount*(impact?groundStrikeDamageFactor(t.groundKind):1)*(1-evasion)*armor;
-  return groundMoraleHit(t,hit,cover,morale,!!impact);
+  return groundMoraleHit(t,hit,cover,morale,!!impact,src);
 }
 function groundMechanicalWear(f,dt){
   groundBodiesSpread(f,(f.groundMaxHp||f.n*f.hp)*groundRuleSet().combat.mechanicalWearPerSec*dt);
