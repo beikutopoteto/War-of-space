@@ -1,5 +1,6 @@
 // 第二章第2節「バグダッド反攻」の作戦説明の見本（案、2026-12-05）。ゲームの作戦説明画面に、仮の作戦を2つ（俯瞰・作戦）入れて写す。
-// 使い方: node tools/maps/briefing-sample-baghdad.cjs <Natural Earth の geojson のフォルダ> <写真を書き出すフォルダ>
+// 使い方: node tools/maps/briefing-sample-baghdad.cjs <Natural Earth の geojson のフォルダ> <写真を書き出すフォルダ> [俯瞰の JSON]
+//   俯瞰の JSON（任意）: {slides:[{code,num,title,date,span:[開始日,日数],aim,units,est,trg,say,regions:[[[経度,緯度]…]],line,elines,arrows:[{pts,kind}],labels:[{at,text,team}],drops,mapUnits}],groups:[{subs:[枚の番号…],code,num,title,date,span,aim,steps,trg}]}。日は 09.03 を 0 とする
 //   Natural Earth（public domain）は https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ から
 //   ne_50m_admin_0_countries・ne_50m_lakes・ne_50m_rivers_lake_centerlines・ne_10m_lakes・ne_10m_rivers_lake_centerlines を取る。
 // 道路・市街・拠点は手で置いた仮の線（盤ができたら盤のデータで描き直す。docs/briefing.md 1.6）。
@@ -232,6 +233,19 @@ const opSlides=[
     fronts:true}
 ];
 
+let OV_JSON=null;
+if(process.argv[4]){
+  OV_JSON=JSON.parse(fs.readFileSync(path.resolve(process.argv[4]),'utf8'));
+  ovSlides.length=0;
+  for(const s of OV_JSON.slides){
+    const items=[];
+    for(const d of s.drops||[]) items.push({type:'drop',at:O(...d)});
+    for(const r of s.mapUnits||[]) items.push({type:'unit',at:O(...r.at),kind:r.kind,team:r.team});
+    for(const a of s.arrows||[]) items.push({type:'arrow',pts:OL(a.pts),kind:a.kind});
+    for(const l of s.labels||[]) items.push({type:'label',at:O(...l.at),text:l.text,team:l.team});
+    ovSlides.push({...s,items,elines:(s.elines||[]).map(OL)});
+  }
+}
 for(const s of ovSlides){if(s.regions)s.regions=s.regions.map(OL);if(s.line)s.line=OL(s.line);if(s.regions&&s.regions.some(r=>!r))throw new Error('region '+s.code);}
 function offset(pts,dd){return pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [+(p[0]-dy/L*dd).toFixed(2),+(p[1]+dx/L*dd).toFixed(2)];});}
 for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2);s.outer=offset(s.ring,-2.2);}}
@@ -325,7 +339,7 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
     };
   });
 
-  const OV_GROUPS=[
+  const OV_GROUPS=OV_JSON?OV_JSON.groups:[
     {subs:[0]},
     {subs:[1,2,3,4],code:'S-02',num:'俯瞰2',title:'半島陥落',date:'A.E.45.09.08–09.11',seg:[5,4],
       aim:'ホルムズとシナイの敵、湾岸・北部・リヤドを経て4日で半島全域とエジプト北部を制圧。湾岸守備隊は海路クウェートへ撤退し、さらにバスラへ後退。',
@@ -337,6 +351,7 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
       trg:['防衛線の構築完了']},
     {subs:[7],code:'S-04',num:'俯瞰4'}
   ];
+  await page.evaluate(n=>{window.__ovCount=n;},OV_GROUPS.length);
   const shoot=async(which,opId,slides,prefix)=>{
     await page.evaluate(id=>{__p.open(id);},opId);
     const frames=which==='ov'?OV_GROUPS.flatMap((g,gi)=>g.subs.map((i,k)=>({i,gi,k}))):slides.map((s,i)=>({i}));
@@ -385,7 +400,7 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
           const tl=root.querySelector('.br-timeline');tl.querySelectorAll('.br-tick').forEach(t=>t.remove());
           const days=[['09.03',0],['09.08',5],['09.14',11],['09.20',17],['09.24',21]];
           for(const [txt,dd] of days){const t=document.createElement('span');t.className='br-tick';t.style.left=(dd/21*100)+'%';t.textContent=txt;tl.appendChild(t);}
-          const seg=root.querySelector('.br-seg'),pos=[[0,1],[5,.6],[6,1],[7,1],[8,1],[9,3],[12,5],[21,.6]][i];seg.style.left=(pos[0]/21*100)+'%';seg.style.width=(pos[1]/21*100)+'%';
+          const seg=root.querySelector('.br-seg'),pos=s.span||[[0,1],[5,.6],[6,1],[7,1],[8,1],[9,3],[12,5],[21,.6]][i];seg.style.left=(pos[0]/21*100)+'%';seg.style.width=(pos[1]/21*100)+'%';
           root.querySelector('.br-status span').textContent='A.E.45.09.03–09.24';
         }
         const esc=x=>String(x).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -394,18 +409,18 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
           const ph=root.querySelector('.br-phases');ph.style.setProperty('--n',groups.length);
           ph.innerHTML=groups.map((g,gi)=>{const s0=slides[g.subs[0]];return `<button type="button" class="br-plate br-ph" aria-pressed="${gi===fr.gi}"><code>${esc(g.code||s0.code)}　${esc(g.num||s0.num)}</code>${esc(g.title||s0.title)}</button>`;}).join('');
           if(grp.subs.length>1){
-            const seg=root.querySelector('.br-seg');seg.style.left=(grp.seg[0]/21*100)+'%';seg.style.width=(grp.seg[1]/21*100)+'%';
+            const seg=root.querySelector('.br-seg');const gs=grp.span||grp.seg;seg.style.left=(gs[0]/21*100)+'%';seg.style.width=(gs[1]/21*100)+'%';
             root.querySelector('.br-side').innerHTML=
               `<div class="br-sec"><div class="br-cap"><b>OVERVIEW　俯瞰</b><span class="end">${esc(grp.code)}</span></div><div class="br-title"><b>${esc(grp.title)}</b><span>${esc(grp.date)}</span></div></div>`+
               `<div class="br-sec"><div class="br-cap"><b>SITUATION　状況</b></div><p>${esc(grp.aim)}</p></div>`+
               `<div class="br-sec"><div class="br-cap"><b>SEQUENCE　経過</b><span class="end">${fr.k+1} / ${grp.subs.length}</span></div><ul class="x-steps">${grp.steps.map((x,j)=>`<li class="${j===fr.k?'on':j<fr.k?'done':''}">${esc(x)}</li>`).join('')}</ul></div>`+
               `<div class="br-sec br-trg"><div class="br-cap"><b>RESULT　結果</b></div><ul>${grp.trg.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
           }
-          root.querySelector('.br-count').textContent=(fr.gi+1)+' / 10';
+          root.querySelector('.br-count').textContent=(fr.gi+1)+' / '+(groups.length+6);
           root.querySelector('.br-side .br-cap .end').textContent=grp.code||s.code;
           const n=root.querySelector('.br-side .br-cap b');if(n&&grp.subs.length===1)root.querySelector('.br-title b').textContent=s.title;
           if(grp.subs.length===1) root.querySelector('.br-side .br-cap .end').textContent=grp.code;
-        }else root.querySelector('.br-count').textContent=(i+5)+' / 10';
+        }else root.querySelector('.br-count').textContent=(i+1+window.__ovCount)+' / '+(window.__ovCount+6);
         if(!document.getElementById('x-steps-css')){const st=document.createElement('style');st.id='x-steps-css';st.textContent='#briefingView .x-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}#briefingView .x-steps li{padding:6px 10px;border-left:3px solid #2a3a4e;color:#8ea3b8;font-size:14px;line-height:1.55}#briefingView .x-steps li.done{color:#b7c4d1;border-left-color:#7a5a55}#briefingView .x-steps li.on{color:#fff;border-left-color:#ff8f7e;background:rgba(255,143,126,.1)}';document.head.appendChild(st);}
       },{i,which,s:slides[i],slides,grp,fr,groups:which==='ov'?OV_GROUPS:null});
       await page.waitForTimeout(150);
