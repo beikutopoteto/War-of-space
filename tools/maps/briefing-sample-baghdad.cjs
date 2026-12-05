@@ -235,7 +235,7 @@ const opSlides=[
     fronts:true}
 ];
 
-let OV_JSON=null;
+let OV_JSON=null,OP_GROUPS=null;  // 作戦の JSON の groups（任意）: 俯瞰と同じく、最初と最後のほかを動く枚にまとめる（ユーザー 2026-12-06）
 if(process.argv[4]){
   OV_JSON=JSON.parse(fs.readFileSync(path.resolve(process.argv[4]),'utf8'));
   ovSlides.length=0;
@@ -252,7 +252,7 @@ for(const s of ovSlides){if(s.regions)s.regions=s.regions.map(OL);if(s.line)s.li
 function offset(pts,dd){return pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [+(p[0]-dy/L*dd).toFixed(2),+(p[1]+dx/L*dd).toFixed(2)];});}
 // 作戦の枚を JSON で渡す（第4引数）。座標は経度・緯度、area の rx・ry は km
 if(process.argv[5]){
-  const OJ=JSON.parse(fs.readFileSync(path.resolve(process.argv[5]),'utf8'));
+  const OJ=JSON.parse(fs.readFileSync(path.resolve(process.argv[5]),'utf8'));OP_GROUPS=OJ.groups||null;
   opSlides.length=0;
   for(const s of OJ.slides){
     const items=(s.items||[]).map(it=>it.type==='arrow'?{...it,pts:LL(it.pts)}:it.at?{...it,at:L(...it.at)}:it);
@@ -393,12 +393,13 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
       trg:['防衛線の構築完了']},
     {subs:[7],code:'S-04',num:'俯瞰4'}
   ];
-  await page.evaluate(([n,m])=>{window.__ovCount=n;window.__opN=m;},[OV_GROUPS.length,opSlides.length]);
+  await page.evaluate(([n,m])=>{window.__ovCount=n;window.__opN=m;},[OV_GROUPS.length,OP_GROUPS?OP_GROUPS.length:opSlides.length]);
   const shoot=async(which,opId,slides,prefix)=>{
     await page.evaluate(id=>{__p.open(id);},opId);
-    const frames=which==='ov'?OV_GROUPS.flatMap((g,gi)=>g.subs.map((i,k)=>({i,gi,k}))):slides.map((s,i)=>({i}));
+    const GR=which==='ov'?OV_GROUPS:OP_GROUPS;
+    const frames=GR?GR.flatMap((g,gi)=>g.subs.map((i,k)=>({i,gi,k}))):slides.map((s,i)=>({i}));
     for(const fr of frames){
-      const i=fr.i,grp=which==='ov'?OV_GROUPS[fr.gi]:null;
+      const i=fr.i,grp=GR?GR[fr.gi]:null;
       await page.evaluate(({i,which,s,slides,grp,fr,groups})=>{
         __p.slide(i);window.__decorate(which,i,s);
         const NS='http://www.w3.org/2000/svg',svg=document.querySelector('#briefingView .br-svg'),layer=svg.querySelector('.br-layer');
@@ -518,13 +519,27 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
           root.querySelector('.br-side .br-cap .end').textContent=grp.code||s.code;
           const n=root.querySelector('.br-side .br-cap b');if(n&&grp.subs.length===1)root.querySelector('.br-title b').textContent=s.title;
           if(grp.subs.length===1) root.querySelector('.br-side .br-cap .end').textContent=grp.code;
+        }else if(groups){
+          // 作戦: 最初と最後のほかは動く枚にまとめる。札はまとめの数、右の板は目的・経過（時刻つき）・その段階の運用部隊
+          const ph=root.querySelector('.br-phases');ph.style.setProperty('--n',groups.length);
+          ph.innerHTML=groups.map((g,gi)=>{const s0=slides[g.subs[0]];return `<button type="button" class="br-plate br-ph" aria-pressed="${gi===fr.gi}"><code>${esc(g.code||s0.code)}　${esc(g.num||s0.num)}</code>${esc(g.title||s0.title)}</button>`;}).join('');
+          if(grp.subs.length>1){
+            const a=slides[grp.subs[0]],b=slides[grp.subs[grp.subs.length-1]],clk=m=>String(Math.floor(m/60+5)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+            const seg=root.querySelector('.br-seg');seg.style.left=(a.from/1440*100)+'%';seg.style.width=((b.to-a.from)/1440*100)+'%';
+            root.querySelector('.br-side').innerHTML=
+              `<div class="br-sec"><div class="br-cap"><b>PHASE　段階</b><span class="end">${esc(grp.code)}</span></div><div class="br-title"><b>${esc(grp.title)}</b><span>${clk(a.from)}–${clk(b.to)}</span></div></div>`+
+              `<div class="br-sec"><div class="br-cap"><b>OBJECTIVE　目的</b></div><p>${esc(grp.aim)}</p></div>`+
+              `<div class="br-sec"><div class="br-cap"><b>SEQUENCE　経過</b><span class="end">${fr.k+1} / ${grp.subs.length}</span></div><ul class="x-steps">${grp.steps.map((x,j)=>`<li class="${j===fr.k?'on':j<fr.k?'done':''}">${esc(x)}</li>`).join('')}</ul></div>`+
+              `<div class="br-sec br-trg"><div class="br-cap"><b>TRIGGER　移行条件</b></div><ul>${grp.trg.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
+          }
+          root.querySelector('.br-count').textContent=(fr.gi+1+window.__ovCount)+' / '+(window.__ovCount+window.__opN);
         }else root.querySelector('.br-count').textContent=(i+1+window.__ovCount)+' / '+(window.__ovCount+window.__opN);
-        if(which!=='ov'&&slides.length>8&&!document.getElementById('x-ph-css')){const st=document.createElement('style');st.id='x-ph-css';st.textContent='#briefingView .br-ph{font-size:13px;letter-spacing:0;padding-left:8px;padding-right:6px;white-space:nowrap}#briefingView .br-ph code{font-size:10px}';document.head.appendChild(st);}
+        if(which!=='ov'&&!groups&&slides.length>8&&!document.getElementById('x-ph-css')){const st=document.createElement('style');st.id='x-ph-css';st.textContent='#briefingView .br-ph{font-size:13px;letter-spacing:0;padding-left:8px;padding-right:6px;white-space:nowrap}#briefingView .br-ph code{font-size:10px}';document.head.appendChild(st);}
         if(!document.getElementById('x-noanim')){const st=document.createElement('style');st.id='x-noanim';st.textContent='#briefingView .br-new{animation:none!important}';document.head.appendChild(st);}
         if(!document.getElementById('x-steps-css')){const st=document.createElement('style');st.id='x-steps-css';st.textContent='#briefingView .x-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}#briefingView .x-steps li{padding:6px 10px;border-left:3px solid #2a3a4e;color:#8ea3b8;font-size:14px;line-height:1.55}#briefingView .x-steps li.done{color:#b7c4d1;border-left-color:#7a5a55}#briefingView .x-steps li.on{color:#fff;border-left-color:#ff8f7e;background:rgba(255,143,126,.1)}';document.head.appendChild(st);}
-      },{i,which,s:slides[i],slides,grp,fr,groups:which==='ov'?OV_GROUPS:null});
+      },{i,which,s:slides[i],slides,grp,fr,groups:GR});
       await page.waitForTimeout(150);
-      const name=which==='ov'?(grp.subs.length>1?`frames/${prefix}${String(fr.gi+1).padStart(2,'0')}-${fr.k+1}.png`:`${prefix}${String(fr.gi+1).padStart(2,'0')}.png`):`${prefix}${String(i+1).padStart(2,'0')}.png`;
+      const name=grp?(grp.subs.length>1?`frames/${prefix}${String(fr.gi+1).padStart(2,'0')}-${fr.k+1}.png`:`${prefix}${String(fr.gi+1).padStart(2,'0')}.png`):`${prefix}${String(i+1).padStart(2,'0')}.png`;
       await page.screenshot({path:path.join(OUT,name)});
     }
   };
@@ -532,7 +547,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
   await shoot('op','__op',opSlides,'b-');
   await browser.close();
   // 動く枚（俯瞰の2・3枚目）を GIF に。1段階2.2秒、最後は4秒止める。Python の Pillow で組む
-  const PY="import glob,sys\nfrom PIL import Image\nout,fr=sys.argv[1],sys.argv[2]\ngroups={}\nfor f in sorted(glob.glob(fr+'/a-*-*.png')):\n    groups.setdefault(f.split('/')[-1].rsplit('-',1)[0],[]).append(f)\nfor name,fs in groups.items():\n    ims=[Image.open(f).convert('RGB').resize((1280,720),Image.LANCZOS).quantize(colors=160,method=0) for f in fs]\n    d=[2200]*len(ims);d[-1]=4000\n    ims[0].save(out+'/'+name+'.gif',save_all=True,append_images=ims[1:],duration=d,loop=0,optimize=True)";
+  const PY="import glob,sys\nfrom PIL import Image\nout,fr=sys.argv[1],sys.argv[2]\ngroups={}\nfor f in sorted(glob.glob(fr+'/[ab]-*-*.png')):\n    groups.setdefault(f.split('/')[-1].rsplit('-',1)[0],[]).append(f)\nfor name,fs in groups.items():\n    ims=[Image.open(f).convert('RGB').resize((1280,720),Image.LANCZOS).quantize(colors=160,method=0) for f in fs]\n    d=[2200]*len(ims);d[-1]=4000\n    ims[0].save(out+'/'+name+'.gif',save_all=True,append_images=ims[1:],duration=d,loop=0,optimize=True)";
   require('child_process').execFileSync('python3',['-c',PY,OUT,path.join(OUT,'frames')]);
   console.log('ok');
 })().catch(e=>{console.error(e);process.exit(1);});
