@@ -323,6 +323,13 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
           const arrows=[...g.querySelectorAll('path[marker-end]')],planItems=items.filter(it=>it.type==='arrow');
           arrows.forEach((a,j)=>{const it=planItems[j];if(it?.team==='g'){a.setAttribute('stroke','#b9c6d2');}if(it?.dash)a.setAttribute('stroke-dasharray','1 .6');});
         });
+        // 矢印を濃く・太く（ユーザー 2026-12-05「矢印はもっと濃く」）。前の枚も薄くしすぎない
+        const k=which==='ov'?1.9:1.4;
+        layer.querySelectorAll(':scope > g').forEach((g,j,all)=>{ if(j<all.length-1) g.setAttribute('opacity',.6); });
+        layer.querySelectorAll('path[marker-end]').forEach(p=>{
+          const w=parseFloat(p.getAttribute('stroke-width'))*k;p.setAttribute('stroke-width',w);
+          const da=p.getAttribute('stroke-dasharray');if(da)p.setAttribute('stroke-dasharray',da.split(/[ ,]+/).map(v=>parseFloat(v)*k).join(' '));
+        });
         const root=document.getElementById('briefingView');
         if(which==='ov'){
           const caps=root.querySelectorAll('.br-side .br-cap b');
