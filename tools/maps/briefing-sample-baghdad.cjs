@@ -6,7 +6,7 @@
 const fs=require('fs'),path=require('path');
 const ROOT=path.join(__dirname,'..','..'),NE=path.resolve(process.argv[2]),OUT=path.resolve(process.argv[3]);
 const {chromium}=require(path.join(ROOT,'node_modules/playwright'));
-fs.mkdirSync(OUT,{recursive:true});
+fs.mkdirSync(path.join(OUT,'frames'),{recursive:true});
 // prep.js の中の関数を外から呼べる写しと、それを読む index.html の写しを書き出しフォルダに作る
 {let p=fs.readFileSync(path.join(ROOT,'prep.js'),'utf8');const i=p.lastIndexOf('})();');
  p=p.slice(0,i)+"window.__p={OPS,show:s=>show(s),open:id=>{sortieOp=id;briefingSlide=0;briefingOpId=null;show('briefing');},slide:i=>{briefingSlide=i;updateBriefingSlide();}};\n"+p.slice(i);
@@ -347,6 +347,20 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
           const w=parseFloat(p.getAttribute('stroke-width'))*k;p.setAttribute('stroke-width',w);
           const da=p.getAttribute('stroke-dasharray');if(da)p.setAttribute('stroke-dasharray',da.split(/[ ,]+/).map(v=>parseFloat(v)*k).join(' '));
         });
+        // 俯瞰は実際に起きたこと: その枚の侵攻は実線、前の枚は濃さ5割の点線（ユーザー 2026-12-05）
+        if(which==='ov'){
+          const gs=[...layer.querySelectorAll(':scope > g')];
+          gs.forEach((g,j)=>{
+            const cur=j===gs.length-1;
+            if(!cur) g.setAttribute('opacity',.5);
+            g.querySelectorAll('path[marker-end]').forEach(p=>{
+              if(cur){ if(p.getAttribute('stroke')==='#ff8f7e') p.removeAttribute('stroke-dasharray'); }
+              else p.setAttribute('stroke-dasharray','1.4 1');
+            });
+          });
+          const lg=document.querySelector('#briefingView .br-legend');
+          if(lg) lg.innerHTML='<span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#ff8f7e" stroke-width="2"/></svg>侵攻（この時期）</span><span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#ff8f7e" stroke-width="2" stroke-dasharray="4 3" opacity=".5"/></svg>それ以前の侵攻</span><span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#7fe0c2" stroke-width="2"/></svg>味方の後退</span><span><svg viewBox="0 0 26 8" aria-hidden="true"><rect x="1" y="1" width="22" height="6" fill="rgba(255,120,100,.3)" stroke="#ff8f7e"/></svg>敵の占領地域</span><span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#8bdfff" stroke-width="2"/></svg>防衛線</span>';
+        }
         const root=document.getElementById('briefingView');
         if(which==='ov'){
           const caps=root.querySelectorAll('.br-side .br-cap b');
@@ -364,10 +378,22 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
       },{i,which,s:slides[i],slides});
       await page.waitForTimeout(150);
       await page.screenshot({path:path.join(OUT,`${prefix}${String(i+1).padStart(2,'0')}.png`)});
+      await page.screenshot({path:path.join(OUT,'frames',`${prefix}${String(i+1).padStart(2,'0')}.png`),clip:{x:0,y:112,width:1052,height:700}});
     }
   };
   await shoot('ov','__ov',ovSlides,'a-');
   await shoot('op','__op',opSlides,'b-');
   await browser.close();
+  // 段階ごとの GIF（俯瞰 a-anim.gif、作戦 b-anim.gif）。Python の Pillow で組む
+  require('child_process').execFileSync('python3',['-c',`
+import glob,sys
+from PIL import Image
+out,fr=sys.argv[1],sys.argv[2]
+for p in ('a','b'):
+    fs=sorted(glob.glob(fr+'/'+p+'-*.png'))
+    ims=[Image.open(f).convert('RGB').resize((789,525),Image.LANCZOS).quantize(colors=128,method=0) for f in fs]
+    d=[1800]*len(ims);d[-1]=3500
+    ims[0].save(out+'/'+p+'-anim.gif',save_all=True,append_images=ims[1:],duration=d,loop=0,optimize=True)
+`,OUT,path.join(OUT,'frames')]);
   console.log('ok');
 })().catch(e=>{console.error(e);process.exit(1);});
