@@ -37,7 +37,8 @@ const geo={
   ov:{land:grab('ne_50m_admin_0_countries',ov,OVBOX),
       lakes:grab('ne_50m_lakes',ov,OVBOX),
       rivers:grab('ne_50m_rivers_lake_centerlines',ov,OVBOX,['Al Furat','Firat','Euphrates','Dicle','Tigris','Nile','Damietta Branch','Rosetta Branch','Shatt al Arab','Suez Canal','Jordan'])},
-  lc:{lakes:grab('ne_10m_lakes',lc,LCBOX),
+  lc:{tigris:grab('ne_10m_rivers_lake_centerlines',lc,[43.6,32.9,45,33.85],['Tigris']).sort((a,b)=>b.length-a.length)[0].filter(([x,y])=>y>-12&&y<95&&x<95),
+      lakes:grab('ne_10m_lakes',lc,LCBOX),
       rivers:grab('ne_10m_rivers_lake_centerlines',lc,LCBOX,['Tigris','Euphrates'])}
 };
 
@@ -53,6 +54,9 @@ const occHormuzE=[[54.5,26.7],[56.0,27.4],[57.6,27.2],[58.8,26.4],[58.5,25.4],[5
 const occBig=[[29.6,31.1],[30.0,30.2],[31.2,29.8],[32.55,29.9],[33.4,27.9],[35,28],[39,21.5],[42.7,16],[43,12.6],[45,12.5],[52,15],[57,18],[60,22],[59.8,22.4],[58,25],
   [57.6,27.0],[56.6,27.2],[54.6,27.5],[52.6,28.4],[51.0,29.7],[49.6,31.0],[48.3,32.3],[47.2,33.0],[46.4,32.9],[45.6,32.7],[44.95,32.95],[44.6,33.2],[44.38,33.3],
   [44.15,33.9],[43.8,34.8],[43.45,35.6],[43.05,36.3],[42.4,37.0],[41.5,37.05],[40.0,36.85],[38.5,36.75],[37.0,36.65],[36.15,36.55],[35.9,35.9],[35.6,34.5],[35.0,32.8],[34.25,31.4],[31.5,31.65],[30.4,31.55]];
+const occMid=[[29.6,31.1],[30.0,30.2],[31.2,29.8],[32.55,29.9],[33.4,27.9],[35,28],[39,21.5],[42.7,16],[43,12.6],[45,12.5],[52,15],[57,18],[60,22],[59.8,22.4],[58,25],
+  [57.6,27.0],[56.6,27.2],[54.6,27.5],[52.6,28.4],[51.0,29.3],[49.2,29.6],[48.5,29.9],[47.9,30.1],[47.0,30.0],[46.0,30.3],[44.5,31.0],[42.5,32.2],[40.0,33.0],[38.6,34.1],
+  [37.3,34.7],[36.6,35.0],[35.9,35.0],[35.6,34.5],[35.0,32.8],[34.25,31.4],[31.5,31.65],[30.4,31.55]];
 const frontLine=[[36.15,36.75],[37.0,36.95],[38.5,37.05],[40.0,37.1],[41.5,37.3],[42.5,37.2],[43.2,36.45],[43.65,35.6],[44.0,34.8],[44.3,33.9],[44.5,33.32],[44.95,33.05],[45.7,32.85],[46.4,33.1],
   [47.3,33.3],[48.4,32.6],[49.7,31.3],[51.1,30.0],[52.7,28.7],[54.6,27.9],[56.6,27.6],[57.8,27.5]];
 const ovSlides=[
@@ -78,17 +82,28 @@ const ovSlides=[
       {type:'arrow',pts:OL([[32.6,30.1],[31.6,30.0]]),kind:'enemy'},
       {type:'arrow',pts:OL([[34.2,30.6],[34.8,31.4],[35.1,32.0]]),kind:'enemy'},
       {type:'unit',at:O(47.8,29.0),kind:'inf',team:'f'},{type:'label',at:O(43.4,28.3),text:'第1節 ホルムズ撤退',team:'f'}]},
-  {code:'S-03',num:'俯瞰3',title:'防衛線構築',date:'A.E.45.09.10–09.20',
+  {code:'S-03',num:'俯瞰3',title:'全面後退',date:'A.E.45.09.09–09.14',
+    aim:'シナイの敵、カイロ・アレクサンドリアを攻略しレバントを北上。ホルムズの敵、半島を席巻しクウェート・バスラへ。各地の部隊は遅滞しつつ北へ後退。',
+    units:[{k:'inf',name:'遅滞部隊（緊急投入）',task:'各地で敵の進撃を遅滞',team:'f'},{k:'gar',name:'クウェート・湾岸の部隊',task:'バスラを経てチグリス川の線へ後退',team:'g'},{k:'gar',name:'レバントの部隊',task:'シリア北部を経てトロス山脈へ後退',team:'g'}],
+    est:['カイロ・アレクサンドリア陥落','敵、ダマスカスを経てシリア北部へ','敵、クウェートを経てバスラへ'],
+    trg:['後退部隊、トロス・チグリス・ザクロスの線に到達'],
+    say:['中東方面司令部','カイロが落ちた。半島はもう戻れん。遅滞部隊が時間を稼ぐ間に、北へ下がれ。'],
+    regions:[occMid],
+    items:[{type:'arrow',pts:OL([[31.3,30.1],[30.4,30.7],[30.0,31.1]]),kind:'enemy'},
+      {type:'arrow',pts:OL([[35.3,32.3],[36.1,33.6],[36.6,34.8]]),kind:'enemy'},
+      {type:'arrow',pts:OL([[47.6,28.6],[47.8,29.6],[47.8,30.3]]),kind:'enemy'},
+      {type:'arrow',pts:OL([[47.9,29.6],[46.8,31.0],[45.8,32.3]]),kind:'back'},
+      {type:'arrow',pts:OL([[36.3,34.5],[36.5,35.8],[36.6,37.3]]),kind:'back'},
+      {type:'label',at:O(37.2,29.2),text:'遅滞しつつ後退',team:'f'}]},
+  {code:'S-04',num:'俯瞰4',title:'防衛線構築',date:'A.E.45.09.15–09.20',
     aim:'アラビア半島・エジプト北部を放棄。トロス山脈・チグリス川・ザクロス山脈の線に後退し、防衛線を構築。',
     units:[{k:'gar',name:'中東方面軍（再編）',task:'防衛線に陣地占領',team:'g'},{k:'inf',name:'遅滞部隊（緊急投入）',task:'前線にて敵の進撃を遅滞',team:'f'}],
     est:['エジプトはアレクサンドリア・カイロまで敵手','アラビア半島は全域が敵手','レバント・シリアを経て敵、トロス山脈の南麓へ'],
     trg:['防衛線の構築完了'],
     say:['中東方面司令部','トロス、チグリス、ザクロス。この線で踏みとどまる。退いた部隊は線の後ろで立て直せ。'],
     regions:[occBig],line:frontLine,
-    items:[{type:'arrow',pts:OL([[47.9,29.6],[46.8,31.0],[45.8,32.3]]),kind:'back'},
-      {type:'arrow',pts:OL([[36.3,34.5],[36.5,35.8],[36.6,37.3]]),kind:'back'},
-      {type:'label',at:O(45.0,39.0),text:'防衛線',team:'f'}]},
-  {code:'S-04',num:'俯瞰4',title:'バグダッド危急',date:'A.E.45.09.24',
+    items:[{type:'label',at:O(45.0,39.0),text:'防衛線',team:'f'}]},
+  {code:'S-05',num:'俯瞰5',title:'バグダッド危急',date:'A.E.45.09.24',
     aim:'敵主攻、バグダッドに集中。市街の8割を喪失。陥落すればチグリスの線は南北に分断、テヘランへの道が開く。',
     units:[{k:'gar',name:'バグダッド守備隊',task:'市街東部を保持。損耗大',team:'g'}],
     est:['西（ラマーディ）・南（ヒッラ）より敵主力が市街へ集中','敵主力の両翼は手薄'],
@@ -182,11 +197,11 @@ for(const s of opSlides){if(s.ring)s.ring=LL(s.ring);}
   const page=await browser.newPage({viewport:{width:1600,height:900}});
   await page.goto('file://'+path.join(OUT,'index-x.html'));
   await page.waitForTimeout(1500);
-  const setup=await page.evaluate(({geo,ovSlides,opSlides,cities,mountains,roads,sites,city,pocket,O,lcSize})=>{
+  const setup=await page.evaluate(({geo,ovSlides,opSlides,cities,mountains,roads,sites,city,pocket,O,lcSize,heads})=>{
     const NS='http://www.w3.org/2000/svg';
     const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e;};
     const d=pts=>'M'+pts.map(([x,y])=>x+','+(-y)).join('L');
-    window.__geo={geo,cities,mountains,roads,city,pocket,el,d};
+    window.__geo={geo,cities,mountains,roads,city,pocket,el,d,heads};
     const board=(w,h)=>({meta:{widthKm:w,heightKm:h},display:{board:[[0,0],[w,0],[w,h],[0,h]]}});
     window.WOS_TERRAIN.__ov=board(O.w,O.h);
     window.WOS_TERRAIN.__op={...board(lcSize.w,lcSize.h),sites:sites.map(([id,name,x,y])=>({id,name,x,y}))};
@@ -196,7 +211,7 @@ for(const s of opSlides){if(s.ring)s.ring=LL(s.ring);}
       {text:'ヒッラへ',at:[42,1.5],color:'#8a96a3',size:1.2},{text:'クートへ',at:[70,5],color:'#8a96a3',size:1.2},{text:'バアクーバへ',at:[70,78],color:'#8a96a3',size:1.2}]},slides:opSlides}});
     return true;
   },{geo,ovSlides,opSlides,cities:cities.map(([n,a,b])=>[n,...O(a,b)]),mountains:mountains.map(([n,pts,at])=>[n,OL(pts),O(...at)]),
-     roads:roads.map(([n,pts,at])=>[n,LL(pts),at?L(...at):null]),sites:sites.map(([id,n,a,b])=>[id,n,...L(a,b)]),city:LL(city),pocket:LL(pocket),O:{w:ov.w,h:ov.h},lcSize:{w:lc.w,h:lc.h}});
+     roads:roads.map(([n,pts,at])=>[n,LL(pts),at?L(...at):null]),sites:sites.map(([id,n,a,b])=>[id,n,...L(a,b)]),city:LL(city),pocket:LL(pocket),heads:[[...L(44.285,33.645),4.2,3.2],[...L(44.44,33.17),3.4,2.8]],O:{w:ov.w,h:ov.h},lcSize:{w:lc.w,h:lc.h}});
 
   // 地形と、枚ごとの面（占領・防衛線・包囲環）を足す
   await page.evaluate(()=>{
@@ -220,6 +235,12 @@ for(const s of opSlides){if(s.ring)s.ring=LL(s.ring);}
           for(const [n,x,y] of cities){el('circle',{cx:x,cy:-y,r:.45,fill:'#e9eef3'},base);const t=el('text',{x:x+.8,y:-y+.5,fill:'#e9eef3',class:'br-lbl'},base);t.style.fontSize='1.3px';t.textContent=n;}
           for(const [n,x,y] of [['地中海',4,77],['紅海',10,32],['ペルシャ湾',75,42],['カスピ海',78,96],['黒海',30,99],['アラビア海',100,8]]){const t=el('text',{x,y:-y,fill:'#5f8fae',class:'br-lbl'},base);t.textContent=n;}
         }else{
+          const tg=geo.lc.tigris,east=[...tg,[95,-15],[95,100]],west=[...tg,[95,-15],[-15,-15],[-15,100]];
+          const bc=el('clipPath',{id:'x-board'},svg.querySelector('defs'));el('rect',{x:0,y:-80,width:79,height:80},bc);
+          const ctl=el('g',{'clip-path':'url(#x-board)'},base);
+          el('path',{d:d(west)+'Z',fill:'rgba(255,120,100,.09)'},ctl);
+          el('path',{d:d(east)+'Z',fill:'rgba(139,223,255,.09)'},ctl);
+          for(const [x,y,rx,ry] of window.__geo.heads) el('ellipse',{cx:x,cy:-y,rx,ry,fill:'rgba(139,223,255,.16)',stroke:'#8bdfff','stroke-width':.12,'stroke-dasharray':'.5 .4'},ctl);
           el('path',{d:d(city)+'Z',fill:'#55524c'},base);
           el('g',{class:'x-occ'},base);
           for(const r of geo.lc.lakes) el('path',{d:d(r)+'Z',fill:'#0b2a44',stroke:'#5fa4c4','stroke-width':.15},base);
@@ -239,9 +260,16 @@ for(const s of opSlides){if(s.ring)s.ring=LL(s.ring);}
         for(const g of svg.querySelectorAll('.x-drop'))g.remove();
       }else{
         el('path',{d:d(city)+'Z',fill:'rgba(255,120,100,.22)',stroke:'#ff8f7e','stroke-width':.15,'stroke-dasharray':'.6 .4'},occ);
-        el('path',{d:d(pocket)+'Z',fill:'rgba(154,168,181,.35)',stroke:'#c4ced8','stroke-width':.15},occ);
+        el('path',{d:d(pocket)+'Z',fill:'rgba(139,223,255,.3)',stroke:'#8bdfff','stroke-width':.15},occ);
         const t=el('text',{x:63.5,y:-41,fill:'#ff8f7e',class:'br-lbl'},occ);t.style.fontSize='1.2px';t.textContent='敵占領（市街の8割）';
-        if(s.ring) el('path',{d:d(s.ring),fill:'none',stroke:'#8bdfff','stroke-width':.7,'stroke-dasharray':'1.4 .5','stroke-linejoin':'round'},line);
+        if(s.ring){
+          const tg=geo.lc.tigris,y0=s.ring[s.ring.length-1][1],y1=s.ring[0][1];
+          const back=tg.filter(([x,y])=>y>y0&&y<y1).reverse();
+          el('path',{d:d([...s.ring,...back])+'Z',fill:'rgba(255,90,70,.16)',stroke:'none'},occ);
+          const t2=el('text',{x:25,y:-44,fill:'#ff8f7e',class:'br-lbl'},occ);t2.style.fontSize='1.2px';t2.textContent='包囲下の敵';
+          el('path',{d:d(s.ring),fill:'none',stroke:'rgba(139,223,255,.18)','stroke-width':3.2,'stroke-linejoin':'round','stroke-linecap':'round'},line);
+          el('path',{d:d(s.ring),fill:'none',stroke:'#8bdfff','stroke-width':.7,'stroke-dasharray':'1.4 .5','stroke-linejoin':'round'},line);
+        }
       }
       // 友軍の計画矢印（team g）は灰色に、降下の印は描き足す
       layer.querySelectorAll('g').forEach((g,k)=>{});
@@ -273,10 +301,10 @@ for(const s of opSlides){if(s.ring)s.ring=LL(s.ring);}
           const tl=root.querySelector('.br-timeline');tl.querySelectorAll('.br-tick').forEach(t=>t.remove());
           const days=[['09.03',0],['09.08',5],['09.14',11],['09.20',17],['09.24',21]];
           for(const [txt,dd] of days){const t=document.createElement('span');t.className='br-tick';t.style.left=(dd/21*100)+'%';t.textContent=txt;tl.appendChild(t);}
-          const seg=root.querySelector('.br-seg'),pos=[[0,1],[5,1],[7,10],[21,.6]][i];seg.style.left=(pos[0]/21*100)+'%';seg.style.width=(pos[1]/21*100)+'%';
+          const seg=root.querySelector('.br-seg'),pos=[[0,1],[5,1],[6,5],[12,5],[21,.6]][i];seg.style.left=(pos[0]/21*100)+'%';seg.style.width=(pos[1]/21*100)+'%';
           root.querySelector('.br-status span').textContent='A.E.45.09.03–09.24';
         }
-        root.querySelector('.br-count').textContent=(which==='ov'?i+1:i+5)+' / 10';
+        root.querySelector('.br-count').textContent=(which==='ov'?i+1:i+6)+' / 11';
       },{i,which,s:slides[i],slides});
       await page.waitForTimeout(150);
       await page.screenshot({path:path.join(OUT,`${prefix}${String(i+1).padStart(2,'0')}.png`)});
