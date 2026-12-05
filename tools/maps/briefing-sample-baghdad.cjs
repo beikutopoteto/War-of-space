@@ -262,6 +262,14 @@ if(process.argv[5]){
 // 作戦開始の時の地球側の前線（北→南に引く。敵は右＝西と市街の側）。枚に front（経度・緯度の列）があればそれを使う
 const FRONT0=[[44.408,33.70],[44.37,33.66],[44.33,33.672],[44.285,33.675],[44.245,33.66],[44.237,33.645],[44.245,33.628],[44.285,33.616],[44.32,33.605],[44.33,33.59],[44.313,33.561],[44.305,33.503],[44.342,33.456],[44.346,33.42],
   [44.42,33.43],[44.47,33.415],[44.47,33.33],[44.485,33.27],[44.52,33.25],[44.50,33.23],[44.483,33.224],[44.489,33.205],[44.46,33.195],[44.425,33.19],[44.408,33.17],[44.425,33.148],[44.46,33.145],[44.52,33.15],[44.551,33.136],[44.576,33.073],[44.605,33.082],[44.646,33.026],[44.66,32.98]];
+{const ps=opSlides.filter(s=>s.pocket);if(ps.length){
+  const P0=LL(ps[0].pocket),cx=P0.reduce((m,p)=>m+p[0],0)/P0.length,cy=P0.reduce((m,p)=>m+p[1],0)/P0.length,R0=Math.max(...P0.map(p=>Math.hypot(p[0]-cx,p[1]-cy))),B=5;
+  ps.forEach((s,k)=>{const f=1-.08*k;if(k===0)return;
+    // 輪の中は f 倍、輪の外 B km までは少しずつ元へ（内周防御の隊も一緒に押し込む）
+    const m=([x,y])=>{const dx=x-cx,dy=y-cy,r=Math.hypot(dx,dy);if(!r)return [x,y];const nr=r<=R0?r*f:r<R0+B?r-R0*(1-f)*(1-(r-R0)/B):r;return [cx+dx/r*nr,cy+dy/r*nr];};
+    const mLL=p=>{const q=m(L(p[0],p[1]));return [q[0]/lc.kx+lc.lon0,q[1]/lc.ky+lc.lat0];};
+    s.pocket=s.pocket.map(mLL);
+    s.items=(s.items||[]).map(it=>it.type==='arrow'?{...it,pts:it.pts.map(m)}:it.at&&it.type!=='area'?{...it,at:m(it.at)}:it);});}}
 for(const s of opSlides){s.frontLine=LL(s.front||FRONT0);
   if(s.pocket){let r=LL(s.pocket);const f=r[0],l=r[r.length-1];if(Math.hypot(f[0]-l[0],f[1]-l[1])<.5)r=r.slice(0,-1);let A=0;for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];A+=a[0]*b[1]-b[0]*a[1];}if(A<0)r.reverse();s.pocketLine=[...r,r[0]];}}
 // 輪は閉じた輪（最初と最後の点が同じ）でも、両端が川に着く弧でもよい。閉じた輪は左回りにそろえ、内側＝輪の中
@@ -332,10 +340,29 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
         }
       }
       const occ=base.querySelector('.x-occ'),line=base.querySelector('.x-line');occ.innerHTML='';line.innerHTML='';
+      // 前線: 太い線＋敵の側に四角い歯（ゲームの布陣の線 battle/ground-plan.js groundPlanFront と同じ形、枠なし）。side は進む向きの左が +1。
+      // o: {col,w,thin,tw,th,gap,near,R}。near（点の列）があれば、その点から R 以内だけ太線＋歯、ほかは細い線（ユーザー 2026-12-06）
+      const teeth=(pts,side,o)=>{const g2=el('g',{},line),st=.4,smp=[];
+        for(let k=1;k<pts.length;k++){const a=pts[k-1],b=pts[k],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!L)continue;const n=Math.max(1,Math.ceil(L/st));
+          for(let j=(k===1?0:1);j<=n;j++){const t=j/n;smp.push({p:[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t],u:[(b[0]-a[0])/L,(b[1]-a[1])/L]});}}
+        const isNear=q=>!o.near||o.near.some(f=>Math.hypot(f[0]-q[0],f[1]-q[1])<o.R);
+        el('path',{d:d(pts),fill:'none',stroke:o.col,'stroke-width':o.thin,'stroke-linejoin':'round',opacity:.85},g2);
+        let run=[],acc=o.gap/2;const flush=()=>{if(run.length>1)el('path',{d:d(run),fill:'none',stroke:o.col,'stroke-width':o.w,'stroke-linejoin':'round'},g2);run=[];};
+        smp.forEach((q,i)=>{const nr=isNear(q.p);if(nr)run.push(q.p);else flush();
+          if(i){acc+=Math.hypot(q.p[0]-smp[i-1].p[0],q.p[1]-smp[i-1].p[1]);}
+          if(nr&&acc>=o.gap){acc=0;const [ux,uy]=q.u,nx=-uy*side,ny=ux*side,[cx,cy]=q.p,w=o.tw/2,h=o.w*.4,oo=o.w*.4+o.th;
+            el('path',{d:d([[cx-ux*w+nx*h,cy-uy*w+ny*h],[cx+ux*w+nx*h,cy+uy*w+ny*h],[cx+ux*w+nx*oo,cy+uy*w+ny*oo],[cx-ux*w+nx*oo,cy-uy*w+ny*oo]])+'Z',fill:o.col},g2);}});
+        flush();};
+      const inPoly=(q,r)=>{let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>q[1])!==(b[1]>q[1])&&q[0]<(b[0]-a[0])*(q[1]-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;};
+      // 線のどちらの側が占領地域かを、線にそって数か所で調べる（+1: 左、-1: 右、0: わからない）
+      const occSide=(pts,regs)=>{let v=0;for(let k=1;k<pts.length;k++){const a=pts[k-1],b=pts[k],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!L)continue;const m=[(a[0]+b[0])/2,(a[1]+b[1])/2],nx=-(b[1]-a[1])/L,ny=(b[0]-a[0])/L;
+        for(const dd of [.8,1.6]){const l=regs.some(r=>inPoly([m[0]+nx*dd,m[1]+ny*dd],r)),rr=regs.some(r=>inPoly([m[0]-nx*dd,m[1]-ny*dd],r));if(l&&!rr)v++;if(rr&&!l)v--;}}return Math.sign(v);};
       if(which==='ov'){
         for(const r of s.regions||[]) el('path',{d:d(r)+'Z',fill:'rgba(255,120,100,.2)',stroke:'#ff8f7e','stroke-width':.15,'stroke-dasharray':'.6 .4'},occ);
-        if(s.line) el('path',{d:d(s.line),fill:'none',stroke:'#8bdfff','stroke-width':.55,'stroke-linejoin':'round'},line);
-        for(const l of s.elines||[]) el('path',{d:d(l),fill:'none',stroke:'#ff6a55','stroke-width':.6,'stroke-linejoin':'round','stroke-linecap':'round'},line);
+        // 太線の所は歯の付いた前線に（ユーザー 2026-12-06）。地球側の防衛線は歯が占領地域の側、敵の前線は歯が占領地域の外の側
+        const R=s.regions||[],OVT={w:.7,thin:.7,tw:.75,th:.85,gap:1.7};
+        if(s.line) teeth(s.line,occSide(s.line,R)||-1,{...OVT,col:'#8bdfff'});
+        for(const l of s.elines||[]) teeth(l,-(occSide(l,R)||1),{...OVT,col:'#ff6a55'});
         // 降下の印
         for(const g of svg.querySelectorAll('.x-drop'))g.remove();
       }else{
@@ -346,13 +373,9 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
         el('path',{d:'M-20,20L120,20L120,-120L-20,-120Z'+d(fpoly)+'Z'+(pk?d(pk)+'Z':''),'fill-rule':'evenodd',fill:'rgba(255,100,80,.24)'},cg);
         el('path',{d:d(fpoly)+'Z'+(pk?d(pk)+'Z':''),'fill-rule':'evenodd',fill:'rgba(80,165,255,.22)'},cg);
         if(pk) el('path',{d:d(pk)+'Z',fill:'url(#x-hatch)'},cg);
-        // 前線はゲームの布陣の線と同じ形: 太い線＋前（敵）の側に四角い歯、暗い縁取り（battle/ground-plan.js groundPlanFront）。side は進む向きの左が +1
-        const teeth=(pts,side)=>{const g2=el('g',{},line);const sq=[];
-          let carry=.8;for(let k=1;k<pts.length;k++){const a=pts[k-1],b=pts[k],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!L)continue;const ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L,nx=-uy*side,ny=ux*side;
-            let t=carry;for(;t<L;t+=1.7){const cx=a[0]+ux*t,cy=a[1]+uy*t,h=.2,w=.33,o=.78;sq.push([[cx-ux*w+nx*h,cy-uy*w+ny*h],[cx+ux*w+nx*h,cy+uy*w+ny*h],[cx+ux*w+nx*o,cy+uy*w+ny*o],[cx-ux*w+nx*o,cy-uy*w+ny*o]]);}carry=t-L;}
-          for(const [c,wd,sw] of [['#a9e4ff',.55,0]]){el('path',{d:d(pts),fill:'none',stroke:c,'stroke-width':wd,'stroke-linejoin':'round'},g2);
-            for(const q of sq) el('path',{d:d(q)+'Z',fill:c,stroke:c,'stroke-width':sw,'stroke-linejoin':'round'},g2);}};
-        teeth(fr,-1); if(pk) teeth(pk,1);
+        const near=[];for(const it of s.items||[]){if(it.type==='unit'&&it.team!=='e')near.push(it.at);if(it.type==='arrow'&&it.kind!=='enemy')near.push(it.pts[it.pts.length-1]);}
+        const OPT={col:'#a9e4ff',w:.6,thin:.2,tw:.66,th:.5,gap:1.7,near,R:5};
+        teeth(fr,-1,OPT); if(pk) teeth(pk,1,OPT);
       }
       // 友軍の計画矢印（team g）は灰色に、降下の印は描き足す
       layer.querySelectorAll('g').forEach((g,k)=>{});
@@ -430,8 +453,8 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
               const pth=document.createElementNS(NS2,'path');pth.setAttribute('d',dd(P)+'Z');
               pth.setAttribute('fill',team==='e'?'rgba(120,30,24,.92)':team==='g'?'rgba(18,64,50,.95)':'rgba(10,60,92,.95)');pth.setAttribute('stroke',c);pth.setAttribute('stroke-width','.55');pth.setAttribute('stroke-linejoin','round');g.appendChild(pth);
               // 底辺を太線に（向きをわかりやすく。ユーザー 2026-12-05）
-              const bw=1.1,by=-r*.75+bw/2,bh=r-bw*.75,bx=x+ux*by,byy=y+uy*by;
-              const bs=document.createElementNS(NS2,'path');bs.setAttribute('d',dd([[bx+nx*bh,byy+ny*bh],[bx-nx*bh,byy-ny*bh]]));bs.setAttribute('stroke',c);bs.setAttribute('stroke-width',bw);bs.setAttribute('stroke-linecap','butt');g.appendChild(bs);};
+              const t=1.15/(2*r),q1=[P[1][0]+(P[0][0]-P[1][0])*t,P[1][1]+(P[0][1]-P[1][1])*t],q2=[P[2][0]+(P[0][0]-P[2][0])*t,P[2][1]+(P[0][1]-P[2][1])*t];
+              const bs=document.createElementNS(NS2,'path');bs.setAttribute('d',dd([P[1],P[2],q2,q1])+'Z');bs.setAttribute('fill',c);bs.setAttribute('stroke',c);bs.setAttribute('stroke-width','.55');bs.setAttribute('stroke-linejoin','round');g.appendChild(bs);};
             for(const e of arrowEnds) tri(e.team,e.at[0]-e.dir[0]*1.2,e.at[1]-e.dir[1]*1.2,e.dir[0],e.dir[1]);
             for(const u of units){
               let dir=segDir(u);
