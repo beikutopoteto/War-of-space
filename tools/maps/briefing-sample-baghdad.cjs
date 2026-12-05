@@ -360,7 +360,9 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
       if(which==='ov'){
         for(const r of s.regions||[]) el('path',{d:d(r)+'Z',fill:'rgba(255,120,100,.2)',stroke:'#ff8f7e','stroke-width':.15,'stroke-dasharray':'.6 .4'},occ);
         // 太線の所は歯の付いた前線に（ユーザー 2026-12-06）。地球側の防衛線は歯が占領地域の側、敵の前線は歯が占領地域の外の側
-        const R=s.regions||[],OVT={w:.7,thin:.7,tw:.75,th:.85,gap:1.7};
+        // 歯は要所（その段階の矢印の始まりと終わり、部隊・降下の所）の近くだけ（ユーザー 2026-12-06）
+        const R=s.regions||[],key=[];for(const it of s.items||[]){if(it.type==='arrow'){key.push(it.pts[0],it.pts[it.pts.length-1]);}else if(it.type==='unit'||it.type==='drop')key.push(it.at);}
+        const OVT={w:.45,thin:.3,tw:.5,th:.5,gap:1.4,near:key,R:3.5};
         if(s.line) teeth(s.line,occSide(s.line,R)||-1,{...OVT,col:'#8bdfff'});
         for(const l of s.elines||[]) teeth(l,-(occSide(l,R)||1),{...OVT,col:'#ff6a55'});
         // 降下の印
@@ -374,7 +376,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
         el('path',{d:d(fpoly)+'Z'+(pk?d(pk)+'Z':''),'fill-rule':'evenodd',fill:'rgba(80,165,255,.22)'},cg);
         if(pk) el('path',{d:d(pk)+'Z',fill:'url(#x-hatch)'},cg);
         const near=[];for(const it of s.items||[]){if(it.type==='unit'&&it.team!=='e')near.push(it.at);if(it.type==='arrow'&&it.kind!=='enemy')near.push(it.pts[it.pts.length-1]);}
-        const OPT={col:'#a9e4ff',w:.6,thin:.2,tw:.66,th:.5,gap:1.7,near,R:5};
+        const OPT={col:'#a9e4ff',w:.42,thin:.18,tw:.46,th:.34,gap:1.5,near,R:5};
         teeth(fr,-1,OPT); if(pk) teeth(pk,1,OPT);
       }
       // 友軍の計画矢印（team g）は灰色に、降下の印は描き足す
