@@ -1,5 +1,6 @@
 // 第二章第2節「バグダッド反攻」の作戦説明の見本（案、2026-12-05）。ゲームの作戦説明画面に、仮の作戦を2つ（俯瞰・作戦）入れて写す。
-// 使い方: node tools/maps/briefing-sample-baghdad.cjs <Natural Earth の geojson のフォルダ> <写真を書き出すフォルダ> [俯瞰の JSON]
+// 使い方: node tools/maps/briefing-sample-baghdad.cjs <Natural Earth の geojson のフォルダ> <写真を書き出すフォルダ> [俯瞰の JSON] [作戦の JSON]
+//   作戦の JSON（任意）: {slides:[{code,num,title,from,to,aim,units,est,trg,say,items:[{type:unit|label|arrow|area,…}],ring,fronts}]}。from・to は 05:00 からの分
 //   俯瞰の JSON（任意）: {slides:[{code,num,title,date,span:[開始日,日数],aim,units,est,trg,say,regions:[[[経度,緯度]…]],line,elines,arrows:[{pts,kind}],labels:[{at,text,team}],drops,mapUnits}],groups:[{subs:[枚の番号…],code,num,title,date,span,aim,steps,trg}]}。日は 09.03 を 0 とする
 //   Natural Earth（public domain）は https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ から
 //   ne_50m_admin_0_countries・ne_50m_lakes・ne_50m_rivers_lake_centerlines・ne_10m_lakes・ne_10m_rivers_lake_centerlines を取る。
@@ -248,6 +249,15 @@ if(process.argv[4]){
 }
 for(const s of ovSlides){if(s.regions)s.regions=s.regions.map(OL);if(s.line)s.line=OL(s.line);if(s.regions&&s.regions.some(r=>!r))throw new Error('region '+s.code);}
 function offset(pts,dd){return pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [+(p[0]-dy/L*dd).toFixed(2),+(p[1]+dx/L*dd).toFixed(2)];});}
+// 作戦の枚を JSON で渡す（第4引数）。座標は経度・緯度、area の rx・ry は km
+if(process.argv[5]){
+  const OJ=JSON.parse(fs.readFileSync(path.resolve(process.argv[5]),'utf8'));
+  opSlides.length=0;
+  for(const s of OJ.slides){
+    const items=(s.items||[]).map(it=>it.type==='arrow'?{...it,pts:LL(it.pts)}:it.at?{...it,at:L(...it.at)}:it);
+    opSlides.push({...s,items});
+  }
+}
 for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2);s.outer=offset(s.ring,-2.2);}}
 (async()=>{
   const browser=await chromium.launch();
