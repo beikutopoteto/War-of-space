@@ -421,6 +421,8 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
           const NS2='http://www.w3.org/2000/svg';
           const gs=[...layer.querySelectorAll(':scope > g')];
           gs.forEach((g,j)=>{
+            // 前の枚の矢印は、同じ動く枚の中の前の段階のぶんだけ残す（ユーザー 2026-12-06「途中で矢印が増えすぎ」）
+            if(grp&&!grp.subs.includes(j)){g.remove();return;}
             const cur=j===gs.length-1,items=slides[j].items||[],arrs=items.filter(it=>it.type==='arrow'),ps=[...g.querySelectorAll('path[marker-end]')];
             const arrowEnds=[];
             ps.forEach((p,m)=>{const it=arrs[m];if(!it)return;
