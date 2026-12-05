@@ -324,7 +324,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
           el('path',{d:d(east)+'Z'+d(city)+'Z','fill-rule':'evenodd',fill:'rgba(80,165,255,.22)','clip-path':'url(#x-east)'},ctl);
           for(const h of hd) el('path',{d:d(h)+'Z',fill:'rgba(80,165,255,.22)'},ctl);
           el('g',{class:'x-occ'},base);
-          el('path',{d:d(city)+'Z',fill:'none',stroke:'rgba(235,228,210,.35)','stroke-width':.14,'stroke-dasharray':'.5 .4'},base);
+          el('path',{d:d(city)+'Z',fill:'none',stroke:'#f2ead2','stroke-width':.3,'stroke-dasharray':'.8 .5'},base);
           for(const r of geo.lc.lakes) el('path',{d:d(r)+'Z',fill:'#0b2a44',stroke:'#5fa4c4','stroke-width':.15},base);
           for(const r of geo.lc.rivers) el('path',{d:d(r),fill:'none',stroke:'#5fa4c4','stroke-width':.55,'stroke-linejoin':'round'},base);
           for(const [n,pts,at] of roads){el('path',{d:d(pts),fill:'none',stroke:n?'#a99d82':'#6f6858','stroke-width':n?.32:.22,'stroke-linejoin':'round'},base);
