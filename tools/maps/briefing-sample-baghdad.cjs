@@ -255,7 +255,8 @@ if(process.argv[5]){
   const OJ=JSON.parse(fs.readFileSync(path.resolve(process.argv[5]),'utf8'));OP_GROUPS=OJ.groups||null;
   opSlides.length=0;
   for(const s of OJ.slides){
-    const items=(s.items||[]).map(it=>it.type==='arrow'?{...it,pts:LL(it.pts)}:it.at?{...it,at:L(...it.at)}:it);
+    // 敵の部隊の矢印（team e）は、退却（back）でも敵の矢印（点線・先の三角つき）で描く
+    const items=(s.items||[]).map(it=>it.type==='arrow'?{...it,kind:it.team==='e'?'enemy':it.kind,pts:LL(it.pts)}:it.at?{...it,at:L(...it.at)}:it);
     opSlides.push({...s,items});
   }
 }
@@ -443,9 +444,11 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
             // 隊の四角と字を▲に描き直す
             g.querySelectorAll('rect').forEach(r=>{const t=r.nextElementSibling;if(t&&t.tagName==='text')t.remove();r.remove();});
             // ▲1つ＝1つの集団（ユーザー 2026-12-05）。同じ陣営で 5 km 以内の隊はまとめて大きめの▲1つに
-            const raw=items.filter(it=>it.type==='unit'),units=[],used=new Set();
+            // 部隊名（name）があれば名前で1つに。その枚の矢印で動く部隊は、矢印の終わりの▲だけにする（ユーザー 2026-12-06「▲が増えている」）
+            const moving=new Set(arrs.filter(a=>a.name&&a.kind!=='enemy').map(a=>a.name));
+            const raw=items.filter(it=>it.type==='unit'&&!(it.name&&moving.has(it.name))),units=[],used=new Set();
             raw.forEach((u,a)=>{if(used.has(a))return;const grp=[u];used.add(a);
-              for(let q=0;q<grp.length;q++)raw.forEach((v,b)=>{if(used.has(b)||(v.team!==grp[q].team))return;if(Math.hypot(v.at[0]-grp[q].at[0],v.at[1]-grp[q].at[1])<5){used.add(b);grp.push(v);}});
+              for(let q=0;q<grp.length;q++)raw.forEach((v,b)=>{if(used.has(b)||(v.team!==grp[q].team))return;if(u.name||v.name){if(v.name===u.name){used.add(b);grp.push(v);}return;}if(Math.hypot(v.at[0]-grp[q].at[0],v.at[1]-grp[q].at[1])<5){used.add(b);grp.push(v);}});
               units.push({team:u.team,n:grp.length,at:[grp.reduce((m,v)=>m+v.at[0],0)/grp.length,grp.reduce((m,v)=>m+v.at[1],0)/grp.length]});});
             const segDir=(u)=>{let best=null,bd=6;for(const a of arrs){for(let q=1;q<a.pts.length;q++){const A=a.pts[q-1],B=a.pts[q],dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy||1;
                 let t=((u.at[0]-A[0])*dx+(u.at[1]-A[1])*dy)/L2;t=Math.max(0,Math.min(1,t));const dd=Math.hypot(A[0]+dx*t-u.at[0],A[1]+dy*t-u.at[1]);
