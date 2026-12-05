@@ -88,7 +88,22 @@ const ovSlides=[
       {type:'arrow',pts:OL([[34.2,30.6],[34.8,31.4],[35.1,32.0]]),kind:'enemy'},
       {type:'arrow',pts:OL([[55,26.8],[53,27.4],[51.2,28.6]]),kind:'enemy'},
       {type:'unit',at:O(47.8,29.0),kind:'inf',team:'f'},{type:'label',at:O(43.4,28.3),text:'第1節 ホルムズ撤退',team:'f'}]},
-  {code:'S-03',num:'俯瞰3',title:'エジプト・半島失陥',date:'A.E.45.09.09–09.11',
+  {code:'S-03',num:'俯瞰3',title:'半島分断',date:'A.E.45.09.08–09.09',
+    aim:'シナイの敵、ヨルダンを経て東進し半島の北の付け根を遮断。ホルムズの敵、紅海岸まで前線を広げ、南部（イエメン・オマーン）を掃討。半島中部の部隊は孤立のおそれ。',
+    units:[{k:'gar',name:'半島中部の部隊',task:'リヤド周辺。北の前線が閉じる前にクウェートへ脱出',team:'g'},{k:'gar',name:'湾岸守備隊',task:'クウェートにて船団を収容',team:'g'}],
+    est:['北の前線：エルサレムよりアンマンを経てクウェートへ','南の前線：ホルムズより紅海岸（ジッダ）まで','南部（イエメン・オマーン）を掃討'],
+    trg:['北の前線、クウェートに到達'],
+    say:['中東方面司令部','シナイの敵が東へ出た。半島は北の付け根で切られる。中部の部隊はただちにクウェートへ抜けろ。'],
+    regions:[occSinai,occHormuzW,occHormuzE,
+      [[34.4,31.3],[35.6,31.9],[38.0,31.6],[41.0,30.7],[44.0,29.9],[46.8,29.6],[47.4,28.9],[44.0,29.0],[41.0,29.6],[38.2,30.2],[35.9,30.4],[34.8,30.2]],
+      [[39.2,21.8],[42.0,22.7],[45.0,23.2],[48.5,23.8],[51.5,24.3],[54.0,24.4],[56.4,26.4],[57,24.5],[58.6,23.6],[59.8,22.4],[57,18],[52,15],[45,12.5],[43,12.6],[42.7,16],[41.0,19.0]]],
+    elines:[[[34.6,31.6],[36.0,31.9],[38.2,31.4],[41.0,30.6],[44.0,29.8],[46.9,29.5]],[[39.0,21.6],[42.0,22.6],[45.0,23.1],[48.5,23.7],[51.5,24.2],[54.2,24.3]]],
+    items:[{type:'arrow',pts:OL([[35.4,31],[38.4,30.6],[42,29.9],[46.2,29.2]]),kind:'enemy'},{type:'arrow',pts:OL([[54,24],[50,23.4],[45.5,22.7],[41.2,22]]),kind:'enemy'},
+      {type:'arrow',pts:OL([[46,21.6],[46,18.8],[45.6,16.2]]),kind:'enemy'},{type:'arrow',pts:OL([[52,22.6],[53.5,19.8],[54.2,17.6]]),kind:'enemy'},
+      {type:'label',at:O(39.0,32.6),text:'北の前線',team:'e'},{type:'label',at:O(47.0,22.0),text:'南の前線',team:'e'},
+      {type:'unit',at:O(46.7,25.6),kind:'gar',team:'g'},{type:'label',at:O(41.6,26.6),text:'孤立のおそれ',team:'f'},
+      {type:'arrow',pts:OL([[46.8,26.3],[47.5,27.8],[47.9,28.9]]),kind:'back'}]},
+  {code:'S-04',num:'俯瞰4',title:'エジプト・半島失陥',date:'A.E.45.09.10–09.11',
     aim:'カイロ・アレクサンドリア陥落。敵、半島の内陸を席巻しクウェートを攻略。湾岸から撤退した部隊はバスラへ後退。',
     units:[{k:'gar',name:'湾岸・クウェートの部隊',task:'クウェートを放棄、バスラへ後退',team:'g'},{k:'gar',name:'エジプト守備隊',task:'ナイル・デルタより西方へ後退',team:'g'}],
     est:['シナイ方面の敵、カイロよりアレクサンドリアへ','敵、エルサレムよりアンマン・ダマスカスへ','イラン沿岸の敵、ブーシェフルを経てフーゼスターンへ'],
@@ -99,7 +114,7 @@ const ovSlides=[
       {type:'arrow',pts:OL([[51.5,24.6],[48.5,25.5],[46.7,24.7]]),kind:'enemy'},{type:'arrow',pts:OL([[47.9,28.6],[47.95,29.3]]),kind:'enemy'},
       {type:'arrow',pts:OL([[51.2,28.6],[50.1,29.9],[48.8,31]]),kind:'enemy'},
       {type:'arrow',pts:OL([[47.9,29.5],[47.8,30.3]]),kind:'back'},{type:'label',at:O(38.2,26.2),text:'エジプト・半島失陥',team:'e'}]},
-  {code:'S-04',num:'俯瞰4',title:'全面後退',date:'A.E.45.09.12–09.14',
+  {code:'S-05',num:'俯瞰5',title:'全面後退',date:'A.E.45.09.12–09.14',
     aim:'敵、レバントを北上しダマスカスを攻略。南ではバスラへ迫る。各地の部隊は遅滞しつつ北へ後退。',
     units:[{k:'inf',name:'遅滞部隊（緊急投入）',task:'各地で敵の進撃を遅滞',team:'f'},{k:'gar',name:'クウェート・湾岸の部隊',task:'バスラを経てチグリス川の線へ後退',team:'g'},{k:'gar',name:'レバントの部隊',task:'シリア北部を経てトロス山脈へ後退',team:'g'}],
     est:['敵、ダマスカスを経てシリア北部へ','敵、クウェートよりバスラへ','敵、ヨルダンより西部砂漠を東進'],
@@ -110,7 +125,7 @@ const ovSlides=[
       {type:'arrow',pts:OL([[47.9,30.2],[46.8,31.0],[45.8,32.3]]),kind:'back'},
       {type:'arrow',pts:OL([[36.3,34.5],[36.5,35.8],[36.6,37.3]]),kind:'back'},
       {type:'label',at:O(37.2,29.2),text:'遅滞しつつ後退',team:'f'}]},
-  {code:'S-05',num:'俯瞰5',title:'防衛線構築',date:'A.E.45.09.15–09.20',
+  {code:'S-06',num:'俯瞰6',title:'防衛線構築',date:'A.E.45.09.15–09.20',
     aim:'アラビア半島・エジプト北部を放棄。トロス山脈・チグリス川・ザクロス山脈の線に後退し、防衛線を構築。',
     units:[{k:'gar',name:'中東方面軍（再編）',task:'防衛線に陣地占領',team:'g'},{k:'inf',name:'遅滞部隊（緊急投入）',task:'前線にて敵の進撃を遅滞',team:'f'}],
     est:['エジプトはアレクサンドリア・カイロまで敵手','アラビア半島は全域が敵手','レバント・シリアを経て敵、トロス山脈の南麓へ'],
@@ -119,7 +134,7 @@ const ovSlides=[
     regions:[occBig],line:frontLine,
     items:[{type:'arrow',pts:OL([[37.1,35.6],[37.4,36.3]]),kind:'enemy'},{type:'arrow',pts:OL([[47.8,30.6],[47.1,31.8],[46.2,32.4]]),kind:'enemy'},{type:'arrow',pts:OL([[40.2,33],[41.8,33.4],[43.2,33.42]]),kind:'enemy'},
       {type:'label',at:O(45.0,39.0),text:'防衛線',team:'f'}]},
-  {code:'S-06',num:'俯瞰6',title:'バグダッド危急',date:'A.E.45.09.24',
+  {code:'S-07',num:'俯瞰7',title:'バグダッド危急',date:'A.E.45.09.24',
     aim:'敵主攻、バグダッドに集中。市街の8割を喪失。陥落すればチグリスの線は南北に分断、テヘランへの道が開く。',
     units:[{k:'gar',name:'バグダッド守備隊',task:'市街東部を保持。損耗大',team:'g'}],
     est:['西（ラマーディ）・南（ヒッラ）より敵主力が市街へ集中','敵主力の両翼は手薄'],
@@ -216,7 +231,7 @@ const opSlides=[
     fronts:true}
 ];
 
-for(const s of ovSlides){if(s.regions)s.regions=s.regions.map(OL);if(s.line)s.line=OL(s.line);}
+for(const s of ovSlides){if(s.regions)s.regions=s.regions.map(OL);if(s.line)s.line=OL(s.line);if(s.elines)s.elines=s.elines.map(OL);}
 function offset(pts,dd){return pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [+(p[0]-dy/L*dd).toFixed(2),+(p[1]+dx/L*dd).toFixed(2)];});}
 for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2);s.outer=offset(s.ring,-2.2);}}
 (async()=>{
@@ -283,6 +298,7 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
       if(which==='ov'){
         for(const r of s.regions||[]) el('path',{d:d(r)+'Z',fill:'rgba(255,120,100,.2)',stroke:'#ff8f7e','stroke-width':.15,'stroke-dasharray':'.6 .4'},occ);
         if(s.line) el('path',{d:d(s.line),fill:'none',stroke:'#8bdfff','stroke-width':.55,'stroke-linejoin':'round'},line);
+        for(const l of s.elines||[]) el('path',{d:d(l),fill:'none',stroke:'#ff6a55','stroke-width':.6,'stroke-linejoin':'round','stroke-linecap':'round'},line);
         // 降下の印
         for(const g of svg.querySelectorAll('.x-drop'))g.remove();
       }else{
@@ -340,10 +356,10 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
           const tl=root.querySelector('.br-timeline');tl.querySelectorAll('.br-tick').forEach(t=>t.remove());
           const days=[['09.03',0],['09.08',5],['09.14',11],['09.20',17],['09.24',21]];
           for(const [txt,dd] of days){const t=document.createElement('span');t.className='br-tick';t.style.left=(dd/21*100)+'%';t.textContent=txt;tl.appendChild(t);}
-          const seg=root.querySelector('.br-seg'),pos=[[0,1],[5,1],[6,3],[9,3],[12,5],[21,.6]][i];seg.style.left=(pos[0]/21*100)+'%';seg.style.width=(pos[1]/21*100)+'%';
+          const seg=root.querySelector('.br-seg'),pos=[[0,1],[5,.6],[5.4,1.6],[7,2],[9,3],[12,5],[21,.6]][i];seg.style.left=(pos[0]/21*100)+'%';seg.style.width=(pos[1]/21*100)+'%';
           root.querySelector('.br-status span').textContent='A.E.45.09.03–09.24';
         }
-        root.querySelector('.br-count').textContent=(which==='ov'?i+1:i+7)+' / 12';
+        root.querySelector('.br-count').textContent=(which==='ov'?i+1:i+8)+' / 13';
       },{i,which,s:slides[i],slides});
       await page.waitForTimeout(150);
       await page.screenshot({path:path.join(OUT,`${prefix}${String(i+1).padStart(2,'0')}.png`)});
