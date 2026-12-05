@@ -258,7 +258,13 @@ if(process.argv[5]){
     opSlides.push({...s,items});
   }
 }
-for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2);s.outer=offset(s.ring,-2.2);}}
+// 輪は閉じた輪（最初と最後の点が同じ）でも、両端が川に着く弧でもよい。閉じた輪は左回りにそろえ、内側＝輪の中
+function offsetClosed(pts,dd){const n=pts.length;return pts.map((p,i)=>{const a=pts[(i-1+n)%n],b=pts[(i+1)%n],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [+(p[0]-dy/L*dd).toFixed(2),+(p[1]+dx/L*dd).toFixed(2)];});}
+for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
+  const f=r[0],l=r[r.length-1];s.closed=Math.hypot(f[0]-l[0],f[1]-l[1])<1.5;
+  if(s.closed){r=r.slice(0,-1);let A=0;for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];A+=a[0]*b[1]-b[0]*a[1];}if(A<0)r.reverse();
+    s.ring=r;s.inner=offsetClosed(r,w);s.outer=offsetClosed(r,-w);s.inner.push(s.inner[0]);s.outer.push(s.outer[0]);}
+  else{s.ring=r;s.inner=offset(r,w);s.outer=offset(r,-w);}}}
 (async()=>{
   const browser=await chromium.launch();
   const page=await browser.newPage({viewport:{width:1600,height:900}});
@@ -303,7 +309,8 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
           for(const [n,x,y] of [['地中海',4,77],['紅海',10,32],['ペルシャ湾',75,42],['カスピ海',78,96],['黒海',30,99],['アラビア海',100,8]]){const t=el('text',{x,y:-y,fill:'#5f8fae',class:'br-lbl'},base);t.textContent=n;}
         }else{
           const tg=geo.lc.tigris,east=[...tg,[95,-15],[95,100]],west=[...tg,[95,-15],[-15,-15],[-15,100]];
-          const bc=el('clipPath',{id:'x-board'},svg.querySelector('defs'));el('rect',{x:0,y:-80,width:79,height:80},bc);
+          const bc=el('clipPath',{id:'x-board'},svg.querySelector('defs'));
+          {const hp=el('pattern',{id:'x-hatch',width:1.1,height:1.1,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},svg.querySelector('defs'));el('line',{x1:0,y1:0,x2:0,y2:1.1,stroke:'rgba(255,143,126,.45)','stroke-width':.22},hp);}el('rect',{x:0,y:-80,width:79,height:80},bc);
           const ctl=el('g',{'clip-path':'url(#x-board)'},base);
           el('path',{d:d(west)+'Z',fill:'rgba(255,120,100,.09)'},ctl);
           el('path',{d:d(east)+'Z',fill:'rgba(139,223,255,.09)'},ctl);
@@ -331,17 +338,23 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
         el('path',{d:d(pocket)+'Z',fill:'rgba(139,223,255,.3)',stroke:'#8bdfff','stroke-width':.15},occ);
         const t=el('text',{x:63.5,y:-41,fill:'#ff8f7e',class:'br-lbl'},occ);t.style.fontSize='1.2px';t.textContent='敵占領（市街の8割）';
         if(s.ring){
+          // 包囲網は「隊が並ぶ厚みのある帯」で描く（ユーザー 2026-12-05「線が細すぎて包囲として機能しない」）。
+          // 帯の幅 ringW（km、既定 4）。内側の縁＝内周防御、外側の縁＝外周防御。輪の両端はチグリス川で閉じ、川沿いは東岸からの阻止線
           const tg=geo.lc.tigris,y0=s.ring[s.ring.length-1][1],y1=s.ring[0][1];
-          const back=tg.filter(([x,y])=>y>y0&&y<y1).reverse();
-          el('path',{d:d([...s.ring,...back])+'Z',fill:'rgba(255,90,70,.16)',stroke:'none'},occ);
-          const t2=el('text',{x:29,y:-27,fill:'#ff8f7e',class:'br-lbl'},occ);t2.style.fontSize='1.2px';t2.textContent='包囲下の敵';
-          el('path',{d:d(s.ring),fill:'none',stroke:'rgba(139,223,255,.24)','stroke-width':5.4,'stroke-linejoin':'round','stroke-linecap':'round'},line);
+          const back=s.closed?[]:tg.filter(([x,y])=>y>y0&&y<y1).reverse();
+          el('path',{d:d([...s.inner,...back])+'Z',fill:'rgba(255,90,70,.26)',stroke:'none'},occ);
+          el('path',{d:d([...s.inner,...back])+'Z',fill:'url(#x-hatch)',stroke:'none'},occ);
+          el('path',{d:s.closed?d(s.inner)+'Z'+d(s.outer)+'Z':d([...s.inner,...[...s.outer].reverse()])+'Z',fill:'rgba(139,223,255,.42)','fill-rule':'evenodd',stroke:'none'},line);
+          if(back.length) el('path',{d:d(back),fill:'none',stroke:'#8bdfff','stroke-width':.9,'stroke-dasharray':'1.2 .6','stroke-linejoin':'round',opacity:.9},line);
+          for(const pts of [s.inner,s.outer]) el('path',{d:d(pts),fill:'none',stroke:'#8bdfff','stroke-width':.35,'stroke-linejoin':'round'},line);
+          // 内周防御の歯（内側を向く小さな三角）
+          for(let k=1;k<s.inner.length;k++){const a=s.inner[k-1],b=s.inner[k],L=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.floor(L/2.2);
+            for(let j=0;j<n;j++){const t=(j+.5)/n,x=a[0]+(b[0]-a[0])*t,y=a[1]+(b[1]-a[1])*t,ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L,nx=-uy,ny=ux;
+              el('path',{d:d([[x-ux*.5,y-uy*.5],[x+nx*.8,y+ny*.8],[x+ux*.5,y+uy*.5]])+'Z',fill:'#8bdfff'},line);}}
           if(s.fronts){
-            for(const [pts,txt,at] of [[s.inner,'内周防御',s.inner[2]],[s.outer,'外周防御',s.outer[3]]]){
-              el('path',{d:d(pts),fill:'none',stroke:'#8bdfff','stroke-width':.25,'stroke-linejoin':'round'},line);
-              const tx=el('text',{x:at[0]+(txt==='内周防御'?1:-7),y:-at[1],fill:'#8bdfff',class:'br-lbl'},line);tx.style.fontSize='1.2px';tx.textContent=txt;}
+            const lab=(pts,txt,dx)=>{const at=pts[Math.floor(pts.length/2)];const tx=el('text',{x:at[0]+dx,y:-at[1],fill:'#8bdfff',class:'br-lbl'},line);tx.style.fontSize='1.25px';tx.style.fontWeight='700';tx.textContent=txt;};
+            lab(s.inner,'内周防御',1.6);lab(s.outer,'外周防御',-8.6);
           }
-          el('path',{d:d(s.ring),fill:'none',stroke:'#8bdfff','stroke-width':.7,'stroke-dasharray':'1.4 .5','stroke-linejoin':'round'},line);
         }
       }
       // 友軍の計画矢印（team g）は灰色に、降下の印は描き足す
@@ -361,7 +374,7 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
       trg:['防衛線の構築完了']},
     {subs:[7],code:'S-04',num:'俯瞰4'}
   ];
-  await page.evaluate(n=>{window.__ovCount=n;},OV_GROUPS.length);
+  await page.evaluate(([n,m])=>{window.__ovCount=n;window.__opN=m;},[OV_GROUPS.length,opSlides.length]);
   const shoot=async(which,opId,slides,prefix)=>{
     await page.evaluate(id=>{__p.open(id);},opId);
     const frames=which==='ov'?OV_GROUPS.flatMap((g,gi)=>g.subs.map((i,k)=>({i,gi,k}))):slides.map((s,i)=>({i}));
@@ -380,8 +393,26 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
           arrows.forEach((a,j)=>{const it=planItems[j];if(it?.team==='g'){a.setAttribute('stroke','#b9c6d2');}if(it?.dash)a.setAttribute('stroke-dasharray','1 .6');});
         });
         // 矢印を濃く・太く（ユーザー 2026-12-05「矢印はもっと濃く」）。前の枚も薄くしすぎない
-        const k=which==='ov'?1.9:1.4;
-        layer.querySelectorAll(':scope > g').forEach((g,j,all)=>{ if(j<all.length-1) g.setAttribute('opacity',.6); });
+        const k=which==='ov'?1.9:1.6;
+        layer.querySelectorAll(':scope > g').forEach((g,j,all)=>{ if(j<all.length-1) g.setAttribute('opacity',which==='ov'?.6:.42); });
+        if(which!=='ov'){
+          // 作戦: 主攻の矢印（w:"main"）は幅のある太い矢印、助攻（w:"sub"）は太めの線。前の枚は矢印だけを薄い点線で残し、隊と名札は消す（その枚に描き直す）
+          const off=(pts,dd)=>pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [p[0]-dy/L*dd,p[1]+dx/L*dd];});
+          const broad=(pts,w)=>{const n=pts.length,a=pts[n-2],b=pts[n-1],L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L,hd=Math.min(w*1.7,L*.85),
+            base=[b[0]-ux*hd,b[1]-uy*hd],sh=[...pts.slice(0,n-1),base],l=off(sh,w/2),r=off(sh,-w/2),nx=-uy,ny=ux;
+            return [...l,[base[0]+nx*w,base[1]+ny*w],b,[base[0]-nx*w,base[1]-ny*w],...r.reverse()];};
+          const gs=[...layer.querySelectorAll(':scope > g')];
+          gs.forEach((g,j)=>{
+            const cur=j===gs.length-1,items=(slides[j].items||[]).filter(it=>it.type==='arrow'),ps=[...g.querySelectorAll('path[marker-end]')];
+            ps.forEach((p,m)=>{const it=items[m];if(!it)return;
+              const col=it.kind==='enemy'?['rgba(255,143,126,.30)','#ff8f7e']:it.team==='g'?['rgba(185,198,210,.42)','#c9d3dc']:['rgba(139,223,255,.68)','#c8f0ff'];
+              if(it.w==='main'){const poly=window.__geo.el('path',{d:window.__geo.d(broad(it.pts,1.7))+'Z',fill:col[0],stroke:col[1],'stroke-width':.22,'stroke-linejoin':'round'});
+                if(it.kind==='enemy'||!cur) poly.setAttribute('stroke-dasharray','.8 .5');g.insertBefore(poly,p);p.remove();}
+              else{ if(it.w==='sub') p.setAttribute('stroke-width',parseFloat(p.getAttribute('stroke-width'))*1.35); if(!cur) p.setAttribute('stroke-dasharray','1 .7'); }
+            });
+            if(!cur) g.querySelectorAll('text,rect,ellipse').forEach(e=>e.remove());
+          });
+        }
         layer.querySelectorAll('path[marker-end]').forEach(p=>{
           const w=parseFloat(p.getAttribute('stroke-width'))*k;p.setAttribute('stroke-width',w);
           const da=p.getAttribute('stroke-dasharray');if(da)p.setAttribute('stroke-dasharray',da.split(/[ ,]+/).map(v=>parseFloat(v)*k).join(' '));
@@ -426,11 +457,12 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
               `<div class="br-sec"><div class="br-cap"><b>SEQUENCE　経過</b><span class="end">${fr.k+1} / ${grp.subs.length}</span></div><ul class="x-steps">${grp.steps.map((x,j)=>`<li class="${j===fr.k?'on':j<fr.k?'done':''}">${esc(x)}</li>`).join('')}</ul></div>`+
               `<div class="br-sec br-trg"><div class="br-cap"><b>RESULT　結果</b></div><ul>${grp.trg.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
           }
-          root.querySelector('.br-count').textContent=(fr.gi+1)+' / '+(groups.length+6);
+          root.querySelector('.br-count').textContent=(fr.gi+1)+' / '+(groups.length+window.__opN);
           root.querySelector('.br-side .br-cap .end').textContent=grp.code||s.code;
           const n=root.querySelector('.br-side .br-cap b');if(n&&grp.subs.length===1)root.querySelector('.br-title b').textContent=s.title;
           if(grp.subs.length===1) root.querySelector('.br-side .br-cap .end').textContent=grp.code;
-        }else root.querySelector('.br-count').textContent=(i+1+window.__ovCount)+' / '+(window.__ovCount+6);
+        }else root.querySelector('.br-count').textContent=(i+1+window.__ovCount)+' / '+(window.__ovCount+window.__opN);
+        if(which!=='ov'&&slides.length>8&&!document.getElementById('x-ph-css')){const st=document.createElement('style');st.id='x-ph-css';st.textContent='#briefingView .br-ph{font-size:13px;letter-spacing:0;padding-left:8px;padding-right:6px;white-space:nowrap}#briefingView .br-ph code{font-size:10px}';document.head.appendChild(st);}
         if(!document.getElementById('x-steps-css')){const st=document.createElement('style');st.id='x-steps-css';st.textContent='#briefingView .x-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}#briefingView .x-steps li{padding:6px 10px;border-left:3px solid #2a3a4e;color:#8ea3b8;font-size:14px;line-height:1.55}#briefingView .x-steps li.done{color:#b7c4d1;border-left-color:#7a5a55}#briefingView .x-steps li.on{color:#fff;border-left-color:#ff8f7e;background:rgba(255,143,126,.1)}';document.head.appendChild(st);}
       },{i,which,s:slides[i],slides,grp,fr,groups:which==='ov'?OV_GROUPS:null});
       await page.waitForTimeout(150);
