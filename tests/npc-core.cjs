@@ -66,6 +66,47 @@ function nodeChecks(){
   for(let t=3;t<=90;t+=3){s.time=t;s.contacts.forEach(e=>e.power=t%2?9:10);assert.equal(npcThink(c,s).posture,'attack');}
   s.contacts.forEach(e=>e.power=15);s.time=100;assert.equal(npcThink(c,s).posture,'attack');s.time=106;assert.equal(npcThink(c,s).posture,'defend');
  });
+ test('攻撃中の本営警報は反応時間で守りに切り替え、解除まで攻め任務を作らない',()=>{
+  const c=styled('mars'),s=fixture();
+  c.L={...c.L,error:0};
+  s.units[0].x=0;
+  assert.equal(npcThink(c,s).posture,'attack');
+  const intruder={id:'home-threat',x:0,z:0,power:c.D.alarm,age:0};
+  s.contacts.push(intruder);s.time=1;
+  assert.equal(npcThink(c,s).posture,'attack');
+  assert.equal(c.alarmAt,1);
+  intruder.power=c.D.alarm*.75;
+  s.time=1+c.L.react-1;
+  assert.equal(npcThink(c,s).posture,'attack');
+  s.time++;
+  const defending=npcThink(c,s);
+  assert(s.time<c.D.commit);
+  assert.equal(defending.posture,'defend');
+  assert(defending.tasks.some(k=>k.type==='hold'&&k.zone==='A'));
+  assert(!defending.tasks.some(k=>['seize','fix','cut'].includes(k.type)));
+  assert(c.log.some(l=>l.what==='posture:defend'&&l.why==='本営に脅威'));
+  s.time+=c.D.commit;intruder.power=c.D.alarm*.5;
+  assert.equal(npcThink(c,s).posture,'defend');
+  assert.equal(c.alarmAt,1);
+  intruder.power=c.D.alarm*.49;s.time++;
+  assert.equal(npcThink(c,s).posture,'defend');
+  assert.equal(c.alarmAt,null);
+  s.time+=c.L.react;
+  assert.equal(npcThink(c,s).posture,'attack');
+ });
+ test('偵察姿勢も本営の脅威で守りに移る。退避・守備・期限切れの遅滞は作戦の意図を優先する',()=>{
+  for(const type of ['seize','withdraw','hold','delay']){
+   const c=styled('mars'),s=fixture();
+   s.zones.filter(z=>z.owner==='foe').forEach(z=>{z.owner=null;z.seen=false;});
+   s.units[0].x=0;
+   assert.equal(npcThink(c,s).posture,'probe');
+   s.goal={type,until:0};s.contacts.push({id:'alarm',x:0,z:0,power:2,age:0});s.time=1;
+   npcThink(c,s);s.time+=c.L.react;
+   assert.equal(npcThink(c,s).posture,type==='seize'?'defend':'probe');
+   assert.equal(c.alarmAt,type==='seize'?1:null);
+   if(type==='withdraw'){s.time=c.D.commit;assert.equal(npcThink(c,s).posture,'delay');}
+  }
+ });
  test('主攻は集結→前進→突入、集結率未満では待つ',()=>{
   const c=commander(),s=fixture();s.units.forEach(u=>{u.x=-10;});let p=npcThink(c,s);assert.equal(main(p).stage,'assemble');
   const k=main(p),from=s.zones.find(z=>z.id===k.from),target=s.zones.find(z=>z.id===k.zone),ids=k.units.filter(x=>x.as==='main').map(x=>x.id);
@@ -316,6 +357,7 @@ function nodeChecks(){
  // 手順のある任務: 架橋・上陸・補給。
  const river=(open=false)=>{const s=fixture();s.zones=s.zones.filter(z=>z.id!=='D');s.contacts=[{id:'e1',x:20,z:0,power:1,age:0}];
   s.links=[{a:'A',b:'B',len:10},{a:'B',b:'C',len:10,way:'gap',open},{a:'C',b:'F',len:10}];
+  s.units[1].x=0; // 架橋中も本営に守備を置き、敵との接触だけで警報が出ない場面にする。
   s.units.push({id:'eng',role:'support',power:.2,x:10,z:0,speed:.2,canHold:false,health:1,morale:1,supply:1,free:true,can:'bridge'});return s;};
  const task=(p,type)=>p.tasks.find(k=>k.type===type);
  test('橋のない川は工兵と護衛で架け、主攻は橋ができるまで集結で待つ',()=>{

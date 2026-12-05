@@ -43,6 +43,64 @@ CLAUDE.md の「ファイルと動かし方」の詳しい版。コードを触�
 - `tools/ground-start-snapshot.cjs`: `before` / `after` で5種類の開始状態をJSON（test-results）、1600×900の写真（.shots）に保存する。`tests/fixtures/ground-start-before.json` は変更前の実測。`tests/ground-forces.cjs` がkm変換・出撃制限・配置不足・固定配備と本営周囲の開始位置を ground 組で確認する。確認用ファイルなのでゲームの配信・script一覧へは加えない。
 - `tools/`: 確認用の道具（ゲームは使わない）。`tools/body-shots.cjs` は天体の見本の画像、`tools/retreat-sim.cjs` は第2節、`tools/denali-sim.cjs` は第4節、`tools/februaria-sim.cjs` は第5節の早送り（`q` はデバッグのオートモード `autoAI` をそのまま使う。2026-10-19）、`tools/op-sim.cjs` はどの作戦でも早送りして勝ち負け・長さ・沈んだ隻数を出す（2026-10-20）、`tools/length-sim.cjs` は第1〜6節の長さの表（2026-10-30）、`tools/feint-sim.cjs` は第6節の止まっている隊・陽動・方角守備隊・オートモードの分岐の記録（2026-10-30）。`tools/ch1-check.cjs` は1つの作戦を最後まで早送りして、例外・console.error・任務欄と名札の NaN／undefined を集める（第一章の通しのバグ取り、2026-11-05）。`STAGE=1` を付けると自分の艦隊をその作戦の技術の段階まで研究した値にする（`tools/browser.cjs` の `toStage`）、`tools/ally-targets.cjs` は友軍の狙う相手の表。`tools/model-sheet.cjs`（地上モデルの見本ページ）・`tools/ground-model-shots.cjs`（ゲーム画面の写真）・`tools/model-floaters.cjs`（体から浮いた部品の一覧）は `docs/models.md` 4。`tools/tutorial-check.cjs`（演習のチュートリアル）・`tools/prep-tutorial-check.cjs`（準備画面のチュートリアル）・`tools/masc-check.cjs`（強襲母艦の配備と別枠）は `tests/smoke.cjs` から呼ぶ確かめで、1つだけでも走る。使い方は `docs/maps.md`。
 
+## 地上の作戦AI
+
+`battle/npc-ground.js` は指揮官の任務を既存の命令に変換する。層の値は `data/npc-doctrines.js`。
+
+- `npcGroundLayers` は兵科と戦車の隊数・IDから任務内の層を割り当てる。
+- `npcGroundLayerContact` は射撃目標、被弾、交戦時刻、可視敵の射程入りから接敵を判定する。
+- `npcGroundFighting` は射撃目標と射程から、第一層が交戦している相手を判定する。
+- `npcGroundSupplyValue` は兵科別の補給値に生存小隊数を掛ける。
+- `npcGroundAttackGroup` は初接敵時の攻め方を記録し、敵のまとまりと拠点付近での交戦を求める。
+- `npcGroundClusters` は敵を距離でつながる塊に分け、隊数と補給値で並べる。
+- `npcGroundClusterPoint` は敵の重心を通行可能な地点へ補正する。
+- `npcGroundCenter` は敵のまとまりの重心を地図座標で求める。
+- `npcGroundAttackAxis` は主攻の出発側から目標への向きを求める。
+- `npcGroundBlockSelect` は任務の先回りにAPCと代わりの第一層を選ぶ。
+- `npcGroundBlockIds` は先回りと搭乗・降車する歩兵のIDを集める。
+- `npcGroundBlockBoard` は選んだAPCに歩兵の搭乗を命じる。
+- `npcGroundBlockMove` は先回りの段と経由点を通常の移動命令に変える。
+- `npcGroundBlockStage` は代わりの第一層を正面の先頭の後ろへ送り、到着を判定する。
+- `npcGroundBlockSide` は見えている敵の少ない側面を選ぶ。
+- `npcGroundPrepareBlocks` は前進開始時に先回りを編成し、任務終了時に搭乗の予約と搭載を解除する。
+- `npcGroundBlockWatch` は先回りの見張り位置と追撃の制限を登録する。
+- `npcGroundBlockStep` は回り込み、降車、見張り、APCの攻撃参加を進める。
+- `npcGroundRaidSelect` は補給路の遮断に出る偵察隊を選ぶ。
+- `npcGroundPrepareRaids` は主攻ごとの遮断隊を保持し、隊の損失と任務終了を処理する。
+- `npcGroundRaidTarget` は目標の奥にある敵の補給路の中点か通行可能な地点を選ぶ。
+- `npcGroundRaidStep` は側面からの移動、道路の確保、主攻への復帰を通常の命令に変える。
+- `npcGroundSeizeSupportPoint` は離れて行動していた隊を戻す主攻の支援位置を求める。
+- `npcGroundRaidOnRoad` は隊が道路の占領判定の幅に入ったかを確かめる。
+- `npcGroundWasSelect` は攻勢の主攻に加わる浸透用の W.A.S. を選ぶ。
+- `npcGroundPrepareWas` は選んだ隊を主攻ごとに保持し、損失・任務終了・守りへの移行を処理する。
+- `npcGroundWasMove` は目的地の変化に合わせて既存の移動・巡航を使う。
+- `npcGroundWasStop` は不要になった移動と追撃を止め、必要なら既存の着陸を始める。
+- `npcGroundWasReinforcements` は目標より奥にいる可視の地上増援を拾う。
+- `npcGroundWasRefillPoint` は予定の帰投先に着けないか補給が届かないとき、既存の補給地点を探す。
+- `npcGroundWasStep` は浸透から交戦・道路占領・帰投・前線支援までを進める。
+- `npcGroundPinShooters` は第一層を撃っている敵と、下がる第一層を射程に収める敵の地上隊を集める。
+- `npcGroundPinStep` は第一層の後退が続く時間を数え、膠着なら押さえている敵を `attack.pinned` に入れる（第二層の攻撃と支援砲の狙い）。
+- `npcGroundBreakthrough` は第二層の隊ごとに側面への移動と突破の目的地を更新する。
+- `npcGroundMobileFront` は本営と前線拠点の重心から機動防御の軸を求める。
+- `npcGroundMobileChasers` は抜けた敵の補給値と上限に合わせて前衛の追撃隊を選ぶ。
+- `npcGroundMobileLure` は前衛の誘い込み位置と直射が止んだ後の復帰時刻を扱う。
+- `npcGroundMobileSortie` は中衛が迎え撃つ塊を選び、見失ってからの記憶と帰還を扱う。
+- `npcGroundMobileTarget` は近い順に通常の攻撃命令を出せる敵を選ぶ。
+- `npcGroundKeepMiddle` は中衛が空のときに、本営に近い第二層を主攻から移す。
+- `npcGroundMobileDefense` は機動防御の配置・迎撃・追撃を通常の任務の上に適用する。
+- `npcGroundMobileOrder` は機動防御の目的地と攻撃先を通常の命令に変える。
+- `npcGroundAttackStage` は主攻の前進・突入を判定する。
+- `npcGroundStrikeEnemy` は見えている敵の地上隊を判定する。
+- `npcGroundGunReady` はNPCが砲撃を命令できる砲兵を判定する。
+- `npcGroundSafeStrike` は着弾範囲と散布を含めて味方が入っていないか確かめる。
+- `npcGroundSupportAims` は砲兵ごとに目標の敵か拠点中心への照準を選ぶ。
+- `npcGroundSupportFire` は支援斉射を開始し、開始できた回数を返す。
+- `npcGroundCanAssault` は砲撃待ちが終わるまで指揮官の突入判定を止める。
+- `npcGroundAttack` は任務ごとの斉射数と接敵を記録し、集結待ちと追随先を返す。
+- `npcGroundBurst` は攻めの外で同じ地点への連続砲撃を進める。
+- `npcGroundDestination` は接敵前の第二層に対し、第一層の先頭の後ろに通行可能な目的地を求める。
+- `groundStrikeClusterPoint`（`battle/ground-strike.js`）は砲撃AIで共用する密集地点の選択を行う。
+
 ## ライブラリ
 Three.js r128（cdnjs）、OrbitControls と EffectComposer/UnrealBloom（jsdelivr の `three@0.128.0/examples/js`）。r128 なので新しい API（`BufferGeometry.applyQuaternion` など）はない。
 

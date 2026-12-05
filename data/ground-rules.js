@@ -204,10 +204,10 @@ window.WOS_GROUND_RULES = {
     // directSlow: この数秒（window）に受けた直射の損害（装甲・回避のあと、士気の軽減の前）が、毎秒最大耐久の何割かを rate とし、速さに 1/(1+rate/rateRef) を掛ける（rateRef .01 では第一節が操作なしで勝てたので .02）。
     //   砲撃の減速（strike.suppress）とは掛け算。直射と砲撃を合わせた下限が floor。hitSlow は使わない（前の一律0.65倍）。
     // orderFirstMoraleCut: 命令優先（stance evade）の隊は士気による損害の軽減を受けない（false）。
-    // yield: 自動交戦の隊は直射で士気が減っているあいだ、撃ってくる向きの反対へ下がる。速さは自分の速さ × min(max, gain × 毎秒の士気の減り) ×（1 − moraleWeight × 士気の割合）。
+    // yield: 自動交戦の隊は、直射で削られる士気（毎秒）が撃ってきた相手の減りより minLoss 以上大きいあいだ、撃ってくる向きの反対へ下がる（両方が下がらないよう、押し負けた側だけ）。速さは士気だけで決め、自分の速さ × max ×（1 − moraleWeight × 士気の割合）。
     //   撃ってくる向きの平均の長さが surrounded 未満（囲まれている）なら下がらない。持ち場から km を超えては下がらない。
     directSlow:{window:3,rateRef:.02,floor:.1},orderFirstMoraleCut:false,
-    yield:{gain:.25,max:.5,moraleWeight:.5,minLoss:.05,surrounded:.5,km:2},routArrivalKm:1,routRepath:2,rally:30,
+    yield:{max:.3,moraleWeight:.5,minLoss:.05,surrounded:.5,km:2},routArrivalKm:1,routRepath:2,rally:30,
     aiSupply:25,aiMorale:30,aiResume:60,airIdle:.05,airShot:2,airStrike:8,airReturn:15,airRepairShare:.5 /* 基地で受けた打撃の半分を修理（ユーザー決定 2026-11-29） */,airGunAfterBombsSec:6 /* 爆弾を撃ち切ってから機銃だけで撃つ時間（仮） */, // 仮
     airBase:60, // ユーザー決定 2026-11-29
     airExitKm:3,missileRefillCost:.5}, // 盤外までの距離・補給車の消費（1発分）は仮

@@ -1819,6 +1819,7 @@ function groundAdvanceSpeed(f){
   return slowest*(f.order.groundAdvancePace??1); // 前線が向きを変える進撃は、内側の隊ほど遅い（ground-plan.js groundFrontRoutes）
 }
 function groundFollow(f,dt,front){
+  if(f.groundYielding&&groundSupplyActive())return false;
   let p=f.order.path;
   if(p&&p.bridgeRevision!==undefined&&groundMoveKind(f)!=='air'&&p.bridgeRevision!==groundBridgeRevision){
     if(p.blockedRevision===groundBridgeRevision)return false;
