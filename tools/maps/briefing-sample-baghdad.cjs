@@ -281,10 +281,22 @@ function placeRing(s){
   const W=Math.PI,N=Math.PI/2,S=-Math.PI/2,E=0;
   const moving=new Set((s.items||[]).filter(it=>it.type==='arrow'&&it.kind!=='enemy'&&it.name).map(it=>it.name));
   const keep=(s.items||[]).filter(it=>!(it.type==='unit'&&it.team!=='e'&&it.name!=='東岸砲兵群'));
+  // 外周は要所の3か所: 救援が通る道（1号線・10号線・8号線）と外周の線が交わる所の 2.6 km 内側（ユーザー 2026-12-06「包囲は4つ、外周の要所には3つ」）
+  const road=n=>{const r=roads.find(x=>x[0]===n)[1].map(([a,b])=>L(a,b));for(let i=1;i<r.length;i++)for(let k=1;k<fr.length;k++){const A=r[i-1],B=r[i],C=fr[k-1],D=fr[k],ex=B[0]-A[0],ey=B[1]-A[1],fx=D[0]-C[0],fy=D[1]-C[1],den=ex*fy-ey*fx;if(Math.abs(den)<1e-9)continue;
+    const t=((C[0]-A[0])*fy-(C[1]-A[1])*fx)/den,u=((C[0]-A[0])*ey-(C[1]-A[1])*ex)/den;if(t>=0&&t<=1&&u>=0&&u<=1){const L0=Math.hypot(ex,ey);return [+(A[0]+ex*t-ex/L0*2.6).toFixed(2),+(A[1]+ey*t-ey/L0*2.6).toFixed(2)];}}return null;};
   const add=[['中央アジア新兵大隊','f',at(pk,W,2.6)],['第1打撃群（内周・北）','g',at(pk,N,2.6)],['第2打撃群（内周・南）','g',at(pk,S,2.6)],['バグダッド守備隊','g',at(pk,E,2.4)],
-    ['第1打撃群','g',at(fr,W,-2.6)],['第2打撃群','g',at(fr,S,-2.6)],['第3打撃群','g',(()=>{const a=at(pk,-2.4,2.6),b=at(fr,-2.4,-2.6);return [(a[0]+b[0])/2,(a[1]+b[1])/2];})()]];
+    ['第3打撃群','g',road('1号線')||at(fr,N,-2.6)],['第1打撃群','g',road('10号線')||at(fr,W,-2.6)],['第2打撃群','g',road('8号線')||at(fr,S,-2.6)]];
+  // その枚で矢印で動く部隊は、矢印の始まりを前の枚の位置にそろえる
+  for(const it of s.items||[])if(it.type==='arrow'&&it.name&&placeRing.last[it.name])it.pts=[placeRing.last[it.name],...it.pts.slice(1)];
+  // 前の枚で矢印で動いた部隊は、動いた先にいる
+  // 最後の枚は、救援を退けて元の持ち場に戻った形（外周の要所3か所がそろう）
+  if(s!==opSlides[opSlides.length-1])for(const r of add)if(placeRing.moved[r[0]]&&!moving.has(r[0]))r[2]=placeRing.moved[r[0]];
+  placeRing.moved={};
+  for(const [n,,a] of add)if(!moving.has(n))placeRing.last[n]=a;
+  for(const it of s.items||[])if(it.type==='arrow'&&it.name&&it.kind!=='enemy'){placeRing.last[it.name]=it.pts[it.pts.length-1];placeRing.moved[it.name]=it.pts[it.pts.length-1];}
   s.items=[...keep,...add.filter(([n])=>!moving.has(n)).map(([name,team,at])=>({type:'unit',name,team,kind:'tank',at}))];
 }
+placeRing.last={};placeRing.moved={};
 for(const s of opSlides){s.frontLine=LL(s.front||FRONT0);
   if(s.pocket){let r=LL(s.pocket);const f=r[0],l=r[r.length-1];if(Math.hypot(f[0]-l[0],f[1]-l[1])<.5)r=r.slice(0,-1);let A=0;for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];A+=a[0]*b[1]-b[0]*a[1];}if(A<0)r.reverse();s.pocketLine=[...r,r[0]];}}
 {const ps=opSlides.filter(s=>s.pocketLine);ps.slice(1).forEach(placeRing);}
