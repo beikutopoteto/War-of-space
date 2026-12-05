@@ -3,7 +3,7 @@
 //   作戦の JSON（任意）: {slides:[{code,num,title,from,to,aim,units,est,trg,say,items:[{type:unit|label|arrow|area,…}],ring,fronts}]}。from・to は 05:00 からの分
 //   俯瞰の JSON（任意）: {slides:[{code,num,title,date,span:[開始日,日数],aim,units,est,trg,say,regions:[[[経度,緯度]…]],line,elines,arrows:[{pts,kind}],labels:[{at,text,team}],drops,mapUnits}],groups:[{subs:[枚の番号…],code,num,title,date,span,aim,steps,trg}]}。日は 09.03 を 0 とする
 //   Natural Earth（public domain）は https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ から
-//   ne_50m_admin_0_countries・ne_50m_lakes・ne_50m_rivers_lake_centerlines・ne_10m_lakes・ne_10m_rivers_lake_centerlines を取る。
+//   ne_50m_admin_0_countries・ne_50m_lakes・ne_50m_rivers_lake_centerlines・ne_10m_lakes・ne_10m_rivers_lake_centerlines・ne_10m_urban_areas を取る。
 // 道路・市街・拠点は手で置いた仮の線（盤ができたら盤のデータで描き直す。docs/briefing.md 1.6）。
 const fs=require('fs'),path=require('path');
 const ROOT=path.join(__dirname,'..','..'),NE=path.resolve(process.argv[2]),OUT=path.resolve(process.argv[3]);
@@ -41,7 +41,8 @@ const geo={
       rivers:grab('ne_50m_rivers_lake_centerlines',ov,OVBOX,['Al Furat','Firat','Euphrates','Dicle','Tigris','Nile','Damietta Branch','Rosetta Branch','Shatt al Arab','Suez Canal','Jordan'])},
   lc:{tigris:grab('ne_10m_rivers_lake_centerlines',lc,[43.6,32.9,45,33.85],['Tigris']).sort((a,b)=>b.length-a.length)[0].filter(([x,y])=>y>-12&&y<95&&x<95),
       lakes:grab('ne_10m_lakes',lc,LCBOX),
-      rivers:grab('ne_10m_rivers_lake_centerlines',lc,LCBOX,['Tigris','Euphrates'])}
+      rivers:grab('ne_10m_rivers_lake_centerlines',lc,LCBOX,['Tigris','Euphrates']),
+      urban:grab('ne_10m_urban_areas',lc,LCBOX)}  // 市街地の範囲（Natural Earth の urban areas。衛星の画像から作った範囲）
 };
 
 // ---- 俯瞰（エジプト〜イラン）----
@@ -318,8 +319,9 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
           {const hp=el('pattern',{id:'x-hatch',width:1.1,height:1.1,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},svg.querySelector('defs'));el('line',{x1:0,y1:0,x2:0,y2:1.1,stroke:'rgba(255,143,126,.45)','stroke-width':.22},hp);}el('rect',{x:0,y:-80,width:79,height:80},bc);
           const ctl=el('g',{'clip-path':'url(#x-board)'},base);
           // 陣営の色は「敵の地域」「味方の地域」の2つだけ（ユーザー 2026-12-05「市街地とそれ以外で分けず一つに」）。市街の中の塗りは枚ごとに x-occ で
+          // 市街地は下地に薄い灰色（ユーザー 2026-12-05。範囲は衛星の画像から作った urban areas）。陣営の色はその上に重ねる
+          el('path',{d:geo.lc.urban.map(r=>d(r)+'Z').join(''),'fill-rule':'evenodd',fill:'rgba(200,200,200,.24)','clip-path':'url(#x-board)'},base);
           el('g',{class:'x-occ'},base);
-          el('path',{d:d(city)+'Z',fill:'none',stroke:'#f2ead2','stroke-width':.3,'stroke-dasharray':'.8 .5'},base);
           for(const r of geo.lc.lakes) el('path',{d:d(r)+'Z',fill:'#0b2a44',stroke:'#5fa4c4','stroke-width':.15},base);
           for(const r of geo.lc.rivers) el('path',{d:d(r),fill:'none',stroke:'#5fa4c4','stroke-width':.55,'stroke-linejoin':'round'},base);
           for(const [n,pts,at] of roads){el('path',{d:d(pts),fill:'none',stroke:n?'#a99d82':'#6f6858','stroke-width':n?.32:.22,'stroke-linejoin':'round'},base);
@@ -348,7 +350,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
         const teeth=(pts,side)=>{const g2=el('g',{},line);const sq=[];
           let carry=.8;for(let k=1;k<pts.length;k++){const a=pts[k-1],b=pts[k],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!L)continue;const ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L,nx=-uy*side,ny=ux*side;
             let t=carry;for(;t<L;t+=1.7){const cx=a[0]+ux*t,cy=a[1]+uy*t,h=.2,w=.33,o=.78;sq.push([[cx-ux*w+nx*h,cy-uy*w+ny*h],[cx+ux*w+nx*h,cy+uy*w+ny*h],[cx+ux*w+nx*o,cy+uy*w+ny*o],[cx-ux*w+nx*o,cy-uy*w+ny*o]]);}carry=t-L;}
-          for(const [c,wd,sw] of [['#06101c',.9,.3],['#a9e4ff',.5,0]]){el('path',{d:d(pts),fill:'none',stroke:c,'stroke-width':wd,'stroke-linejoin':'round'},g2);
+          for(const [c,wd,sw] of [['#a9e4ff',.55,0]]){el('path',{d:d(pts),fill:'none',stroke:c,'stroke-width':wd,'stroke-linejoin':'round'},g2);
             for(const q of sq) el('path',{d:d(q)+'Z',fill:c,stroke:c,'stroke-width':sw,'stroke-linejoin':'round'},g2);}};
         teeth(fr,-1); if(pk) teeth(pk,1);
       }
@@ -385,7 +387,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
             if(it.type==='drop'){const p=document.createElementNS(NS,'path');p.setAttribute('d',`M${it.at[0]-1.4},${-it.at[1]-1.4}L${it.at[0]+1.4},${-it.at[1]-1.4}L${it.at[0]},${-it.at[1]+1}Z`);p.setAttribute('fill','#ff8f7e');g.appendChild(p);}
           }
           const arrows=[...g.querySelectorAll('path[marker-end]')],planItems=items.filter(it=>it.type==='arrow');
-          arrows.forEach((a,j)=>{const it=planItems[j];if(it?.team==='g'){a.setAttribute('stroke','#b9c6d2');}if(it?.dash)a.setAttribute('stroke-dasharray','1 .6');});
+          arrows.forEach((a,j)=>{const it=planItems[j];if(it?.team==='g'){a.setAttribute('stroke','#8fe8c0');}if(it?.dash)a.setAttribute('stroke-dasharray','1 .6');});
         });
         // 矢印を濃く・太く（ユーザー 2026-12-05「矢印はもっと濃く」）。前の枚も薄くしすぎない
         const k=which==='ov'?1.9:1.6;
@@ -400,16 +402,16 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
             const arrowEnds=[];
             ps.forEach((p,m)=>{const it=arrs[m];if(!it)return;
               // 線の先を自分で三角に描く（marker は線の太さで大きくなりすぎるため）
-              const w=parseFloat(p.getAttribute('stroke-width'))*1.6*(it.w==='main'?2.1:it.w==='sub'?1.4:1),col=p.getAttribute('stroke');
+              const w=parseFloat(p.getAttribute('stroke-width'))*1.6*(it.w==='main'?1.65:it.w==='sub'?1.2:.9),col=p.getAttribute('stroke');
               const pts=it.pts.map(q=>[...q]),n=pts.length,A=pts[n-2],B=pts[n-1],L=Math.hypot(B[0]-A[0],B[1]-A[1])||1,ux=(B[0]-A[0])/L,uy=(B[1]-A[1])/L,hl=Math.min(1.1+w*1.5,L*.7),hw=.6+w*1.05;
               const base=[B[0]-ux*hl,B[1]-uy*hl];pts[n-1]=[B[0]-ux*hl*.6,B[1]-uy*hl*.6];
               const dd=q=>'M'+q.map(([a,b])=>a+','+(-b)).join('L');
               p.removeAttribute('marker-end');p.setAttribute('d',dd(pts));p.setAttribute('stroke-width',w);p.setAttribute('stroke-linecap','butt');
               if(!cur) p.setAttribute('stroke-dasharray',(1.2*Math.max(1,w))+' '+(.8*Math.max(1,w)));
-              else if(it.kind!=='enemy'){const cs=p.cloneNode();cs.setAttribute('stroke','#07111f');cs.setAttribute('stroke-width',w+.45);cs.removeAttribute('stroke-dasharray');g.insertBefore(cs,p);}
+
               if(cur&&it.kind!=='enemy'){p.setAttribute('d',dd(it.pts));arrowEnds.push({team:it.team==='g'?'g':'f',at:B,dir:[ux,uy]});return;}
               const hd=document.createElementNS(NS2,'path');hd.setAttribute('d',dd([B,[base[0]-uy*hw,base[1]+ux*hw],[base[0]+uy*hw,base[1]-ux*hw]])+'Z');
-              hd.setAttribute('fill',col);if(cur&&it.kind!=='enemy'){hd.setAttribute('stroke','#07111f');hd.setAttribute('stroke-width','.2');}
+              hd.setAttribute('fill',col);
               p.after(hd);
             });
             if(!cur){g.querySelectorAll('text,rect,ellipse').forEach(e=>e.remove());return;}
@@ -423,12 +425,13 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
             const segDir=(u)=>{let best=null,bd=6;for(const a of arrs){for(let q=1;q<a.pts.length;q++){const A=a.pts[q-1],B=a.pts[q],dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy||1;
                 let t=((u.at[0]-A[0])*dx+(u.at[1]-A[1])*dy)/L2;t=Math.max(0,Math.min(1,t));const dd=Math.hypot(A[0]+dx*t-u.at[0],A[1]+dy*t-u.at[1]);
                 if(dd<bd&&(a.kind==='enemy')===(u.team==='e')){bd=dd;best=[dx,dy];}}}return best;};
-            const tri=(team,x,y,ux,uy)=>{const nx=-uy,ny=ux,r=2.1,c=team==='e'?'#ff8f7e':team==='g'?'#d3dbe3':'#8bdfff';
+            const tri=(team,x,y,ux,uy)=>{const nx=-uy,ny=ux,r=2.1,c=team==='e'?'#ff8f7e':team==='g'?'#8fe8c0':'#8bdfff';
               const P=[[x+ux*r*1.25,y+uy*r*1.25],[x-ux*r*.75+nx*r,y-uy*r*.75+ny*r],[x-ux*r*.75-nx*r,y-uy*r*.75-ny*r]],dd=q=>'M'+q.map(([a,b])=>a+','+(-b)).join('L');
               const pth=document.createElementNS(NS2,'path');pth.setAttribute('d',dd(P)+'Z');
-              pth.setAttribute('fill',team==='e'?'rgba(120,30,24,.92)':team==='g'?'rgba(52,62,74,.95)':'rgba(10,60,92,.95)');pth.setAttribute('stroke',c);pth.setAttribute('stroke-width','.3');pth.setAttribute('stroke-linejoin','round');g.appendChild(pth);
+              pth.setAttribute('fill',team==='e'?'rgba(120,30,24,.92)':team==='g'?'rgba(18,64,50,.95)':'rgba(10,60,92,.95)');pth.setAttribute('stroke',c);pth.setAttribute('stroke-width','.55');pth.setAttribute('stroke-linejoin','round');g.appendChild(pth);
               // 底辺を太線に（向きをわかりやすく。ユーザー 2026-12-05）
-              const bs=document.createElementNS(NS2,'path');bs.setAttribute('d',dd([P[1],P[2]]));bs.setAttribute('stroke',c);bs.setAttribute('stroke-width','.75');bs.setAttribute('stroke-linecap','round');g.appendChild(bs);};
+              const bw=1.1,by=-r*.75+bw/2,bh=r-bw*.75,bx=x+ux*by,byy=y+uy*by;
+              const bs=document.createElementNS(NS2,'path');bs.setAttribute('d',dd([[bx+nx*bh,byy+ny*bh],[bx-nx*bh,byy-ny*bh]]));bs.setAttribute('stroke',c);bs.setAttribute('stroke-width',bw);bs.setAttribute('stroke-linecap','butt');g.appendChild(bs);};
             for(const e of arrowEnds) tri(e.team,e.at[0]-e.dir[0]*1.2,e.at[1]-e.dir[1]*1.2,e.dir[0],e.dir[1]);
             for(const u of units){
               let dir=segDir(u);
