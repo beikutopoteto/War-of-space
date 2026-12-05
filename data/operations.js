@@ -1916,7 +1916,7 @@ WOS_DATA.operations.push((()=>{
           ]}},
           {say:['リコ軍曹','南の国境外に機械化部隊の反応。ズールへ向かう後続みたいです。']}
         ]},
-        {id:'enemyBreakthrough',when:{all:[{at:240},{not:{at:840}},{site:'F',owner:0}]},do:[
+        {id:'enemyBreakthrough',when:{all:[{at:240},{not:{at:720}},{site:'F',owner:0}]},do:[
           {intent:{team:1,type:'seize',zones:['F','D']}}
         ]},
         {id:'flank',when:{at:255},do:[
@@ -1953,7 +1953,7 @@ WOS_DATA.operations.push((()=>{
           {intent:{team:0,type:'hold',zones:['D','E','C','A'],posts:{F:'C'}}},
           {say:['中東方面司令部','アッ・ズールを放棄する。守備隊はミナー・アブドラへ後退せよ。大隊前衛はアリー・サバーフ市街、機動予備はアハマディ丘陵を確保せよ。']}
         ]},
-        {id:'enemyRally',when:{all:[{lost:'F',team:0},{not:{at:840}}]},do:[
+        {id:'enemyRally',when:{all:[{lost:'F',team:0},{not:{at:720}}]},do:[
           // ズール突破後は後続を集結させ、次の攻勢に備える。
           {intent:{team:1,type:'hold',style:'firm',zones:['F','G','H','E']}}
         ]},
@@ -1967,10 +1967,10 @@ WOS_DATA.operations.push((()=>{
           {say:['南部守備隊','南の国境外に陸戦型 W.A.S. を確認！ 消耗分の補填を終えて投入してきたぞ！']},
           {say:['リコ軍曹','識別、照合しました。……少佐、第二線への到達が早まりそうです。港湾外周への後退に備えてください。']}
         ]},
-        {id:'enemyAdvance',when:{at:840},do:[
+        {id:'enemyAdvance',when:{at:720},do:[
           {intent:{team:1,type:'seize',zones:['C','A']}}
         ]},
-        {id:'outerDefense',when:{all:[{at:840},{inside:{team:1,at:[58.4,56.1],radiusKm:6,land:true}}]},do:[
+        {id:'outerDefense',when:{all:[{at:720},{inside:{team:1,at:[58.4,56.1],radiusKm:6,land:true}}]},do:[
           {flag:'outerDefense'},
           {intent:{team:0,type:'hold',zones:['A','B','C'],posts:{F:'C',D:'B',E:'B'}}},
           {say:['中東方面司令部','敵がミナー・アブドラに接近。全隊は港湾外周にて敵を拘束せよ。砲兵は港の西へ陣地変換せよ。']}
@@ -1978,7 +1978,7 @@ WOS_DATA.operations.push((()=>{
         {id:'portGarrison',when:{all:[{flag:'outerDefense'},{lost:'C',team:0}]},do:[
           {intent:{team:0,type:'hold',zones:['A','B'],posts:{F:'A',C:'A',D:'B',E:'B'}}}
         ]},
-        {id:'enemyPortRally',when:{all:[{at:840},{lost:'C',team:0},{not:{at:1260}}]},do:[
+        {id:'enemyPortRally',when:{all:[{at:720},{lost:'C',team:0},{not:{at:1260}}]},do:[
           {intent:{team:1,type:'hold',style:'firm',zones:['C','B','F','E','G','H']}}
         ]},
         {id:'enemyPortAssault',when:{all:[{at:1260},{after:{event:'enemyPortRally',sec:120}}]},do:[

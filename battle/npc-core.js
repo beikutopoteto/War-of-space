@@ -8,7 +8,7 @@ function npcHash(v){ const t=String(v); let h=2166136261; for(let i=0;i<t.length
 /* cfg: {team, side:'foe'|'ally', doctrine:{…}, level:{…}, seed} */
 function npcCommander(cfg){
   return {team:cfg.team, side:cfg.side||'foe', D:cfg.doctrine, L:cfg.level, styles:cfg.styles||null, rng:npcRng(cfg.seed||1), seed:cfg.seed||1, t0:null,
-    posture:null, postureAt:-1e9, want:null, wantAt:0, probeFrom:null, wonAt:-1e9,
+    posture:null, postureAt:-1e9, want:null, wantAt:0, probeFrom:null, wonAt:-1e9, alarmAt:null,
     zone:new Map(), unit:new Map(), tasks:new Map(), graph:null, plan:null, log:[], nextThink:0};
 }
 function npcLog(c,t,what,zone,why){ c.log.push({t:+t.toFixed(1),what,zone:zone??null,why}); if(c.log.length>200)c.log.shift(); }
@@ -119,9 +119,17 @@ function npcThink(c,sit){
      守る・時間を稼ぐのあいだは、力の比が低くても姿勢は「守る」のまま。どこを捨てるかは守り方の型が決める。 */
   const G=sit.goal||{}; if(c.t0===null)c.t0=t;
   const keeping=G.type==='hold'||G.type==='delay'&&(G.until==null||t<G.until);
+  const baseForce=base&&E.get(base.id),attacking=c.posture==='attack'||c.posture==='probe';
+  if(!baseForce||['withdraw','hold','delay'].includes(G.type))c.alarmAt=null;
+  else {
+    const {own,threat}=baseForce,limit=own*D.alarm;
+    if(threat<=0||threat<limit*.5)c.alarmAt=null;
+    else if(attacking&&threat>=limit)c.alarmAt??=t;
+  }
+  const alarm=c.alarmAt!=null;
   let want;
   if(G.type==='withdraw')want='delay';
-  else if(keeping)want='defend';
+  else if(keeping||alarm)want='defend';
   else if(follow)want=ratio<brk?'delay':leadMain!=null&&!quiet?'attack':'defend'; // 友軍は自分の力の比で攻めを決めず、先導が攻めたら出る
   else if(ratio<brk)want='delay';
   else if(ratio<atk||!others.length)want='defend';
@@ -129,8 +137,9 @@ function npcThink(c,sit){
   else { if(info>=D.minInfo)c.probeFrom=null; else if(c.probeFrom==null||c.posture!=='probe'&&t-c.probeFrom>D.probeMax*3)c.probeFrom=t;
     want=c.probeFrom!=null&&t-c.probeFrom<D.probeMax?'probe':'attack'; }
   if(want!==c.want){ c.want=want; c.wantAt=t; }
-  if(c.posture===null||want!==c.posture&&t-c.wantAt>=L.react&&t-c.postureAt>=D.commit){
-    npcLog(c,t,'posture:'+want,null,`比${ratio.toFixed(2)} 情報${info.toFixed(2)}`); c.posture=want; c.postureAt=t; }
+  const react=alarm&&attacking?t-c.alarmAt>=L.react:t-c.wantAt>=L.react&&t-c.postureAt>=D.commit;
+  if(c.posture===null||want!==c.posture&&react){
+    npcLog(c,t,'posture:'+want,null,alarm?'本営に脅威':`比${ratio.toFixed(2)} 情報${info.toFixed(2)}`); c.posture=want; c.postureAt=t; }
   const posture=c.posture;
 
   /* ③ 任務を立てる。pri が高い順に隊を取る。need は要る力、cap は取ってよい力の上限。 */
@@ -212,7 +221,7 @@ function npcThink(c,sit){
     if(!quiet&&posture==='attack'&&leadMain!=null&&t-mem(leadMain).failAt>=D.retry){ // 先導が攻める拠点の手前まで出て撃つ。占領の円には入らない（fix と同じ動き）
       const from=g.next(leadMain).filter(isOwn).sort((a,b)=>g.dist(a,leadMain)-g.dist(b,leadMain))[0]??home; offensive++;
       push({type:'fix',zone:leadMain,from,pri:70,need:Math.max(avg,E.get(leadMain).foe*D.fix),cap:Math.max(avg,commitCap),why:'攻撃を支援する'}); }
-    if(!quiet&&posture!=='delay'&&t-c.wonAt>=D.consolidate){ // 敵がほぼいない隣の拠点。先導が向かっている所には手を出さない
+    if(!quiet&&posture!=='delay'&&!(alarm&&defending)&&t-c.wonAt>=D.consolidate){ // 敵がほぼいない隣の拠点。先導が向かっている所には手を出さない
       const easy=cand.filter(z=>z.id!==leadMain&&!leadTo.has(z.id)&&g.next(z.id).some(isOwn)&&E.get(z.id).foe<=A.easy*avg);
       const cur=running&&easy.find(z=>z.id===(running.goalZone||running.zone));
       if(!(cur&&seize(cur,running.why0||'空いた所を取る',D.attack)))for(const z of easy.sort((a,b)=>score(b)-score(a)))if(seize(z,'空いた所を取る',D.attack))break;
@@ -222,7 +231,7 @@ function npcThink(c,sit){
     if(keep)seize(keep,running.why0||'主攻を続ける',D.attack);
     else if(t-c.wonAt>=D.consolidate){ // 点数の高い順に、攻められる所が見つかるまで試す
       for(const best of [...cand].sort((a,b)=>score(b)-score(a)))if(seize(best,best.goal?'目標を取る':cutSet.has(best.id)?'補給線を切る':'前へ出る',D.attack)){ c.main=best.id; break; } }
-  } else if(posture==='defend'&&(!ally||rescue)&&G.type!=='withdraw'){ // 取られた拠点を、余力があれば取り返す
+  } else if(posture==='defend'&&!alarm&&(!ally||rescue)&&G.type!=='withdraw'){ // 取られた拠点を、余力があれば取り返す
     // 型ごとの取り返し: 固守は捨てない拠点だけ（何度でも）、遅滞はしない、機動防御は何でも、縦深は線が2本残っているあいだ
     const rule=S?S.counter:'any', cr=S&&S.counterRatio||D.counter, spare=Math.max(0,man-holdNeed);
     const lost=rule==='none'?[]:cand.filter(z=>(must.has(z.id)&&mem(z.id).lostAt>-1e9||t-mem(z.id).lostAt<D.counterWindow&&(rule==='any'||rule==='depth'&&lines>=2))&&E.get(z.id).foe*cr<=spare);
@@ -276,14 +285,16 @@ function npcThink(c,sit){
     if(tasksOut.get(w.key)?.units.some(x=>x.as==='work'))continue;
     const e=engineers.filter(u=>!assign.has(u.id)).sort((a,b)=>eta(a,w.zone)-eta(b,w.zone))[0]; if(e)give(w,e,'work'); }
   const targetOf=w=>w.from&&(!stage(w.key)||stage(w.key).stage==='assemble')?w.from:w.zone, pre=new Map();
+  // 本営の守りに付いている隊は、攻めの先取りに取らない（本営が空になって全隊の突撃で落ちるのを防ぐ。2026-12-04）
+  const baseHold=base?'hold:'+base.id:null, guarding=u=>baseHold!=null&&c.unit.get(u.id)?.task===baseHold&&want2.some(w=>w.key===baseHold);
   for(const w of want2){ if(w.type!=='seize'&&w.type!=='cut')continue; // 拠点を取れる隊を、守りに取られる前に攻めへ確保する
     const mains=(tasksOut.get(w.key)?.units||[]).filter(x=>x.as==='main').map(x=>byId.get(x.id));
     if(sit.captureGroup&&mains.some(u=>u.canHold))continue;
-    const h=units.filter(u=>!assign.has(u.id)&&u.canHold).map(u=>({u,cost:eta(u,targetOf(w))-(c.unit.get(u.id).task===w.key?D.sticky:0)+(u.worn?1e6:0)})).sort((a,b)=>a.cost-b.cost)[0];
+    const h=units.filter(u=>!assign.has(u.id)&&u.canHold&&!guarding(u)).map(u=>({u,cost:eta(u,targetOf(w))-(c.unit.get(u.id).task===w.key?D.sticky:0)+(u.worn?1e6:0)})).sort((a,b)=>a.cost-b.cost)[0];
     if(h){ give(w,h.u,'main'); pre.set(w.key,{got:h.u.power,n:1}); }
     else if(sit.captureGroup){
       const need=Math.max(0,sit.captureGroup-mains.filter(u=>u.canPair).length);
-      const pair=units.filter(u=>!assign.has(u.id)&&u.canPair&&!(u.role==='escort'&&c.unit.get(u.id).as==='escort'))
+      const pair=units.filter(u=>!assign.has(u.id)&&u.canPair&&!guarding(u)&&!(u.role==='escort'&&c.unit.get(u.id).as==='escort'))
         .map(u=>({u,cost:eta(u,targetOf(w))-(c.unit.get(u.id).task===w.key?D.sticky:0)+(u.worn?1e6:0)}))
         .sort((a,b)=>(a.u.role==='support')-(b.u.role==='support')||(a.u.role==='escort')-(b.u.role==='escort')||a.cost-b.cost).slice(0,need);
       if(pair.length===need){ for(const {u} of pair)give(w,u,'main'); pre.set(w.key,{got:pair.reduce((s,x)=>s+x.u.power,0),n:pair.length}); }
@@ -385,8 +396,10 @@ function npcThink(c,sit){
           } else st.assaultIds=mains.map(u=>u.id);
         }
       }
-      if(st.stage==='advance'&&near>0&&st.arriveAt==null)st.arriveAt=t;
-      if(st.stage==='advance'&&near>0&&(near/sum>=D.massing||t-st.arriveAt>D.assembleMax/2)){ set(k.type==='fix'?'pin':'assault'); st.power0=sum; if(k.type!=='fix')st.assaultIds=mains.map(u=>u.id); } // 突入したときの力を基準に損害を測る
+      if(st.stage==='advance'&&near>0&&(k.type!=='seize'||sit.canAssault?.(k,st.since)!==false)){
+        if(st.arriveAt==null)st.arriveAt=t;
+        if(near/sum>=D.massing||t-st.arriveAt>D.assembleMax/2){ set(k.type==='fix'?'pin':'assault'); st.power0=sum; if(k.type!=='fix')st.assaultIds=mains.map(u=>u.id); } // 突入したときの力を基準に損害を測る
+      }
       const weak=k.type==='fix'?D.fix*.5:D.break_; // 助攻はもともと弱い力で押さえるので、中止の境目も低い
       if(sum<=0||(st.stage==='assault'||st.stage==='pin')&&t-st.since>=D.commit&&(sum<E.get(k.zone).foe*weak||sum<D.abort*st.power0)){
         mem(k.zone).failAt=t; npcLog(c,t,k.type+':abort',k.zone,'押し返された'); k.aborted=true; }

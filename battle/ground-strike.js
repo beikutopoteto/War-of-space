@@ -135,9 +135,7 @@ function groundStrikeStep(dt){
   groundVolleyStep(dt);
   if(typeof groundAreaSalvoStep==='function')groundAreaSalvoStep();
 }
-function groundStrikeAI(f){
-  if(f.groundConvoy||groundStaticTarget(f)||!groundStrikeWeapon(f)||(f.groundStrikeCooldown||0)>0)return;
-  const seen=fleets.filter(t=>t.team!==f.team&&t.alive&&!t.embarked&&!t.groundConvoy&&(t.band==='ground'&&!groundWasFlying(t)||f.groundKind==='sea'&&t.band==='sea')&&groundSeenBy(f.team,t));
+function groundStrikeClusterPoint(f,seen,min,canLaunch){
   let best=null,count=0;
   const weapon=groundStrikeWeapon(f),points=seen.flatMap(t=>{
     const radius2=groundStrikeRadius(weapon,t)**2;
@@ -146,8 +144,14 @@ function groundStrikeAI(f){
   for(const candidate of points){
     const p=candidate.pos;let cluster=0;
     for(const u of points)if((p.x-u.pos.x)**2+(p.z-u.pos.z)**2<=u.radius2)cluster++;
-    if(cluster>=groundStrikeRules().aiBodies&&cluster>count&&groundStrikeCanLaunch(f,p)){best=p;count=cluster;}
+    if(cluster>=min&&cluster>count&&canLaunch(p)){best=p;count=cluster;}
   }
+  return best;
+}
+function groundStrikeAI(f){
+  if(f.groundConvoy||groundStaticTarget(f)||!groundStrikeWeapon(f)||(f.groundStrikeCooldown||0)>0)return;
+  const seen=fleets.filter(t=>t.team!==f.team&&t.alive&&!t.embarked&&!t.groundConvoy&&(t.band==='ground'&&!groundWasFlying(t)||f.groundKind==='sea'&&t.band==='sea')&&groundSeenBy(f.team,t));
+  const best=groundStrikeClusterPoint(f,seen,groundStrikeRules().aiBodies,p=>groundStrikeCanLaunch(f,p));
   if(best)groundVolleyStart(f,{point:best}); // 予告円を避ける AI は未決定なので追加しない。
 }
 function groundStrikeCommand(list,p){

@@ -142,6 +142,21 @@ function supplyCases(){
     f.groundDirectDose=.18;check('直射で毎秒6%なら0.25倍',near(groundSupplySpeedFactor(f),.25));
     f.groundDirectDose=3;check('直射の減速の下限は0.1倍',near(groundSupplySpeedFactor(f),.1));
     f.groundDirectDose=.03;groundDirectDecay(f,3);check('直射の記録は3秒で1/eに薄れる',near(f.groundDirectDose,.03*Math.exp(-1)));f.groundDirectDose=0;
+    { // 押し負けた側だけ下がる（2026-12-04）: 自分の士気の減り − 撃ってきた相手の減り が minLoss 以上で下がる。速さは士気だけ
+      const y=groundSupplyRules().yield,sites=groundSites;groundSites=[];
+      const keep={pos:f.pos.clone(),stance:f.stance,morale:f.groundMorale,rout:f.groundRout,order:f.order};f.groundRout=null;f.stance='engage';f.groundMorale=50;
+      const setHit=foe=>{f.groundYieldFrom=null;f.pos.copy(keep.pos);f.groundDirectDose=.06;f.groundDirectLoss=.6;f.groundHitX=.1;f.groundHitZ=0;f.groundHitW=.1;f.groundFoeLoss=.1*foe;};
+      setHit(.6);groundYieldStep(f,1);check('相手も同じだけ士気を削られていれば下がらない',f.pos.distanceTo(keep.pos)<1e-9);
+      setHit(0);order(f,{type:'move',dest:f.pos.clone().add(new THREE.Vector3(-GROUND_SCALE,0,0))});const march=f.order;
+      groundYieldStep(f,1);const moved=f.pos.x-keep.pos.x;
+      check('押し負けた側は撃ってくる向きの反対へ、士気で決まる速さで下がる',near(moved,f.speed*y.max*(1-y.moraleWeight*50/groundMoraleMax(f)))&&Math.abs(f.pos.z-keep.pos.z)<1e-9);
+      const afterYield=f.pos.x,pathAt=march?.path?.s;
+      groundStepMove(f,.2);
+      check('下がるティックは既存の移動命令を保ち、前進も経路の消費もしない',f.groundYielding&&march?.path&&f.order===march&&march.path.s===pathAt&&near(f.pos.x,afterYield));
+      f.groundFoeLoss=.1*.6;groundYieldStep(f,.2);groundStepMove(f,.2);
+      check('士気の減りの差が消えると、同じ命令で前進を再開する',!f.groundYielding&&f.order===march&&f.pos.x<afterYield);
+      f.pos.copy(keep.pos);f.stance=keep.stance;f.groundMorale=keep.morale;f.groundRout=keep.rout;f.order=keep.order;f.groundYieldFrom=null;f.groundDirectDose=0;f.groundDirectLoss=0;f.groundHitX=f.groundHitZ=f.groundHitW=f.groundFoeLoss=0;groundSites=sites;
+    }
     f.groundMorale=0;groundRoutStart(f);groundRoutStep(f,.05);check('最寄りの味方へ実経路で自動撤退',f.groundRoutTarget===truck&&f.order?.path&&f.groundRout==='routing');
     const path=f.order?.path;groundMoraleHit(f,1,{h:1,m:1},1,false);check('敗走中に撃たれても退路を保持',f.order?.path===path&&f.groundRout==='routing');
     f.pos.copy(truck.pos);groundRoutStep(f,.05);check('到着で再集結し移動と搭乗のみ操作を返す',f.groundRout==='regroup'&&groundCommandAllowed(f,'move')&&groundCommandAllowed(f,'board')&&!groundCommandAllowed(f,'attack'));

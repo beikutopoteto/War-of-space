@@ -8,6 +8,7 @@
     break_: 0.45,       // この比より下なら遅滞（下がりながら守る）
     band: 0.15,         // 姿勢を変えにくくする幅（行ったり来たりを防ぐ）
     commit: 30,         // 姿勢を変えたあと、次に変えるまでの最短の秒
+    alarm: 1,           // 本営にいる自軍の力の何倍の脅威で警報を出すか
     minInfo: 0.35,      // 敵地のうち最近見た割合がこれより低いと、攻める前に偵察する
     probeMax: 50,       // 偵察だけで待つ最長の秒
     assume: 1,          // 見ていない敵地にいると仮定する守備（平均的な1隊の何倍か）
@@ -28,6 +29,33 @@
     consolidate: 20,    // 拠点を取ったあと、次の攻撃までの秒
     abort: 0.5,         // 割り当てた力がこの割合まで減ったら攻撃を中止
     retry: 150,         // 中止した拠点を避ける秒
+    layers: {
+      kinds: { infantry:1, heavyInfantry:1, commando:1, vehicle:2, mechanicalAssault:2, artillery:3, guidedRocket:3 },
+      tankFront: 0.1,   // 第一層に回す戦車の割合
+      trailKm: 4,       // 接敵前に第二層が第一層の先頭から離れる km
+      pin: { sec: 60, share: .5 }, // 膠着: 接敵後に第一層の share 以上が押し下げられたまま sec 秒続くと、砲と第二層の戦車で撃ってくる敵を破る（ユーザー決定 2026-12-05、値は仮）
+      shotsToGo: 4,     // 前進を始めるまでの斉射数
+      goWait: 60,       // 砲撃を待つ最長のゲーム秒
+      burst: 5,         // ふだん同じ地点を撃つ斉射数
+      form: { envelopRatio: 1.5, groupKm: 3, clusterKm: 1.5, reachKm: 0.5, nearSite: 1.5 },
+      block: { share: 0.3, flankKm: 3, rearKm: 4, watchKm: 3 },
+      raid: {
+        count: 2,   // 1任務で遮断に出す偵察隊の上限
+        deepKm: 6,  // 目標拠点から敵側へ補給路を探す距離
+        flankKm: 3, // 目標拠点の側面に取る経由点の距離
+        raidKm: 3,  // 補給路の持ち場から離れる上限
+        maxSec: 240, // 補給路に到着してから支援に戻るまでの上限（ゲーム秒）
+      },
+      was: {
+        deepKm: 8,        // 目標拠点から敵側へ進む距離
+        reinforceKm: 1.5, // 増援と見る敵の、目標拠点から敵側への最小距離
+        searchKm: 6,      // W.A.S. が増援を探す距離
+        huntLeave: .5,    // 増援との交戦を切り上げる補給の残存割合
+        scanSec: 60,      // 奥へ着いてから増援を待つゲーム秒
+        returnKm: 3,      // 出発拠点から味方側へ戻る距離
+        refill: 2/3,      // 前線支援を始める最大補給に対する割合
+      },
+    },
     // 目標の選び方（重み）
     wGoal: 2, wDist: 1, wFoe: 0.6, wCut: 0, wLost: 1, wFail: 1.5, stickObj: 0.5, vary: 0.2,
     avoid: 0,           // 経路で守りの固い拠点を避ける強さ（0 は最短を通る）
@@ -61,7 +89,10 @@
   const styles = {
     firm:   { name: '固守',     garrison: 1.5, holdRatio: 1.5, abandon: 0.45, counter: 'must',  counterRatio: 1.0, lines: 'threat', reach: 1,    opportunism: false },
     delay:  { name: '遅滞',     garrison: 1,   holdRatio: 1,   abandon: 0.7,  counter: 'none',  counterRatio: 1.0, lines: 'front',  reach: 1,    opportunism: false },
-    mobile: { name: '機動防御', garrison: 0.3, holdRatio: 1.2, abandon: 1.0,  counter: 'any',   counterRatio: 1.0, lines: 'threat', reach: 0.35, opportunism: true },
+    mobile: { name: '機動防御', garrison: 0.3, holdRatio: 1.2, abandon: 1.0,  counter: 'any',   counterRatio: 1.0, lines: 'threat', reach: 0.35, opportunism: true,
+      defense: { kinds:{was:2}, middleKm:5, rearKm:10, withdrawKm:4, flankKm:2, stopKm:4, chaseMax:2/3, lureKm:1, lureSec:20,
+        keepMiddle:1, // 攻勢中に中衛が空なら主攻から戻す隊数
+      } },
     depth:  { name: '縦深',     garrison: 0.8, holdRatio: 1,   abandon: 0.6,  counter: 'depth', counterRatio: 1.2, lines: 'all',    reach: 1,    opportunism: false },
   };
   const doctrines = {

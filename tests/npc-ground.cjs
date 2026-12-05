@@ -113,6 +113,8 @@ function tacticsCases(){
  const tank=unit(1,'vehicle',8),inf=unit(1,'infantry',8,30),heavy=unit(1,'heavyInfantry',8,28),air=unit(1,'attack',8,29,'low');
  const trucks=['apc','engineer','supply'].map((kind,i)=>unit(1,kind,7,28+i)),enemy=unit(0,'infantry',18),enemy2=unit(0,'vehicle',19);
  fleets=[tank,inf,heavy,air,...trucks,enemy,enemy2];npcGroundInit();const c=npcGroundState.commanders.get(1);
+ const withoutBlock=c=>{c.D={...c.D,layers:{...c.D.layers,block:{...c.D.layers.block,share:0}}};};
+ withoutBlock(c);
  const sit=npcGroundSituation(c),task=(type,stage,group)=>({key:type+':T',type,stage,zone:'T',from:'H',units:group.map(f=>({id:f.id,as:'main'}))});
  const advance=task('seize','advance',[tank,inf,heavy]);
  const destinations=advance.units.map((x,i)=>npcGroundDestination(c,sit,advance,x,i,3));
@@ -194,10 +196,203 @@ function tacticsCases(){
   npcGroundApply(commander,s,{tasks:[k]});check(team+'軍 '+kind+' は目標円内の単独可視敵へ斉射',groundStrikes.length===1&&groundStrikes[0].source===gun&&groundStrikes[0].aim.x===foe.pos.x);
   const count=groundStrikes.length;npcGroundSupportFire(commander,k,s.zones.find(z=>z.id==='T'));check(team+'軍 '+kind+' は装填・斉射中に重ね撃ちしない',groundStrikes.length===count);
   resetShot();gun.groundStrikeCooldown=1;npcGroundSupportFire(commander,k,s.zones.find(z=>z.id==='T'));check(team+'軍 '+kind+' は装填中なら斉射なしでも撃たない',groundStrikes.length===0);gun.groundStrikeCooldown=0;friend.pos.copy(foe.pos);npcGroundSupportFire(commander,k,s.zones.find(z=>z.id==='T'));check(team+'軍 '+kind+' は味方のいる着弾円を撃たない',groundStrikes.length===0);
-  friend.pos.copy(groundPoint(8,33));foe.groundVisible[team]=false;npcGroundSupportFire(commander,k,s.zones.find(z=>z.id==='T'));check(team+'軍 '+kind+' は未観測の敵を撃たない',groundStrikes.length===0);
-  foe.groundVisible[team]=true;foe.pos.copy(groundPoint(14,29));npcGroundSupportFire(commander,k,s.zones.find(z=>z.id==='T'));check(team+'軍 '+kind+' は任務外で主攻から3km超の敵を撃たない',groundStrikes.length===0);
-  foe.pos.copy(groundPoint(13,29));npcGroundSupportFire(commander,k,s.zones.find(z=>z.id==='T'));check(team+'軍 '+kind+' は目標円外でも主攻から3km以内を撃つ',groundStrikes.length===1);
+  friend.pos.copy(groundPoint(8,33));foe.groundVisible[team]=false;foe.pos.copy(groundPoint(17,29));npcGroundSupportFire(commander,k,s.zones.find(z=>z.id==='T'));check(team+'軍 '+kind+' は敵を見失うと拠点中心へ地点砲撃',groundStrikes.length===1&&near(groundMapX(groundStrikes[0].aim.x),18)&&!gun.groundVolley?.ledger.target);
+  resetShot();friend.pos.copy(groundSites[1].pos);npcGroundSupportFire(commander,k,s.zones.find(z=>z.id==='T'));check(team+'軍 '+kind+' は味方が入った拠点中心を撃たない',groundStrikes.length===0);friend.pos.copy(groundPoint(8,33));
+  resetShot();foe.groundVisible[team]=true;foe.pos.copy(groundPoint(14,29));npcGroundSupportFire(commander,k,s.zones.find(z=>z.id==='T'));check(team+'軍 '+kind+' は任務外で主攻から3km超の敵へ照準しない',groundStrikes.length===1&&near(groundMapX(groundStrikes[0].aim.x),18));
+  resetShot();foe.pos.copy(groundPoint(13,29));npcGroundSupportFire(commander,k,s.zones.find(z=>z.id==='T'));check(team+'軍 '+kind+' は目標円外でも主攻から3km以内を撃つ',groundStrikes.length===1&&near(groundMapX(groundStrikes[0].aim.x),13));
   resetShot();gun.pos.copy(foe.pos).add(new THREE.Vector3(-groundStrikeRange(gun).max-.01,0,0));npcGroundSupportFire(commander,k,s.zones.find(z=>z.id==='T'));check(team+'軍 '+kind+' は射程外を撃たない',groundStrikes.length===0);
+ }
+ {
+ const batteries=['artillery','guidedRocket'].map(kind=>unit(1,kind,5));
+ const footKinds=['infantry','heavyInfantry','commando'],feet=footKinds.map((kind,i)=>unit(1,kind,10+i));
+ const armor=Array.from({length:5},()=>unit(1,'vehicle',11)),mech=unit(1,'mechanicalAssault',11);
+ const excluded=['was','apc','scout','engineer','supply'].map(kind=>unit(1,kind,8));
+ const contact=unit(0,'vehicle',17);contact.groundPlatoons=4;
+ fleets=[...batteries,...feet,...armor,mech,...excluded,contact];
+ npcGroundInit();
+ const layered=npcGroundState.commanders.get(1),config=layered.D.layers;
+ withoutBlock(layered);
+ const assignment=task('seize','advance',[...armor.slice().reverse(),mech,...feet,...batteries,...excluded]);
+ const layers=npcGroundLayers(layered,assignment);
+ check('兵科ごとの層と、ID順に四捨五入して第一層へ出す戦車を決める',
+   feet.every(f=>layers.get(f.id)===1)&&layers.get(armor[0].id)===1&&armor.slice(1).every(f=>layers.get(f.id)===2)&&
+   layers.get(mech.id)===2&&batteries.every(f=>layers.get(f.id)===3)&&excluded.every(f=>!layers.has(f.id)));
+ check('戦車4隊の1割は四捨五入で0隊',npcGroundLayers(layered,task('seize','advance',armor.slice(1))).get(armor[1].id)===2);
+ const [gunOpening]=batteries,[first,,leader]=feet,follower=armor[1];
+ fleets=[gunOpening,first,leader,follower,contact];contact.groundVisible[1]=false;
+ const field=npcGroundSituation(layered),k=task('seize','advance',[first,leader,follower]);
+ k.units.push({id:gunOpening.id,as:'support'});k.since=gameSec;
+ const plan={tasks:[k]},apply=()=>npcGroundApply(layered,field,plan);
+ const destinationsFor=stage=>k.units.slice(0,3).map((x,i)=>npcGroundDestination(layered,field,{...k,stage},x,i,k.units.length));
+ const assembly=destinationsFor('assemble'),approach=destinationsFor('advance');
+ const lines=[first,leader,follower];
+ groundStrikes=[];
+ check('目標付近に隊がいても斉射前の突入を止める',!field.canAssault(k,k.since));
+ for(let i=1;i<config.shotsToGo;i++){
+   gunOpening.groundStrikeCooldown=0;apply();
+   check('開始'+i+'斉射目は第一・第二層を集結位置に留める',groundStrikes.length===i&&lines.every((f,j)=>f.order?.dest.equals(assembly[j])));
+ }
+ apply();
+ check('装填中も集結を続け、斉射を数え増ししない',groundStrikes.length===config.shotsToGo-1&&first.order?.dest.equals(assembly[0]));
+ gunOpening.groundStrikeCooldown=0;apply();
+ check('指定回の斉射を始めると第一層が前進し、突入判定を再開する',
+   groundStrikes.length===config.shotsToGo&&first.order?.dest.equals(approach[0])&&field.canAssault(k,k.since));
+ check('接敵前の第二層は目標に最も近い第一層から4km後ろへ進む',
+   near(groundMapX(follower.order.dest.x),groundMapX(leader.pos.x)-config.trailKm)&&near(groundMapY(follower.order.dest.z),groundMapY(leader.pos.z)));
+ contact.pos.copy(groundPoint(12.1,29));contact.groundVisible[1]=true;
+ const followerHeadsTo=pos=>follower.order?.type==='move'&&groundDistanceTo({pos:follower.order.dest},{pos})<1e-7;
+ apply();check('第一層が可視敵を射程に入れると第二層はその重心へ向かう',followerHeadsTo(contact.pos));
+ follower.pos.copy(follower.order.dest);apply();
+ const siteAssault=destinationsFor('assault')[2];
+ check('目標拠点から遠い敵の重心に着くと第二層は拠点の突入先へ向かう',followerHeadsTo(siteAssault));
+ contact.groundVisible[1]=false;
+ apply();check('敵を見失っても同じ任務で第二層の追随を再開しない',followerHeadsTo(siteAssault));
+ k.stage='assault';gunOpening.groundStrikeCooldown=0;apply();
+ check('突入に移っても拠点への砲撃を続ける',groundStrikes.length===config.shotsToGo+1);
+ k.stage='advance';apply(); // 同じ任務へ集まり直しても接敵の記録を維持する。
+ npcGroundApply(layered,field,{tasks:[]});k.units.pop();apply();
+ check('砲兵が付かない任務の第一層はすぐ進む',first.order?.dest.equals(destinationsFor('advance')[0]));
+ npcGroundApply(layered,field,{tasks:[]});k.units.push({id:gunOpening.id,as:'support'});
+ const gunPost=gunOpening.pos.clone(),targetPoint=groundSites[1].pos;
+ gunOpening.pos.copy(targetPoint).add(new THREE.Vector3(-groundStrikeRange(gunOpening).max-1,0,0));apply();
+ check('全砲兵が射程外のときも第一層はすぐ進む',
+   field.canAssault(k,k.since)&&near(first.order?.dest.x,approach[0].x));
+ npcGroundApply(layered,field,{tasks:[]});
+ gunOpening.pos.copy(gunPost);gunOpening.groundStrikeCooldown=config.goWait+10;k.since=gameSec;apply();
+ gameSec+=config.goWait;apply();
+ check('装填が終わらなくても待機上限で第一層は進む',first.order?.dest.equals(approach[0]));
+ // 攻めの外では最初の地点を維持し、味方が離れたら残りを撃つ。
+ contact.pos.copy(groundPoint(18,29));contact.groundVisible[1]=true;groundStrikes=[];
+ const ordinary=()=>{gunOpening.groundStrikeCooldown=0;npcGroundApply(layered,field,{tasks:[]});};
+ ordinary();const fixed=groundStrikes[0]?.aim.clone(),firstPost=first.pos.clone();
+ contact.pos.copy(groundPoint(20,29));first.pos.copy(groundPoint(18,29));ordinary();
+ check('ふだんの砲撃は味方が入った地点を撃たず、残りの斉射を保留する',groundStrikes.length===1&&gunOpening.npcGroundBurst?.left===config.burst-1);
+ first.pos.copy(firstPost);
+ for(let i=1;i<config.burst;i++)ordinary();
+ check('ふだんの砲撃は最初の地点へ指定回数続ける',groundStrikes.length===config.burst&&fixed&&groundStrikes.every(s=>s.aim.equals(fixed)));
+ ordinary();
+ check('連続砲撃を終えると新しい敵の位置を選ぶ',groundStrikes.length===config.burst+1&&near(groundMapX(groundStrikes.at(-1).aim.x),20));
+ }
+ {
+  const reserveTank=unit(1,'vehicle',8);
+  reserveTank.groundPlatoons=3;reserveTank.bodies0=12;
+  reserveTank.bodies=Array.from({length:12},(_,i)=>({alive:[0,3,9].includes(i)}));
+  check('生存する体がいる小隊だけを数え、同じ小隊の複数の体は重複させない',npcGroundSupplyValue(reserveTank)===12);
+  reserveTank.bodies.forEach(b=>{b.alive=false;});
+  check('全小隊が失われた隊の補給値は0',npcGroundSupplyValue(reserveTank)===0);
+  const line=unit(1,'heavyInfantry',15.6),armor=unit(1,'vehicle',10),mech=unit(1,'mechanicalAssault',10.5);
+  const cluster=[unit(0,'heavyInfantry',15.8),unit(0,'heavyInfantry',16.2),unit(0,'infantry',17.4)];
+  const isolated=unit(0,'infantry',14.5,31);isolated.groundPlatoons=2;
+  const hidden=unit(0,'vehicle',15.5,30),airborne=unit(0,'attack',15.6,29,'low'),distant=unit(0,'vehicle',24);
+  const group=[...cluster,isolated];
+  [line,armor,mech,...cluster].forEach(f=>{f.groundPlatoons=1;});
+  fleets=[line,armor,mech,...group,hidden,airborne,distant];npcGroundInit();
+  const commander=npcGroundState.commanders.get(1),rules=commander.D.layers.form;
+  withoutBlock(commander);
+  const active=task('seize','advance',[line,armor,mech]),field=npcGroundSituation(commander);
+  const apply=()=>npcGroundApply(commander,field,{tasks:[active]});
+  const state=()=>npcGroundState.attacks.get(commander).get(active.key);
+  const at=(f,x,y=29)=>f.order?.type==='move'&&near(groundMapX(f.order.dest.x),x)&&near(groundMapY(f.order.dest.z),y);
+  [...group,hidden,airborne].forEach(f=>{f.groundVisible[1]=false;});
+  apply();
+  check('接敵前の戦車と機械化突撃兵は第一層の後ろを追随し、攻め方を決めない',
+    !state().form&&[armor,mech].every(f=>at(f,15.6-commander.D.layers.trailKm)));
+  [...group,airborne].forEach(f=>{f.groundVisible[1]=true;});
+  apply();
+  check('第一・第二層の補給値9対、可視かつ範囲内の地上敵6で、ちょうど1.5倍は包囲',
+    [line,armor,mech].reduce((sum,f)=>sum+npcGroundSupplyValue(f),0)===9&&
+    group.reduce((sum,f)=>sum+npcGroundSupplyValue(f),0)===6&&state().form==='envelop');
+  const center=group.reduce((sum,f)=>sum+groundMapX(f.pos.x),0)/group.length;
+  const flankY=29.5+state().block.side*commander.D.layers.block.flankKm;
+  check('包囲では第二層がまず敵全体の重心から横の側面へ向かう',at(armor,center,flankY)&&at(mech,center,flankY));
+  const splitOrder=armor.order;
+  isolated.groundPlatoons=3;isolated.pos.copy(groundPoint(14.7,31));apply();
+  check('初接敵後は補給値が変わっても判定を保持し、重心の1km未満の移動で命令を出し直さない',
+    state().form==='envelop'&&armor.order===splitOrder);
+  isolated.pos.copy(groundPoint(14.5,31));
+  armor.pos.copy(armor.order.dest);apply();
+  check('側面に着いた戦車はそこから重心へ向かう',at(armor,center,29.5)&&at(mech,center,flankY));
+  armor.pos.copy(armor.order.dest).add(new THREE.Vector3(-rules.reachKm*GROUND_SCALE/2,0,0));
+  active.stage='assault';apply();
+  const clusterCenter=cluster.reduce((sum,f)=>sum+groundMapX(f.pos.x),0)/cluster.length;
+  check('拠点近くで交戦中なら、重心に着いた戦車は連結した最大の塊の重心に向かう',
+    at(armor,clusterCenter)&&at(mech,center,flankY));
+  armor.pos.copy(armor.order.dest);apply();
+  check('塊の重心に着いた隊は次の塊へ向かう',at(armor,14.5,31));
+  group.forEach(f=>{f.groundVisible[1]=false;});apply();
+  const assault=npcGroundDestination(commander,field,active,active.units[1],1,active.units.length);
+  check('まとまりの敵を見失えば拠点の突入先へ向かう',armor.order?.type==='move'&&armor.order.dest.equals(assault));
+  npcGroundApply(commander,field,{tasks:[]});
+  group.forEach(f=>{f.groundVisible[1]=true;});active.stage='advance';apply();
+  check('補給値9対7は1.5倍未満なので突破',state().form==='breakthrough');
+  const tied=npcGroundClusters([cluster[0],isolated],rules.clusterKm);
+  check('同じ隊数の塊なら補給値の大きい塊を先にする',tied[0][0]===isolated);
+ }
+ {
+  const foot=Array.from({length:6},()=>unit(1,'infantry',8));
+  const apcs=Array.from({length:4},()=>unit(1,'apc',8)),battery=unit(1,'artillery',5),armor=unit(1,'vehicle',9);
+  const frontEnemy=unit(0,'vehicle',12.4),rearEnemy=unit(0,'infantry',24.4);
+  frontEnemy.groundPlatoons=4;[...foot,armor].forEach(f=>{f.groundPlatoons=1;});
+  frontEnemy.groundVisible[1]=rearEnemy.groundVisible[1]=false;
+  fleets=[...foot,...apcs,battery,armor,frontEnemy,rearEnemy];npcGroundInit();
+  let commander=npcGroundState.commanders.get(1);
+  let field=npcGroundSituation(commander),active=task('seize','advance',[...foot,...apcs]);
+  active.units.slice(6).forEach(x=>{x.as='escort';});
+  const apply=()=>npcGroundApply(commander,field,{tasks:[active]});
+  const state=()=>npcGroundState.attacks.get(commander).get(active.key);
+  const zone=()=>field.zones.find(z=>z.id==='T');
+  apply();
+  check('歩兵6隊とAPC4隊の先回りはID順にAPC3隊、各1隊に搭乗を命じる',
+    [...state().block.teams.keys()].join()===apcs.slice(0,3).map(f=>f.id).join()&&apcs.slice(0,3).every(f=>f.groundBoarder?.order.target===f)&&!apcs[3].groundBoarder);
+  groundTransportStep(0);field=npcGroundSituation(commander);apply();
+  const carrier=apcs[0],rider=carrier.groundPassenger;
+  check('先回りAPCは側面の経由点を通り、目標の4km奥を目指す',
+    rider&&carrier.order?.type==='move'&&near(groundMapX(carrier.order.dest.x),22)&&
+    carrier.order.via?.length===1&&near(Math.abs(groundMapY(carrier.order.via[0].z)-29),commander.D.layers.block.flankKm));
+  if(carrier.order?.dest)carrier.pos.copy(carrier.order.dest);
+  apply();
+  check('奥に着くと既存コマンドで降車し、歩兵を見張りに置く',rider&&!rider.embarked&&!carrier.groundPassenger&&npcGroundState.holds.get(rider.id)?.fixed);
+  const watch=rider?.pos.clone();
+  active.units.push({id:battery.id,as:'support'},{id:armor.id,as:'main'});
+  rearEnemy.groundVisible[1]=frontEnemy.groundVisible[1]=true;
+  const line=foot.find(f=>!f.embarked&&f!==rider);line.pos.copy(groundPoint(12.2,29));
+  carrier.fireTarget=rearEnemy;
+  const aims=npcGroundSupportAims(commander,active,zone());
+  check('先回りが接敵すると、砲兵は正面より先に先回りの近くを狙う',aims.get(battery)?.target===rearEnemy);
+  apply();armor.pos.copy(frontEnemy.pos);apply();
+  const assault=npcGroundDestination(commander,field,{...active,stage:'assault'},active.units[6],6,active.units.length,null,true);
+  check('突破の戦車が拠点を攻める段になると、降車済みAPCも突入位置へ向かう',
+    state().form==='breakthrough'&&state().breakthrough.get(armor.id)?.phase==='site'&&assault&&
+    carrier.order?.type==='move'&&groundDistanceTo({pos:carrier.order.dest},{pos:assault})<1e-7&&rider?.pos.equals(watch));
+  const flankApc=unit(1,'apc',8),riding=unit(1,'infantry',8),fighting=unit(1,'heavyInfantry',12.2),enemy=unit(0,'infantry',12.4);
+  enemy.groundPlatoons=1;enemy.groundVisible[1]=false;
+  fleets=[flankApc,riding,fighting,enemy];npcGroundInit();commander=npcGroundState.commanders.get(1);
+  field=npcGroundSituation(commander);active=task('seize','advance',[fighting,flankApc,riding]);
+  apply();groundTransportStep(0);apply();
+  if(flankApc.order?.dest)flankApc.pos.copy(flankApc.order.dest);
+  apply();
+  const watchPost=riding.pos.clone();
+  enemy.groundVisible[1]=true;apply();
+  const joinedFromBehind=near(groundMapX(flankApc.order?.dest.x),13.4);
+  if(flankApc.order?.dest)flankApc.pos.copy(flankApc.order.dest);
+  apply();
+  check('包囲のAPCは歩兵を見張りに残し、敵の重心の1km後ろを経て重心に向かう',
+    state().form==='envelop'&&!riding.embarked&&riding.pos.equals(watchPost)&&joinedFromBehind&&near(groundMapX(flankApc.order?.dest.x),12.4));
+  const speeds=[1,2,6,4,3,1.5];
+  const march=Array.from({length:6},(_,i)=>{const f=unit(1,'infantry',i===0?12:8);f.speed=speeds[i];return f;});
+  const only=unit(1,'apc',8);
+  fleets=[...march,only];npcGroundInit();commander=npcGroundState.commanders.get(1);
+  field=npcGroundSituation(commander);active=task('seize','advance',fleets);active.since=gameSec;
+  apply();
+  const fast=march[2],lineFirst=march[0];
+  check('APCが足りなければ第一層の素の速度が最大の隊を先回りに回す',
+    [...state().block.teams.keys()].join()===[only.id,fast.id].join());
+  check('代わりの歩兵が先頭の1km後方へ向かう間、第一層は集結地点で待つ',
+    near(groundMapX(fast.order?.dest.x),11)&&near(groundMapX(lineFirst.order?.dest.x),6.5)&&!state().released&&!field.canAssault(active,active.since));
+  if(fast.order?.dest)fast.pos.copy(fast.order.dest);
+  apply();
+  check('代わりの歩兵が所定位置に着いたら第一層は前進し、歩兵は接敵まで後方にいる',
+    state().released&&near(groundMapX(lineFirst.order?.dest.x),15)&&state().block.teams.get(fast.id).phase==='stage');
  }
  // team 1の旧密集砲撃と自動交戦も安全判定を迂回しない。
  const gun=unit(1,'artillery',5),foe=unit(0,'infantry',18),second=unit(0,'vehicle',18.1),friend=unit(1,'infantry',18.2);
@@ -209,6 +404,240 @@ function tacticsCases(){
  const post=guard.pos.clone();for(let i=0;i<10;i++)groundStep(.05);
  check('実地上ステップも円外の敵を追わず守備位置を維持する',guard.order?.type==='attack'&&guard.order.target===runner&&guard.pos.equals(post));
 
+ {
+  const site=(id,x,y,owner)=>({id,x,y,owner,pos:groundPoint(x,y),radiusKm:2,captureRadius:.3*GROUND_SCALE});
+  groundSites=[site('H',6,29,1),site('T',18,28,1),site('N',18,30,1),site('E',26,29,0)];
+  op={...op,groundHQ:{1:'H',0:'E'}};
+  const home=unit(1,'vehicle',6),mid=unit(1,'vehicle',13),was=unit(1,'was',13,30),rear=unit(1,'artillery',9);
+  const offensive=unit(1,'vehicle',10),foot=[6,3,2,5,1,4].map(speed=>{const f=unit(1,'infantry',18,28);f.speed=speed;f.groundPlatoons=1;return f;});
+  const intruder=unit(0,'infantry',14),tankEnemy=unit(0,'vehicle',14);
+  intruder.groundPlatoons=tankEnemy.groundPlatoons=1;
+  intruder.groundVisible[1]=tankEnemy.groundVisible[1]=false;
+  fleets=[home,mid,was,rear,offensive,...foot,intruder,tankEnemy];npcGroundInit();
+  const d=npcGroundState.commanders.get(1),rules=d.styles.mobile.defense;
+  const field=npcGroundSituation(d);
+  field.links=[{a:'H',b:'T'},{a:'T',b:'E'},{a:'N',b:'E'}];
+  const hold=task('hold','wait',foot),base={...task('hold','wait',[home]),key:'hold:H',zone:'H'};
+  const reserve=task('reserve','wait',[mid,was,rear]),fix={...task('fix','advance',[offensive]),key:'fix:E',zone:'E'};
+  const plan={posture:'defend',tasks:[base,hold,reserve,fix]},apply=()=>npcGroundApply(d,field,plan);
+  const heads=(f,x,y)=>f.order?.type==='move'&&near(groundMapX(f.order.dest.x),x)&&(y===undefined||near(groundMapY(f.order.dest.z),y));
+  const mode=f=>npcGroundState.modes.get(f.id);
+  d.style='firm';apply();
+  const baseOrder=home.order,fixOrder=offensive.order,guards=foot.map(f=>f.order);
+  const standardReserve=[mid,rear].map(f=>npcGroundState.last.get(f.id)?.clone());
+  const ordinaryReserve=()=>[mid,rear].every((f,i)=>{
+    const pos=npcGroundState.last.get(f.id);
+    return mode(f)==='reserve:T:wait'&&pos&&standardReserve[i]&&groundDistanceTo({pos},{pos:standardReserve[i]})<1e-7;
+  });
+  check('固守では同じ地形と編成でも防御層の上書きをしない',npcGroundMobileDefense(d,field,plan).size===0&&ordinaryReserve());
+  d.style='mobile';apply();
+  check('機動防御の戦車とW.A.S.は前線の重心から5km、砲兵は10km本営側へ配置',
+    heads(mid,18-rules.middleKm)&&heads(was,18-rules.middleKm)&&!near(mid.order.dest.z,was.order.dest.z)&&heads(rear,18-rules.rearKm));
+  check('本営のhold・正面の歩兵・攻めの任務は従来の命令を保つ',
+    !!baseOrder&&!!fixOrder&&home.order===baseOrder&&offensive.order===fixOrder&&foot.every((f,i)=>f.order===guards[i]));
+  intruder.groundVisible[1]=true;apply();
+  const chasers=()=>foot.filter(f=>f.order?.type==='attack');
+  check('抜けた敵が軽いときは最速の前衛1隊だけが追撃する',chasers().length===1&&chasers()[0]===foot[0]&&foot[0].order.target===intruder);
+  check('中衛は2/3より後ろに入った敵の塊の側面へ先に向かう',
+    heads(mid,14)&&near(Math.abs(groundMapY(mid.order.dest.z)-29),rules.flankKm)&&mode(mid)==='mobile:flank');
+  mid.pos.copy(mid.order.dest);apply();
+  check('側面到着後は塊を攻撃し、前へ出た中衛がいる間は後衛がその場で待つ',
+    mid.order?.type==='attack'&&mid.order.target===intruder&&heads(rear,9,29)&&mode(rear)==='mobile:wait');
+  tankEnemy.groundVisible[1]=true;apply();
+  check('抜けた敵の補給値が大きくても追撃は前衛の2/3まで。速度順で4隊',
+    chasers().map(f=>f.speed).sort((a,b)=>b-a).join()==='6,5,4,3');
+  intruder.pos.copy(groundPoint(23,29));tankEnemy.pos.copy(groundPoint(23.5,29));apply();
+  check('敵の塊が前線の4kmより奥へ戻れば中衛は戻り、前衛は元のholdへ戻る',
+    heads(mid,18-rules.middleKm)&&mode(mid)==='mobile:middle'&&chasers().length===0);
+  const lured=foot[1],baseDest=lured.order.dest.clone();
+  tankEnemy.pos.copy(groundPoint(19.5,28));lured.groundDirectDose=.1;apply();
+  check('戦車から直射を受けた前衛は元のholdから1kmだけ下がり、中衛は側面へ出る',
+    heads(lured,groundMapX(baseDest.x)-rules.lureKm,groundMapY(baseDest.z))&&heads(mid,19.5)&&mode(mid)==='mobile:flank');
+  const luredOrder=lured.order;apply();
+  check('誘い込み中のholdの後退は同じ場所から積み重ならない',lured.order===luredOrder);
+  lured.groundDirectDose=0;gameSec+=rules.lureSec;apply();
+  check('直射が止んで20秒経つと前衛は元のholdに戻る',heads(lured,groundMapX(baseDest.x),groundMapY(baseDest.z)));
+  tankEnemy.groundVisible[1]=intruder.groundVisible[1]=false;
+  apply();check('視界を失った直後は中衛が最後に見た塊を追う',mode(mid)==='mobile:flank'||mode(mid)==='mobile:counter');
+  gameSec+=d.L.memory;apply();
+  check('見失って記憶時間が経つと中衛は配置へ戻る',heads(mid,18-rules.middleKm));
+  intruder.groundVisible[1]=true;intruder.pos.copy(groundPoint(10,29));apply();
+  check('後衛の4km以内に敵が来ると、その位置から4kmだけ本営側へ下がる',heads(rear,9-rules.withdrawKm)&&mode(rear)==='mobile:withdraw');
+  const front=npcGroundMobileFront(field),sortie={sortie:null,returned:new Set()},bait=new Set([tankEnemy]);
+  const sortieThink=()=>{sortie.sortie=npcGroundMobileSortie(d,front,[tankEnemy],bait,rules,sortie);return sortie.sortie;};
+  tankEnemy.pos.copy(groundPoint(18+rules.stopKm+.25,29));
+  const starts=!!sortieThink(),waits=!!sortieThink();
+  tankEnemy.pos.copy(groundPoint(18+rules.middleKm-.25,29));
+  const returns=!sortieThink(),stays=!sortieThink();
+  check('誘い込みで停止線より先に出た中衛は、敵がさらに戻ると帰還し、その場で再出撃しない',starts&&waits&&returns&&stays);
+
+  npcGroundState.mobile.delete(d);d.style=null; // npcThink は攻勢中に c.style を空にする。
+  plan.posture='attack';
+  intruder.groundVisible[1]=tankEnemy.groundVisible[1]=false;
+  hold.units=hold.units.slice(0,4);
+  reserve.units=[{id:foot[5].id,as:'main'}];
+  const otherArmor=unit(1,'vehicle',17);fleets.push(otherArmor);
+  field.units.push(npcGroundSituation(d).units.find(u=>u.id===otherArmor.id));
+  const seize={...task('seize','advance',[foot[4],mid,otherArmor]),key:'seize:E',zone:'E',from:'T'};
+  plan.tasks=[base,hold,reserve,fix,seize];
+  apply();
+  check('攻撃姿勢の機動防御では第一層の予備も中衛の位置へ進む',
+    heads(foot[5],18-rules.middleKm)&&mode(foot[5])==='mobile:middle'&&seize.units.length===3&&heads(rear,18-rules.rearKm));
+  intruder.pos.copy(groundPoint(14,29));intruder.groundVisible[1]=true;apply();
+  check('攻撃姿勢でも前線を抜けた敵に予備の中衛が側面へ出撃し、前衛も追撃する',
+    heads(foot[5],14)&&mode(foot[5])==='mobile:flank'&&chasers().length===1);
+  intruder.groundVisible[1]=false;npcGroundState.mobile.delete(d);
+  plan.posture='probe';apply();
+  check('偵察姿勢でも予備を中衛に置く',heads(foot[5],18-rules.middleKm));
+  plan.posture='attack';plan.tasks=[base,hold,fix,seize];
+  mid.pos.copy(groundPoint(11,29));otherArmor.pos.copy(groundPoint(17,29));
+  const styles=d.styles;
+  d.styles={...styles,mobile:{...styles.mobile,defense:{...rules,keepMiddle:0}}};
+  check('keepMiddleが0なら中衛が空でも主攻を減らさない',
+    !npcGroundMobileDefense(d,{...field,units:field.units.filter(u=>u.id!==foot[5].id)},plan).has(mid.id)&&seize.units.length===3);
+  d.styles=styles;apply();
+  check('中衛が空なら本営に近い第二層1隊を主攻から外して中衛に置く',
+    heads(mid,18-rules.middleKm)&&mode(mid)==='mobile:middle'&&!seize.units.some(x=>x.id===mid.id)&&seize.units.some(x=>x.id===otherArmor.id));
+ }
+ {
+  const site=(id,x,owner)=>({id,x,y:29,owner,pos:groundPoint(x,29),radiusKm:1,captureRadius:.3*GROUND_SCALE});
+  op={...op,groundHQ:{1:'H',0:'E'}};
+  groundSites=[site('H',6,1),site('T',12,0),site('E',29,0)];
+  groundSupplyNet=null;
+  const guard=unit(1,'scout',7),first=unit(1,'scout',8),second=unit(1,'scout',8),spare=unit(1,'scout',8),foot=unit(1,'infantry',10);
+  fleets=[guard,first,second,spare,foot];npcGroundInit();
+  const c=npcGroundState.commanders.get(1),rules=c.D.layers.raid,field=npcGroundSituation(c);
+  const seize=task('seize','assemble',[foot,first]);
+  const hold={...task('hold','wait',[guard]),key:'hold:H',zone:'H'};
+  const recon={...task('recon','advance',[second,spare]),key:'recon:E',zone:'E'};
+  const plan={tasks:[hold,seize,recon]},apply=()=>npcGroundApply(c,field,plan);
+  const attack=()=>npcGroundState.attacks.get(c)?.get(seize.key);
+  const heads=(f,x,y)=>f.order?.type==='move'&&near(groundMapX(f.order.dest.x),x)&&(y===undefined||near(groundMapY(f.order.dest.z),y));
+  const edge=(a,b,owner,circle=null)=>({x:(a+b)/2,y:29,owner,circle,path:[[a,29],[b,29]],progress:[0,0]});
+  const road=edge(17.5,19.5,0),nearTown=edge(17,19,0,groundSites[1]),friendly=edge(17,19,1),before=edge(10,11,0);
+  groundSupplyNet={edges:[nearTown,friendly,before,road],sites:new Map(),revision:0};
+  apply();check('集結中は偵察隊を遮断に回さない',!attack()?.raid);
+  seize.stage='advance';apply();
+  check('前進開始で偵察隊を上限まで選び、本営holdを残す',attack().raid.size===rules.count&&
+    [...attack().raid.keys()].join()===[first.id,second.id].join()&&!attack().raid.has(guard.id));
+  check('補給路の目標は敵が持つ目標より奥の道路区間。拠点内、味方の道、手前の道は対象外',
+    attack().raid.get(first.id).target.edge===road&&road.x>12);
+  const state=()=>attack().raid.get(first.id),flankY=groundMapY(state().flank.z);
+  check('先に目標の側面へ向かう',heads(first,12,flankY)&&near(Math.abs(flankY-29),rules.flankKm));
+  first.pos.copy(first.order.dest);apply();
+  check('側面に着くと道路の中点を目指す',heads(first,road.x,29)&&state().phase==='road');
+  first.pos.copy(first.order.dest);apply();
+  check('着いた隊は道路の持ち場に残り、追撃範囲を登録する',state().phase==='watch'&&npcGroundState.holds.get(first.id)?.z.r===rules.raidKm);
+  groundSupplyRoadCapture(groundRoadCaptureSeconds(road));apply();
+  const supports=()=>npcGroundDestination(c,field,seize,seize.units[1],1,seize.units.length);
+  const supportsFront=()=>state().phase==='support'&&first.order?.type==='move'&&groundDistanceTo({pos:first.order.dest},{pos:supports()})<1e-7;
+  check('既存の道路占領で自軍の道になると主攻の前進先へ戻る',road.owner===1&&supportsFront());
+  road.owner=0;apply();
+  check('同じ任務で道路を奪い返されても再出撃しない',supportsFront());
+  const reset=()=>{
+    npcGroundApply(c,field,{tasks:[hold,recon]});
+    first.pos.copy(groundPoint(8,29));second.pos.copy(groundPoint(8,29));apply();
+  };
+  reset();first.pos.copy(first.order.dest);apply();first.pos.copy(first.order.dest);apply();
+  gameSec+=rules.maxSec;apply();
+  check('敵が道路を持ったままでも到着からmaxSecで支援に戻る',road.owner===0&&supportsFront());
+  groundSupplyNet=null;reset();
+  first.pos.copy(first.order.dest);apply();
+  check('補給網がなければ目標からdeepKm奥の通れる点へ行く',
+    !state().target.edge&&heads(first,12+rules.deepKm,29));
+  first.alive=false;apply();
+  check('偵察隊を失っても同じ任務で予備の偵察隊を選び直さない',!attack().raid.has(first.id)&&!attack().raid.has(spare.id));
+  npcGroundApply(c,field,{tasks:[hold,recon]});
+  check('主攻が消えると遮断の記録も消える',!attack());
+  fleets=[foot];field.units=field.units.filter(u=>u.id===foot.id);seize.units=seize.units.slice(0,1);
+  groundClearOrders(foot);foot.pos.copy(groundPoint(8,29));
+  npcGroundApply(c,field,{tasks:[seize]});
+  check('偵察隊がいなければ主攻は従来の前進先へ向かう',attack().raid.size===0&&heads(foot,10,29));
+ }
+ {
+  const site=(id,x,owner)=>({id,x,y:29,owner,pos:groundPoint(x,29),radiusKm:1,captureRadius:.3*GROUND_SCALE});
+  op={...op,groundHQ:{1:'H',0:'E'}};
+  groundSites=[site('H',8,1),site('F',18,1),site('T',12,0),site('E',36,0)];
+  groundSupplyNet=null;
+  const guard=unit(1,'was',8),wing=unit(1,'was',8),scanning=unit(1,'was',9),free=unit(1,'was',10),foot=unit(1,'infantry',10);
+  const foe=unit(0,'infantry',17),close=unit(0,'vehicle',12.5);
+  foe.groundVisible[1]=close.groundVisible[1]=false;
+  fleets=[guard,wing,scanning,free,foot,foe,close];npcGroundInit();
+  const c=npcGroundState.commanders.get(1),rules=c.D.layers.was,field=npcGroundSituation(c);
+  const seize=task('seize','assemble',[foot,wing]),hold={...task('hold','wait',[guard]),key:'hold:H',zone:'H'};
+  const reserve=task('reserve','wait',[scanning]);
+  const plan={posture:'attack',tasks:[hold,seize,reserve]},apply=()=>npcGroundApply(c,field,plan);
+  const attack=()=>npcGroundState.attacks.get(c)?.get(seize.key);
+  const state=f=>attack().was.get(f.id);
+  const heads=(f,x)=>f.order?.type==='move'&&near(groundMapX(f.order.dest.x),x);
+  const edge=(a,b,owner)=>({x:(a+b)/2,y:29,owner,path:[[a,29],[b,29]],progress:[0,0],rates:owner===1?[0,1]:[0,0]});
+  const road=edge(17.5,19.5,0),supplyRoad=edge(4,6,1);
+  groundSupplyNet={edges:[road,supplyRoad],sites:new Map(),nodes:[],revision:0};
+  apply();check('W.A.S.の編成は主攻の集結中に行わない',!attack()?.was);
+  seize.stage='advance';apply();
+  check('前進時に主攻・予備・未割当のW.A.S.を選び、本営の守備隊を除く',
+    attack().was.size===3&&[wing,scanning,free].every(f=>attack().was.has(f.id))&&!attack().was.has(guard.id));
+  check('W.A.S.は目標からdeepKm奥を目指し、長距離では既存の巡航に入る',
+    state(wing).phase==='deep'&&heads(wing,12+rules.deepKm)&&wing.bandTo==='cruise');
+  wing.pos.copy(groundPoint(16,29));wing.groundSupply=80;
+  foe.groundVisible[1]=close.groundVisible[1]=true;apply();
+  check('目標の奥の増援だけを攻撃し、交戦開始時の補給を保存する',
+    state(wing).phase==='hunt'&&state(wing).supplyStart===80&&wing.order?.type==='attack'&&wing.order.target===foe);
+  wing.groundSupply=40;apply();
+  check('補給が交戦開始の半分で出発拠点の後ろへ戻る',state(wing).phase==='return'&&heads(wing,8-rules.returnKm));
+  wing.pos.copy(wing.order.dest);wing.band='ground';wing.bandTo=null;
+  wing.groundSupply=groundSupplyUnitMax(wing)*rules.refill-.01;apply();
+  check('帰着しても補給が最大の2/3未満なら待つ',state(wing).phase==='return');
+  wing.groundSupply=groundSupplyUnitMax(wing)*rules.refill;apply();
+  check('帰着して補給が最大の2/3になると前線を支援する',
+    state(wing).phase==='support'&&wing.order?.type==='attack'&&wing.order.target===close);
+  foe.groundVisible[1]=close.groundVisible[1]=false;
+  scanning.pos.copy(state(scanning).deep);scanning.band='ground';scanning.bandTo=null;
+  apply();const scanAt=state(scanning).scanAt;
+  gameSec=scanAt+rules.scanSec-.01;apply();
+  check('増援が見えない間は所定の時間まで奥の点で待つ',state(scanning).phase==='scan');
+  gameSec=scanAt+rules.scanSec;apply();
+  check('増援が見えずscanSec経つと既存の遮断と同じ補給路へ向かう',
+    state(scanning).phase==='road'&&state(scanning).road.edge===road&&heads(scanning,road.x));
+  scanning.pos.copy(scanning.order.dest);foe.pos.copy(groundPoint(15,32));apply();
+  groundSupplyRoadCapture(groundRoadCaptureSeconds(road));apply();
+  check('W.A.S.が着陸して補給路を取ると帰投する',road.owner===1&&state(scanning).phase==='return');
+  free.band='cruise';free.bandTo=null;free.groundSupply=0;
+  groundWasAutoLand(free);groundStepBand(free,100);apply();
+  check('補給切れで自動着陸したW.A.S.は地上から帰投を続ける',
+    free.band==='ground'&&!free.bandTo&&state(free).phase==='return'&&heads(free,8-rules.returnKm));
+  free.alive=false;apply();check('撃破されたW.A.S.は当該任務の記録から外れる',!state(free));
+  npcGroundApply(c,field,{tasks:[hold,reserve],posture:'attack'});
+  check('主攻が消えるとW.A.S.の浸透の記録も消える',!attack());
+  groundSupplyNet=null;c.style='mobile';field.links=[{a:'H',b:'F'},{a:'F',b:'T'}];
+  seize.units=seize.units.slice(0,1);reserve.units=[{id:wing.id,as:'main'}];plan.posture='defend';
+  apply();
+  check('守りの姿勢ではW.A.S.を浸透に回さず従来の中衛に置く',
+    !attack()?.was&&npcGroundState.modes.get(wing.id)==='mobile:middle'&&heads(wing,18-c.styles.mobile.defense.middleKm));
+ }
+ {
+  // 膠着を破る（ユーザー決定 2026-12-05）
+  const foot=[unit(1,'infantry',12,29),unit(1,'infantry',12,30)],armor=unit(1,'vehicle',9),battery=unit(1,'artillery',5);
+  const shooter=unit(0,'vehicle',15,29),decoy=unit(0,'infantry',18,29);
+  fleets=[...foot,armor,battery,shooter,decoy];npcGroundInit();
+  const commander=npcGroundState.commanders.get(1);withoutBlock(commander);
+  const field=npcGroundSituation(commander),active=task('seize','advance',[...foot,armor]),pin=commander.D.layers.pin;
+  active.units.push({id:battery.id,as:'support'});
+  const apply=()=>npcGroundApply(commander,field,{tasks:[active]});
+  const state=()=>npcGroundState.attacks.get(commander).get(active.key);
+  apply();state().contacted=true;
+  foot.forEach(f=>{f.groundYielding=true;});shooter.fireTarget=foot[0];
+  apply();const pinFrom=state().pinFrom;
+  gameSec=pinFrom+pin.sec-.01;apply();
+  check('第一層の半分以上が押し下げられても pin.sec 秒たつまでは膠着にしない',pinFrom!=null&&!state().pinned);
+  gameSec=pinFrom+pin.sec;apply();
+  check('膠着が pin.sec 続くと、第二層の戦車が第一層を押し下げている敵を撃ちに出る',
+    !!state().pinned?.includes(shooter)&&armor.order?.type==='attack'&&armor.order.target===shooter);
+  const aims=npcGroundSupportAims(commander,active,field.zones.find(z=>z.id==='T'));
+  check('膠着の間、砲兵は拠点の敵より先に押し下げている敵を狙う',aims.get(battery)?.target===shooter);
+  foot.forEach(f=>{f.groundYielding=false;});gameSec+=pin.sec;apply();
+  check('押し下げが止んで pin.sec/2 より長くたつと膠着を解く',!state().pinned);
+ }
  return rows;
 }
 // 同じ確認をNodeの実地上処理とブラウザで実行する。時計はゲーム秒で進める。

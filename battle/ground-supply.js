@@ -11,7 +11,7 @@ function groundSupplyInitUnit(f){
   if(groundSupplyLand(f))f.groundMorale=groundMoraleUnitMax(f);
   f.groundSupplyGiving=false;f.groundMoraleGiving=false;f.groundStockGiving=false;f.groundSupplySource=null;f.groundSupplyWait=0;f.groundRest=0;f.groundHitLeft=0;f.groundRout=null;f.groundAirState=null;f.groundSupplyGiven=0;f.groundSupplyReceived=0;
   f.groundSupplyDemand=false;f.groundSupplyTrip=null;f.groundSupplyTargets=null;f.groundSupplyCheckLeft=0;f.groundSupplyServing=null;
-  f.groundSupplyRetreat=null;f.groundSupplyCombatAt=-Infinity;
+  f.groundSupplyRetreat=null;f.groundSupplyCombatAt=-Infinity;f.groundYielding=false;
 }
 function groundSupplyReset(){groundRoadLabelsClear();groundSupplyLinksClear();groundSupplyMapClear();groundSupplyNet=null;groundSupplyAiming=false;groundSupplyMessage='';}
 function groundCircleAt(x,y){
@@ -182,26 +182,29 @@ function groundDirectSlowFactor(f,r=groundSupplyRules()){
 function groundDirectDecay(f,dt,r=groundSupplyRules()){
   if(!r.directSlow||!(f.groundDirectDose>0||f.groundDirectLoss>0))return;
   const k=Math.exp(-dt/r.directSlow.window);
-  f.groundDirectDose*=k;f.groundDirectLoss=(f.groundDirectLoss||0)*k;f.groundHitX=(f.groundHitX||0)*k;f.groundHitZ=(f.groundHitZ||0)*k;f.groundHitW=(f.groundHitW||0)*k;
-  if(f.groundDirectDose<1e-6){f.groundDirectDose=0;f.groundDirectLoss=0;f.groundHitX=f.groundHitZ=f.groundHitW=0;}
+  f.groundDirectDose*=k;f.groundDirectLoss=(f.groundDirectLoss||0)*k;f.groundHitX=(f.groundHitX||0)*k;f.groundHitZ=(f.groundHitZ||0)*k;f.groundHitW=(f.groundHitW||0)*k;f.groundFoeLoss=(f.groundFoeLoss||0)*k;
+  if(f.groundDirectDose<1e-6){f.groundDirectDose=0;f.groundDirectLoss=0;f.groundHitX=f.groundHitZ=f.groundHitW=f.groundFoeLoss=0;}
 }
 // 自動交戦の隊は、直射で士気が減っているあいだ撃ってくる向きの反対へ少しずつ下がる（士気が高いほど遅い）。命令優先は下がらない（死守）
 function groundYieldStep(f,dt,r=groundSupplyRules()){
+  f.groundYielding=false;
   const y=r.yield;if(!y||!r.directSlow)return;
   if(f.stance==='evade'||f.groundRout||f.embarked||!f.alive||groundStaticTarget(f)||groundWasFlying(f)||groundFlyingAircraft(f)||!Number.isFinite(f.groundMorale)||f.groundKind==='sea'){f.groundYieldFrom=null;return;}
   // 自分の側の拠点の円の中では下がらない（持ち場を明け渡さない）
   const mx0=groundMapX(f.pos.x),my0=groundMapY(f.pos.z);
   if(typeof groundSites!=='undefined'&&groundSites.some(s=>s.owner===f.team&&groundSiteRatio(s,mx0,my0)<=1))return;
-  const loss=(f.groundDirectLoss||0)/r.directSlow.window;
-  if(!(loss>=y.minLoss)||!(f.groundHitW>0)){if(!(f.groundDirectDose>0))f.groundYieldFrom=null;return;}
+  // どちらが下がるかは士気の削られ方で決める: 自分の毎秒の士気の減りが、撃ってきた相手の減りより minLoss 以上大きいときだけ下がる（ユーザー決定 2026-12-04）
+  const loss=(f.groundDirectLoss||0)/r.directSlow.window,foe=f.groundHitW>0?(f.groundFoeLoss||0)/f.groundHitW/r.directSlow.window:0;
+  if(!(loss-foe>=y.minLoss)||!(f.groundHitW>0)){if(!(f.groundDirectDose>0))f.groundYieldFrom=null;return;}
   const mx=f.groundHitX/f.groundHitW,mz=f.groundHitZ/f.groundHitW,mean=Math.hypot(mx,mz);
   if(mean<y.surrounded)return;
   const from=f.groundYieldFrom??=f.pos.clone();
-  const speed=(f.speed||0)*Math.min(y.max,y.gain*loss)*(1-y.moraleWeight*Math.min(1,f.groundMorale/groundMoraleMax(f)));
+  const speed=(f.speed||0)*y.max*(1-y.moraleWeight*Math.min(1,f.groundMorale/groundMoraleMax(f))); // 下がる速さは士気だけで決める（ユーザー決定 2026-12-04）
   const step=speed*dt;if(!(step>0))return;
   const nx=f.pos.x+mx/mean*step,nz=f.pos.z+mz/mean*step;
   if(Math.hypot(nx-from.x,nz-from.z)>y.km*GROUND_SCALE)return;
   if(!groundPass(groundMapX(nx),groundMapY(nz),groundMoveKind(f)))return;
+  f.groundYielding=true;
   f.pos.x=nx;f.pos.z=nz;f.pos.y=groundUnitHeight(f);
 }
 function groundAirSupplyActive(){return !!op.ground&&(!op.groundDrill||groundSupplyActive());}
@@ -246,7 +249,8 @@ function groundMoraleHit(f,amount,cover,morale,blast,src=null){
     if(r.directSlow&&maxHp>0){
       const share=damage/maxHp;f.groundDirectDose=(f.groundDirectDose||0)+share;
       if(src?.pos){const dx=f.pos.x-src.pos.x,dz=f.pos.z-src.pos.z,l=Math.hypot(dx,dz);
-        if(l>1e-6){f.groundHitX=(f.groundHitX||0)+dx/l*share;f.groundHitZ=(f.groundHitZ||0)+dz/l*share;f.groundHitW=(f.groundHitW||0)+share;}}
+        if(l>1e-6){f.groundHitX=(f.groundHitX||0)+dx/l*share;f.groundHitZ=(f.groundHitZ||0)+dz/l*share;f.groundHitW=(f.groundHitW||0)+share;
+          f.groundFoeLoss=(f.groundFoeLoss||0)+share*(src.groundDirectLoss||0);}} // 撃ってきた相手の、その時の士気の減り（損害で重み）
     }
   }
   f.groundSupplyCombatAt=gameSec;
@@ -713,7 +717,7 @@ function groundSupplyBefore(dt){
   if(op.groundDrill&&!groundSites.some(s=>s.id==='B'))groundSupplyDrillSetup(!!tutorial?.skipped);
   if(!groundSupplyNet)groundSupplyBuild();
   const r0=groundSupplyRules();
-  for(const f of fleets){if(!f.alive||f.groundExited||f.groundApproach||f.embarked||groundStaticTarget(f)||(typeof groundScriptDescending==='function'&&groundScriptDescending(f)))continue;
+  for(const f of fleets){f.groundYielding=false;if(!f.alive||f.groundExited||f.groundApproach||f.embarked||groundStaticTarget(f)||(typeof groundScriptDescending==='function'&&groundScriptDescending(f)))continue;
     if((groundSupplyLand(f)||groundSupplyAir(f))&&!Number.isFinite(f.groundSupply))groundSupplyInitUnit(f);
     f.groundHitLeft=Math.max(0,(f.groundHitLeft||0)-dt);groundDirectDecay(f,dt,r0);if(groundSupplyLand(f))groundYieldStep(f,dt,r0);f.groundMoved=false;f.groundSupplyAITimer=Math.max(0,(f.groundSupplyAITimer||0)-dt);
     if(groundSupplyLand(f)){if(f.groundMorale<=0&&!f.groundRout)groundRoutStart(f);groundRoutStep(f,dt);groundSupplyStartTrip(f);if(!op.npc?.[f.team]||op.groundDrill)groundSupplyAI(f);}

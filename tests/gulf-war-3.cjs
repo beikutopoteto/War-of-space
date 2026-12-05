@@ -275,15 +275,15 @@ function nodeChecks(){
     const breakthrough=groundScriptIntent(1)?.type==='seize';
     groundSites.find(s=>s.id==='F').owner=1;gameSec=600;groundScriptStep(.05);
     const fallback=groundScriptIntent(0)?.posts?.F==='C'&&groundScriptIntent(0)?.zones.join(',')==='D,E,C,A';
+    gameSec=719.5;groundScriptStep(.05);
+    const rally=groundScriptIntent(0)?.zones.join(',')==='D,E,C,A'&&groundScriptIntent(1)?.type==='hold'; // 前進は 720 秒（18:00）。W.A.S. の投入（780 秒）より早い（2026-12-05）
     gameSec=779.5;groundScriptStep(.05);
     const before=fleets.some(f=>f.team===1&&f.groundKind==='was')||radio.some(line=>line[1].includes('W.A.S.'));
     gameSec=780;groundScriptStep(.05);
     const was=fleets.filter(f=>f.team===1&&f.groundKind==='was');
     const stillSecondLine=groundScriptIntent(0)?.zones.join(',')==='D,E,C,A';
     fleets.find(f=>f.team===1&&f.band==='ground').pos.copy(groundPoint(58.4,56.1));
-    gameSec=839.5;groundScriptStep(.05);
-    const rally=groundScriptIntent(0)?.zones.join(',')==='D,E,C,A'&&groundScriptIntent(1)?.type==='hold';
-    gameSec=840;groundScriptStep(.05);
+    gameSec=781;groundScriptStep(.05);
     const intent=groundScriptIntent(0);
     groundSites.find(s=>s.id==='C').owner=1;gameSec=1194;groundScriptStep(.05);
     const port=groundScriptIntent(0);
