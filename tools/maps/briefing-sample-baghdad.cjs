@@ -258,6 +258,10 @@ if(process.argv[5]){
     opSlides.push({...s,items});
   }
 }
+// 作戦開始の時の地球側の前線（北→南に引く。敵は右＝西と市街の側）。枚に front（経度・緯度の列）があればそれを使う
+const FRONT0=[[44.408,33.70],[44.37,33.66],[44.33,33.672],[44.285,33.675],[44.245,33.66],[44.237,33.645],[44.245,33.628],[44.285,33.616],[44.32,33.605],[44.33,33.59],[44.313,33.561],[44.305,33.503],[44.342,33.456],[44.346,33.42],
+  [44.42,33.43],[44.47,33.415],[44.47,33.33],[44.485,33.27],[44.52,33.25],[44.50,33.23],[44.483,33.224],[44.489,33.205],[44.46,33.195],[44.425,33.19],[44.408,33.17],[44.425,33.148],[44.46,33.145],[44.52,33.15],[44.551,33.136],[44.576,33.073],[44.605,33.082],[44.646,33.026],[44.66,32.98]];
+{const firstRing=opSlides.findIndex(s=>s.ring);opSlides.forEach((s,k)=>{if(s.front)s.frontLine=LL(s.front);else if(firstRing<0||k<firstRing){s.frontLine=LL(FRONT0);s.frontFaded=k>1;}});}
 // 輪は閉じた輪（最初と最後の点が同じ）でも、両端が川に着く弧でもよい。閉じた輪は左回りにそろえ、内側＝輪の中
 function offsetClosed(pts,dd){const n=pts.length;return pts.map((p,i)=>{const a=pts[(i-1+n)%n],b=pts[(i+1)%n],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [+(p[0]-dy/L*dd).toFixed(2),+(p[1]+dx/L*dd).toFixed(2)];});}
 for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
@@ -312,11 +316,15 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
           const bc=el('clipPath',{id:'x-board'},svg.querySelector('defs'));
           {const hp=el('pattern',{id:'x-hatch',width:1.1,height:1.1,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},svg.querySelector('defs'));el('line',{x1:0,y1:0,x2:0,y2:1.1,stroke:'rgba(255,143,126,.45)','stroke-width':.22},hp);}el('rect',{x:0,y:-80,width:79,height:80},bc);
           const ctl=el('g',{'clip-path':'url(#x-board)'},base);
-          el('path',{d:d(west)+'Z',fill:'rgba(255,120,100,.09)'},ctl);
-          el('path',{d:d(east)+'Z',fill:'rgba(139,223,255,.09)'},ctl);
-          for(const [x,y,rx,ry] of window.__geo.heads) el('ellipse',{cx:x,cy:-y,rx,ry,fill:'rgba(139,223,255,.16)',stroke:'#8bdfff','stroke-width':.12,'stroke-dasharray':'.5 .4'},ctl);
-          el('path',{d:d(city)+'Z',fill:'#55524c'},base);
+          // 陣営の色は「敵の地域」「味方の地域」の2つだけ（ユーザー 2026-12-05「市街地とそれ以外で分けず一つに」）。市街の中の塗りは枚ごとに x-occ で
+          const ell=(x,y,rx,ry)=>Array.from({length:32},(_,k)=>{const a=k/32*Math.PI*2;return [x+rx*Math.cos(a),y+ry*Math.sin(a)];});
+          const hd=window.__geo.heads.map(h=>ell(...h));
+          el('path',{d:d(east)+'Z'},el('clipPath',{id:'x-east'},svg.querySelector('defs')));
+          el('path',{d:d(west)+'Z'+hd.map(h=>d(h)+'Z').join(''),'fill-rule':'evenodd',fill:'rgba(255,100,80,.24)'},ctl);
+          el('path',{d:d(east)+'Z'+d(city)+'Z','fill-rule':'evenodd',fill:'rgba(80,165,255,.22)','clip-path':'url(#x-east)'},ctl);
+          for(const h of hd) el('path',{d:d(h)+'Z',fill:'rgba(80,165,255,.22)'},ctl);
           el('g',{class:'x-occ'},base);
+          el('path',{d:d(city)+'Z',fill:'none',stroke:'rgba(235,228,210,.35)','stroke-width':.14,'stroke-dasharray':'.5 .4'},base);
           for(const r of geo.lc.lakes) el('path',{d:d(r)+'Z',fill:'#0b2a44',stroke:'#5fa4c4','stroke-width':.15},base);
           for(const r of geo.lc.rivers) el('path',{d:d(r),fill:'none',stroke:'#5fa4c4','stroke-width':.55,'stroke-linejoin':'round'},base);
           for(const [n,pts,at] of roads){el('path',{d:d(pts),fill:'none',stroke:n?'#a99d82':'#6f6858','stroke-width':n?.32:.22,'stroke-linejoin':'round'},base);
@@ -334,9 +342,15 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
         // 降下の印
         for(const g of svg.querySelectorAll('.x-drop'))g.remove();
       }else{
-        el('path',{d:d(city)+'Z',fill:'rgba(255,120,100,.22)',stroke:'#ff8f7e','stroke-width':.15,'stroke-dasharray':'.6 .4'},occ);
-        el('path',{d:d(pocket)+'Z',fill:'rgba(139,223,255,.3)',stroke:'#8bdfff','stroke-width':.15},occ);
-        const t=el('text',{x:63.5,y:-41,fill:'#ff8f7e',class:'br-lbl'},occ);t.style.fontSize='1.2px';t.textContent='敵占領（市街の8割）';
+        {const cg=el('g',{'clip-path':'url(#x-east)'},occ);
+         el('path',{d:d(city)+'Z'+d(pocket)+'Z','fill-rule':'evenodd',fill:'rgba(255,100,80,.24)'},cg);
+         el('path',{d:d(pocket)+'Z',fill:'rgba(80,165,255,.22)'},occ);}
+        // 前線は片側に半円の凸が付いた線（凸は敵の方へ）。side は進む向きの左が +1、右が -1（ユーザー 2026-12-05）
+        const bumps=(pts,side,col,op)=>{const g2=el('g',{opacity:op},line);el('path',{d:d(pts),fill:'none',stroke:col,'stroke-width':.38,'stroke-linejoin':'round'},g2);
+          let carry=.9;for(let k=1;k<pts.length;k++){const a=pts[k-1],b=pts[k],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!L)continue;const ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L,nx=-uy*side,ny=ux*side;
+            let t=carry;for(;t<L;t+=1.8){const cx=a[0]+ux*t,cy=a[1]+uy*t,r=.62,q=[];for(let m=0;m<=10;m++){const th=m/10*Math.PI;q.push([cx-ux*r*Math.cos(th)+nx*r*Math.sin(th),cy-uy*r*Math.cos(th)+ny*r*Math.sin(th)]);}
+              el('path',{d:d(q)+'Z',fill:col},g2);}carry=t-L;}};
+        if(s.frontLine) bumps(s.frontLine,-1,'#8bdfff',s.frontFaded?.45:1);
         if(s.ring){
           // 包囲網は「隊が並ぶ厚みのある帯」で描く（ユーザー 2026-12-05「線が細すぎて包囲として機能しない」）。
           // 帯の幅 ringW（km、既定 4）。内側の縁＝内周防御、外側の縁＝外周防御。輪の両端はチグリス川で閉じ、川沿いは東岸からの阻止線
@@ -346,11 +360,8 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
           el('path',{d:d([...s.inner,...back])+'Z',fill:'url(#x-hatch)',stroke:'none'},occ);
           el('path',{d:s.closed?d(s.inner)+'Z'+d(s.outer)+'Z':d([...s.inner,...[...s.outer].reverse()])+'Z',fill:'rgba(139,223,255,.42)','fill-rule':'evenodd',stroke:'none'},line);
           if(back.length) el('path',{d:d(back),fill:'none',stroke:'#8bdfff','stroke-width':.9,'stroke-dasharray':'1.2 .6','stroke-linejoin':'round',opacity:.9},line);
-          for(const pts of [s.inner,s.outer]) el('path',{d:d(pts),fill:'none',stroke:'#8bdfff','stroke-width':.35,'stroke-linejoin':'round'},line);
-          // 内周防御の歯（内側を向く小さな三角）
-          for(let k=1;k<s.inner.length;k++){const a=s.inner[k-1],b=s.inner[k],L=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.floor(L/2.2);
-            for(let j=0;j<n;j++){const t=(j+.5)/n,x=a[0]+(b[0]-a[0])*t,y=a[1]+(b[1]-a[1])*t,ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L,nx=-uy,ny=ux;
-              el('path',{d:d([[x-ux*.5,y-uy*.5],[x+nx*.8,y+ny*.8],[x+ux*.5,y+uy*.5]])+'Z',fill:'#8bdfff'},line);}}
+          // 内周防御は内向き、外周防御は外向きの片側凸線（ユーザー 2026-12-05）
+          bumps(s.inner,1,'#8bdfff',1);bumps(s.outer,-1,'#8bdfff',1);
           if(s.fronts){
             const lab=(pts,txt,dx)=>{const at=pts[Math.floor(pts.length/2)];const tx=el('text',{x:at[0]+dx,y:-at[1],fill:'#8bdfff',class:'br-lbl'},line);tx.style.fontSize='1.25px';tx.style.fontWeight='700';tx.textContent=txt;};
             lab(s.inner,'内周防御',1.6);lab(s.outer,'外周防御',-8.6);
@@ -418,21 +429,24 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
             if(!cur){g.querySelectorAll('text,rect,ellipse').forEach(e=>e.remove());return;}
             // 隊の四角と字を▲に描き直す
             g.querySelectorAll('rect').forEach(r=>{const t=r.nextElementSibling;if(t&&t.tagName==='text')t.remove();r.remove();});
-            const units=items.filter(it=>it.type==='unit');
-            const segDir=(u)=>{let best=null,bd=4.5;for(const a of arrs){for(let q=1;q<a.pts.length;q++){const A=a.pts[q-1],B=a.pts[q],dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy||1;
+            // ▲1つ＝1つの集団（ユーザー 2026-12-05）。同じ陣営で 5 km 以内の隊はまとめて大きめの▲1つに
+            const raw=items.filter(it=>it.type==='unit'),units=[],used=new Set();
+            raw.forEach((u,a)=>{if(used.has(a))return;const grp=[u];used.add(a);
+              for(let q=0;q<grp.length;q++)raw.forEach((v,b)=>{if(used.has(b)||(v.team!==grp[q].team))return;if(Math.hypot(v.at[0]-grp[q].at[0],v.at[1]-grp[q].at[1])<5){used.add(b);grp.push(v);}});
+              units.push({team:u.team,n:grp.length,at:[grp.reduce((m,v)=>m+v.at[0],0)/grp.length,grp.reduce((m,v)=>m+v.at[1],0)/grp.length]});});
+            const segDir=(u)=>{let best=null,bd=6;for(const a of arrs){for(let q=1;q<a.pts.length;q++){const A=a.pts[q-1],B=a.pts[q],dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy||1;
                 let t=((u.at[0]-A[0])*dx+(u.at[1]-A[1])*dy)/L2;t=Math.max(0,Math.min(1,t));const dd=Math.hypot(A[0]+dx*t-u.at[0],A[1]+dy*t-u.at[1]);
                 if(dd<bd&&(a.kind==='enemy')===(u.team==='e')){bd=dd;best=[dx,dy];}}}return best;};
             for(const u of units){
               let dir=segDir(u);
               if(!dir){let bd=1e9;for(const v of units){if((v.team==='e')===(u.team==='e'))continue;const dd=Math.hypot(v.at[0]-u.at[0],v.at[1]-u.at[1]);if(dd<bd){bd=dd;dir=[v.at[0]-u.at[0],v.at[1]-u.at[1]];}}}
               if(!dir) dir=[0,1];
-              const L=Math.hypot(dir[0],dir[1])||1,ux=dir[0]/L,uy=dir[1]/L,nx=-uy,ny=ux,r=1.6,[x,y]=u.at;
+              const L=Math.hypot(dir[0],dir[1])||1,ux=dir[0]/L,uy=dir[1]/L,nx=-uy,ny=ux,r=2.1,[x,y]=u.at;
               const c=u.team==='e'?'#ff8f7e':u.team==='g'?'#c4ced8':'#8bdfff';
               const tri=[[x+ux*r*1.25,y+uy*r*1.25],[x-ux*r*.75+nx*r,y-uy*r*.75+ny*r],[x-ux*r*.75-nx*r,y-uy*r*.75-ny*r]];
               const pth=document.createElementNS(NS2,'path');pth.setAttribute('d','M'+tri.map(([a,b])=>a+','+(-b)).join('L')+'Z');
               pth.setAttribute('fill',u.team==='e'?'rgba(120,30,24,.92)':u.team==='g'?'rgba(52,62,74,.95)':'rgba(10,60,92,.95)');pth.setAttribute('stroke',c);pth.setAttribute('stroke-width','.3');pth.setAttribute('stroke-linejoin','round');g.appendChild(pth);
-              const tx=document.createElementNS(NS2,'text');tx.setAttribute('x',x);tx.setAttribute('y',-y+.35);tx.setAttribute('fill',c);tx.setAttribute('text-anchor','middle');tx.style.fontSize='1.05px';tx.style.fontWeight='700';
-              tx.textContent={inf:'歩',hinf:'重',tank:'戦',apc:'装',scout:'斥',art:'砲',air:'攻',gar:'守'}[u.kind]||'';g.appendChild(tx);
+
             }
           });
         }
@@ -454,6 +468,13 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
           const lg=document.querySelector('#briefingView .br-legend');
           if(lg) lg.innerHTML='<span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#ff8f7e" stroke-width="2"/></svg>侵攻（この時期）</span><span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#ff8f7e" stroke-width="2" stroke-dasharray="4 3" opacity=".5"/></svg>それ以前の侵攻</span><span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#7fe0c2" stroke-width="2"/></svg>味方の後退</span><span><svg viewBox="0 0 26 8" aria-hidden="true"><rect x="1" y="1" width="22" height="6" fill="rgba(255,120,100,.3)" stroke="#ff8f7e"/></svg>敵の占領地域</span><span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#8bdfff" stroke-width="2"/></svg>防衛線</span>';
         }
+        if(which!=='ov'){const lg=document.querySelector('#briefingView .br-legend');const sv=(x)=>'<svg viewBox="0 0 26 10" aria-hidden="true">'+x+'</svg>';
+          if(lg) lg.innerHTML=['<span>'+sv('<line x1="0" y1="5" x2="18" y2="5" stroke="#8bdfff" stroke-width="2.4"/><path d="M18 1L25 5L18 9Z" fill="#8bdfff"/>')+'計画進路</span>',
+            '<span>'+sv('<line x1="0" y1="5" x2="18" y2="5" stroke="#ff8f7e" stroke-width="2" stroke-dasharray="3 2"/><path d="M18 1L25 5L18 9Z" fill="#ff8f7e"/>')+'敵の推定進路</span>',
+            '<span>'+sv('<path d="M2 9L8 1L14 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff"/><path d="M14 9L20 1L26 9Z" fill="rgba(120,30,24,.92)" stroke="#ff8f7e"/>')+'部隊（集団）</span>',
+            '<span>'+sv('<line x1="0" y1="3" x2="26" y2="3" stroke="#8bdfff" stroke-width="1.4"/><path d="M4 3A3 3 0 0 0 10 3ZM14 3A3 3 0 0 0 20 3Z" fill="#8bdfff"/>')+'前線（凸が敵の方）</span>',
+            '<span>'+sv('<rect x="1" y="1" width="11" height="8" fill="rgba(255,100,80,.45)"/><rect x="14" y="1" width="11" height="8" fill="rgba(80,165,255,.45)"/>')+'敵の地域／味方の地域</span>',
+            '<span>'+sv('<rect x="1" y="1" width="24" height="8" fill="rgba(255,90,70,.3)"/><path d="M1 9L9 1M7 9L15 1M13 9L21 1M19 9L25 3" stroke="#ff8f7e" stroke-width="1"/>')+'戦闘が予想される所</span>'].join('');}
         const root=document.getElementById('briefingView');
         if(which==='ov'){
           const caps=root.querySelectorAll('.br-side .br-cap b');
