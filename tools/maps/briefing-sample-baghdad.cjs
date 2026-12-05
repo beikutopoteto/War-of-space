@@ -54,6 +54,9 @@ const occHormuzE=[[54.5,26.7],[56.0,27.4],[57.6,27.2],[58.8,26.4],[58.5,25.4],[5
 const occBig=[[29.6,31.1],[30.0,30.2],[31.2,29.8],[32.55,29.9],[33.4,27.9],[35,28],[39,21.5],[42.7,16],[43,12.6],[45,12.5],[52,15],[57,18],[60,22],[59.8,22.4],[58,25],
   [57.6,27.0],[56.6,27.2],[54.6,27.5],[52.6,28.4],[51.0,29.7],[49.6,31.0],[48.3,32.3],[47.2,33.0],[46.4,32.9],[45.6,32.7],[44.95,32.95],[44.6,33.2],[44.38,33.3],
   [44.15,33.9],[43.8,34.8],[43.45,35.6],[43.05,36.3],[42.4,37.0],[41.5,37.05],[40.0,36.85],[38.5,36.75],[37.0,36.65],[36.15,36.55],[35.9,35.9],[35.6,34.5],[35.0,32.8],[34.25,31.4],[31.5,31.65],[30.4,31.55]];
+const occEarly=[[29.6,31.1],[30.0,30.2],[31.2,29.8],[32.55,29.9],[33.4,27.9],[35,28],[39,21.5],[42.7,16],[43,12.6],[45,12.5],[52,15],[57,18],[60,22],[59.8,22.4],[58,25],
+  [57.6,27.0],[56.6,27.2],[54.6,27.5],[52.6,28.4],[51.0,29.0],[50.2,29.4],[48.6,29.3],[47.9,29.7],[47.0,29.2],[45.5,29.3],[44.0,29.3],[42.0,30.8],[39.2,32.2],
+  [38.0,32.6],[36.6,32.8],[35.6,33.0],[35.1,33.1],[34.25,31.4],[31.5,31.65],[30.4,31.55]];
 const occMid=[[29.6,31.1],[30.0,30.2],[31.2,29.8],[32.55,29.9],[33.4,27.9],[35,28],[39,21.5],[42.7,16],[43,12.6],[45,12.5],[52,15],[57,18],[60,22],[59.8,22.4],[58,25],
   [57.6,27.0],[56.6,27.2],[54.6,27.5],[52.6,28.4],[51.0,29.3],[49.2,29.6],[48.5,29.9],[47.9,30.1],[47.0,30.0],[46.0,30.3],[44.5,31.0],[42.5,32.2],[40.0,33.0],[38.6,34.1],
   [37.3,34.7],[36.6,35.0],[35.9,35.0],[35.6,34.5],[35.0,32.8],[34.25,31.4],[31.5,31.65],[30.4,31.55]];
@@ -69,6 +72,8 @@ const ovSlides=[
     regions:[occSinai,occHormuzW,occHormuzE],
     items:[{type:'drop',at:O(33.6,29.8)},{type:'drop',at:O(56.6,24.6)},{type:'drop',at:O(56.8,26.9)},
       {type:'label',at:O(31.0,27.2),text:'シナイ降下',team:'e'},{type:'label',at:O(57.6,23.0),text:'ホルムズ降下',team:'e'},
+      {type:'arrow',pts:OL([[33.6,30.1],[32.9,30.2],[32.4,30.25]]),kind:'enemy'},{type:'arrow',pts:OL([[34,30.4],[34.3,31],[34.45,31.4]]),kind:'enemy'},
+      {type:'arrow',pts:OL([[56.4,25],[55.9,25.2],[55.3,25.2]]),kind:'enemy'},{type:'arrow',pts:OL([[56.6,27.1],[55.8,26.9],[55,26.85]]),kind:'enemy'},
       {type:'unit',at:O(54.2,24.4),kind:'gar',team:'g'},{type:'unit',at:O(32.3,30.6),kind:'gar',team:'g'}]},
   {code:'S-02',num:'俯瞰2',title:'湾岸撤退',date:'A.E.45.09.08',
     aim:'湾岸守備隊、ドバイより海路クウェートへ撤退。中央アジア新兵大隊、クウェート南部にて遅滞（第1節）。',
@@ -81,29 +86,40 @@ const ovSlides=[
       {type:'arrow',pts:OL([[55.6,23.6],[51.5,24.6],[48.5,26.8],[47.9,28.6]]),kind:'enemy'},
       {type:'arrow',pts:OL([[32.6,30.1],[31.6,30.0]]),kind:'enemy'},
       {type:'arrow',pts:OL([[34.2,30.6],[34.8,31.4],[35.1,32.0]]),kind:'enemy'},
+      {type:'arrow',pts:OL([[55,26.8],[53,27.4],[51.2,28.6]]),kind:'enemy'},
       {type:'unit',at:O(47.8,29.0),kind:'inf',team:'f'},{type:'label',at:O(43.4,28.3),text:'第1節 ホルムズ撤退',team:'f'}]},
-  {code:'S-03',num:'俯瞰3',title:'全面後退',date:'A.E.45.09.09–09.14',
-    aim:'シナイの敵、カイロ・アレクサンドリアを攻略しレバントを北上。ホルムズの敵、半島を席巻しクウェート・バスラへ。各地の部隊は遅滞しつつ北へ後退。',
+  {code:'S-03',num:'俯瞰3',title:'エジプト・半島失陥',date:'A.E.45.09.09–09.11',
+    aim:'カイロ・アレクサンドリア陥落。敵、半島の内陸を席巻しクウェートを攻略。湾岸から撤退した部隊はバスラへ後退。',
+    units:[{k:'gar',name:'湾岸・クウェートの部隊',task:'クウェートを放棄、バスラへ後退',team:'g'},{k:'gar',name:'エジプト守備隊',task:'ナイル・デルタより西方へ後退',team:'g'}],
+    est:['シナイ方面の敵、カイロよりアレクサンドリアへ','敵、エルサレムよりアンマン・ダマスカスへ','イラン沿岸の敵、ブーシェフルを経てフーゼスターンへ'],
+    trg:['クウェート失陥'],
+    say:['中東方面司令部','カイロが落ちた。クウェートも捨てる。湾岸の部隊はバスラへ下がれ。'],
+    regions:[occEarly],
+    items:[{type:'arrow',pts:OL([[31.3,30.1],[30.4,30.7],[30,31.1]]),kind:'enemy'},{type:'arrow',pts:OL([[35.3,31.9],[35.9,32],[36.2,33.3]]),kind:'enemy'},
+      {type:'arrow',pts:OL([[51.5,24.6],[48.5,25.5],[46.7,24.7]]),kind:'enemy'},{type:'arrow',pts:OL([[47.9,28.6],[47.95,29.3]]),kind:'enemy'},
+      {type:'arrow',pts:OL([[51.2,28.6],[50.1,29.9],[48.8,31]]),kind:'enemy'},
+      {type:'arrow',pts:OL([[47.9,29.5],[47.8,30.3]]),kind:'back'},{type:'label',at:O(38.2,26.2),text:'エジプト・半島失陥',team:'e'}]},
+  {code:'S-04',num:'俯瞰4',title:'全面後退',date:'A.E.45.09.12–09.14',
+    aim:'敵、レバントを北上しダマスカスを攻略。南ではバスラへ迫る。各地の部隊は遅滞しつつ北へ後退。',
     units:[{k:'inf',name:'遅滞部隊（緊急投入）',task:'各地で敵の進撃を遅滞',team:'f'},{k:'gar',name:'クウェート・湾岸の部隊',task:'バスラを経てチグリス川の線へ後退',team:'g'},{k:'gar',name:'レバントの部隊',task:'シリア北部を経てトロス山脈へ後退',team:'g'}],
-    est:['カイロ・アレクサンドリア陥落','敵、ダマスカスを経てシリア北部へ','敵、クウェートを経てバスラへ'],
+    est:['敵、ダマスカスを経てシリア北部へ','敵、クウェートよりバスラへ','敵、ヨルダンより西部砂漠を東進'],
     trg:['後退部隊、トロス・チグリス・ザクロスの線に到達'],
-    say:['中東方面司令部','カイロが落ちた。半島はもう戻れん。遅滞部隊が時間を稼ぐ間に、北へ下がれ。'],
+    say:['中東方面司令部','ダマスカスを放棄。遅滞部隊が時間を稼ぐ間に、北へ下がれ。'],
     regions:[occMid],
-    items:[{type:'arrow',pts:OL([[31.3,30.1],[30.4,30.7],[30.0,31.1]]),kind:'enemy'},
-      {type:'arrow',pts:OL([[35.3,32.3],[36.1,33.6],[36.6,34.8]]),kind:'enemy'},
-      {type:'arrow',pts:OL([[47.6,28.6],[47.8,29.6],[47.8,30.3]]),kind:'enemy'},
-      {type:'arrow',pts:OL([[47.9,29.6],[46.8,31.0],[45.8,32.3]]),kind:'back'},
+    items:[{type:'arrow',pts:OL([[36.3,33.6],[36.8,34.6],[37.1,35.6]]),kind:'enemy'},{type:'arrow',pts:OL([[47.9,29.6],[47.85,30.3]]),kind:'enemy'},{type:'arrow',pts:OL([[37,32],[38.8,32.5],[40.2,33]]),kind:'enemy'},{type:'arrow',pts:OL([[48.8,31],[48.6,31.8]]),kind:'enemy'},
+      {type:'arrow',pts:OL([[47.9,30.2],[46.8,31.0],[45.8,32.3]]),kind:'back'},
       {type:'arrow',pts:OL([[36.3,34.5],[36.5,35.8],[36.6,37.3]]),kind:'back'},
       {type:'label',at:O(37.2,29.2),text:'遅滞しつつ後退',team:'f'}]},
-  {code:'S-04',num:'俯瞰4',title:'防衛線構築',date:'A.E.45.09.15–09.20',
+  {code:'S-05',num:'俯瞰5',title:'防衛線構築',date:'A.E.45.09.15–09.20',
     aim:'アラビア半島・エジプト北部を放棄。トロス山脈・チグリス川・ザクロス山脈の線に後退し、防衛線を構築。',
     units:[{k:'gar',name:'中東方面軍（再編）',task:'防衛線に陣地占領',team:'g'},{k:'inf',name:'遅滞部隊（緊急投入）',task:'前線にて敵の進撃を遅滞',team:'f'}],
     est:['エジプトはアレクサンドリア・カイロまで敵手','アラビア半島は全域が敵手','レバント・シリアを経て敵、トロス山脈の南麓へ'],
     trg:['防衛線の構築完了'],
     say:['中東方面司令部','トロス、チグリス、ザクロス。この線で踏みとどまる。退いた部隊は線の後ろで立て直せ。'],
     regions:[occBig],line:frontLine,
-    items:[{type:'label',at:O(45.0,39.0),text:'防衛線',team:'f'}]},
-  {code:'S-05',num:'俯瞰5',title:'バグダッド危急',date:'A.E.45.09.24',
+    items:[{type:'arrow',pts:OL([[37.1,35.6],[37.4,36.3]]),kind:'enemy'},{type:'arrow',pts:OL([[47.8,30.6],[47.1,31.8],[46.2,32.4]]),kind:'enemy'},{type:'arrow',pts:OL([[40.2,33],[41.8,33.4],[43.2,33.42]]),kind:'enemy'},
+      {type:'label',at:O(45.0,39.0),text:'防衛線',team:'f'}]},
+  {code:'S-06',num:'俯瞰6',title:'バグダッド危急',date:'A.E.45.09.24',
     aim:'敵主攻、バグダッドに集中。市街の8割を喪失。陥落すればチグリスの線は南北に分断、テヘランへの道が開く。',
     units:[{k:'gar',name:'バグダッド守備隊',task:'市街東部を保持。損耗大',team:'g'}],
     est:['西（ラマーディ）・南（ヒッラ）より敵主力が市街へ集中','敵主力の両翼は手薄'],
@@ -155,12 +171,16 @@ const opSlides=[
       {type:'label',at:L(44.13,33.48),text:'制圧射撃',team:'gold'}]},
   {code:'P-02',num:'第2段階',title:'両翼突破',from:90,to:300,
     aim:'C・E の敵陣地を突破。残敵には構わず前進。',
-    units:[{k:'tank',name:'北翼打撃群',task:'C の敵陣地を突破',team:'f'},{k:'tank',name:'南翼打撃群',task:'8号線を遮断、E の敵を拘束',team:'g'}],
+    units:[{k:'tank',name:'北翼打撃群',task:'C の敵陣地を突破',team:'f'},{k:'tank',name:'南翼打撃群',task:'8号線を遮断、E の敵を拘束',team:'g'},
+      {k:'inf',name:'拘束隊（友軍）',task:'チグリス川を渡り市街北部を攻撃。敵主力の反転を遅滞',team:'g'},{k:'gar',name:'バグダッド守備隊',task:'A より西へ反撃し、敵主力を拘束',team:'g'}],
     est:['敵主力の反転は遅延（市街戦にて拘束中）'],
     trg:['C 突破'],
     say:['中東方面司令部','残敵には構うな。前へ出ろ。'],
     items:[{type:'arrow',pts:LL([[44.29,33.63],[44.27,33.58],[44.25,33.53]]),kind:'plan'},
-      {type:'arrow',pts:LL([[44.44,33.165],[44.40,33.14],[44.36,33.12]]),kind:'plan',team:'g'}]},
+      {type:'arrow',pts:LL([[44.44,33.165],[44.40,33.14],[44.36,33.12]]),kind:'plan',team:'g'},
+      {type:'unit',at:L(44.47,33.475),kind:'inf',team:'g'},{type:'unit',at:L(44.44,33.485),kind:'hinf',team:'g'},{type:'label',at:L(44.47,33.51),text:'拘束隊（友軍）',team:'g'},
+      {type:'arrow',pts:LL([[44.455,33.465],[44.40,33.44],[44.36,33.41]]),kind:'plan',team:'g'},
+      {type:'arrow',pts:LL([[44.52,33.33],[44.475,33.325]]),kind:'plan',team:'g'}]},
   {code:'P-03',num:'第3段階',title:'突進',from:300,to:600,
     aim:'北翼は C から D へ、南翼はユーフラテス河畔を北西へ。D にて連接せよ。',
     units:[{k:'tank',name:'北翼打撃群',task:'残敵を迂回し D へ突進',team:'f'},{k:'tank',name:'南翼打撃群',task:'E 北方より D へ突進',team:'g'}],
@@ -177,21 +197,28 @@ const opSlides=[
     trg:['連接完了'],
     say:['中東方面司令部','輪は閉じた。敵の補給は止まる。'],
     ring:[[44.29,33.62],[44.22,33.52],[44.12,33.40],[44.07,33.29],[44.14,33.19],[44.26,33.13],[44.40,33.15],[44.46,33.18]],
-    items:[{type:'unit',at:L(44.09,33.30),kind:'tank',team:'f'},{type:'unit',at:L(44.07,33.275),kind:'tank',team:'g'},{type:'label',at:L(43.88,33.255),text:'連接',team:'f'}]},
+    items:[{type:'unit',at:L(44.09,33.30),kind:'tank',team:'f'},{type:'unit',at:L(44.07,33.275),kind:'tank',team:'g'},{type:'label',at:L(43.88,33.255),text:'連接',team:'f'},
+      {type:'unit',at:L(44.255,33.565),kind:'tank',team:'f'},{type:'unit',at:L(44.17,33.46),kind:'inf',team:'f'},{type:'unit',at:L(44.105,33.36),kind:'apc',team:'f'},
+      {type:'unit',at:L(44.105,33.225),kind:'tank',team:'g'},{type:'unit',at:L(44.20,33.15),kind:'inf',team:'g'},{type:'unit',at:L(44.33,33.125),kind:'hinf',team:'g'},{type:'unit',at:L(44.42,33.15),kind:'inf',team:'g'}]},
   {code:'P-05',num:'第5段階',title:'内外両正面',from:780,to:1440,
     aim:'翌05:00まで包囲環を保持。市街の敵の脱出と、外からの救援を阻止。',
-    units:[{k:'tank',name:'北翼打撃群',task:'D 西方に外正面を構成',team:'f'},{k:'tank',name:'南翼打撃群',task:'包囲環南部を保持',team:'g'},{k:'gar',name:'バグダッド守備隊',task:'市街にて反撃開始',team:'g'}],
+    units:[{k:'tank',name:'北翼打撃群',task:'D 西方に外正面を構成',team:'f'},{k:'tank',name:'南翼打撃群',task:'包囲環南部を保持',team:'g'},
+      {k:'inf',name:'拘束隊（友軍）',task:'包囲下の敵を北と南から攻撃し、脱出を遅滞',team:'g'},{k:'gar',name:'バグダッド守備隊',task:'市街にて反撃開始',team:'g'}],
     est:['包囲下の敵、西へ脱出を企図','ファルージャ方面より救援部隊のおそれ（規模・時期不明）'],
     trg:['翌05:00 包囲環保持'],
     say:['中東方面司令部','中からも外からも来る。朝まで輪を保てば、市街の敵は干上がる。'],
     ring:[[44.29,33.62],[44.22,33.52],[44.12,33.40],[44.07,33.29],[44.14,33.19],[44.26,33.13],[44.40,33.15],[44.46,33.18]],
-    items:[{type:'arrow',pts:LL([[44.28,33.32],[44.18,33.30],[44.12,33.30]]),kind:'enemy'},{type:'label',at:L(44.13,33.355),text:'脱出（推定）',team:'e'},
+    items:[...[{type:'unit',at:L(44.255,33.565),kind:'tank',team:'f'},{type:'unit',at:L(44.17,33.46),kind:'inf',team:'f'},{type:'unit',at:L(44.105,33.36),kind:'apc',team:'f'},
+      {type:'unit',at:L(44.105,33.225),kind:'tank',team:'g'},{type:'unit',at:L(44.20,33.15),kind:'inf',team:'g'},{type:'unit',at:L(44.33,33.125),kind:'hinf',team:'g'},{type:'unit',at:L(44.42,33.15),kind:'inf',team:'g'}],{type:'arrow',pts:LL([[44.28,33.32],[44.18,33.30],[44.12,33.30]]),kind:'enemy'},{type:'label',at:L(44.13,33.355),text:'脱出（推定）',team:'e'},
       {type:'arrow',pts:LL([[43.80,33.36],[43.92,33.33],[44.02,33.30]]),kind:'enemy'},{type:'label',at:L(43.86,33.39),text:'救援（推定）',team:'e'},
-      {type:'arrow',pts:LL([[44.52,33.33],[44.47,33.32]]),kind:'plan',team:'g'}]}
+      {type:'arrow',pts:LL([[44.30,33.47],[44.31,33.40]]),kind:'plan',team:'g'},{type:'arrow',pts:LL([[44.40,33.17],[44.35,33.22]]),kind:'plan',team:'g'},
+      {type:'unit',at:L(44.29,33.49),kind:'inf',team:'g'},{type:'unit',at:L(44.405,33.185),kind:'inf',team:'g'},{type:'label',at:L(44.30,33.205),text:'拘束攻撃',team:'g'}],
+    fronts:true}
 ];
 
 for(const s of ovSlides){if(s.regions)s.regions=s.regions.map(OL);if(s.line)s.line=OL(s.line);}
-for(const s of opSlides){if(s.ring)s.ring=LL(s.ring);}
+function offset(pts,dd){return pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [+(p[0]-dy/L*dd).toFixed(2),+(p[1]+dx/L*dd).toFixed(2)];});}
+for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2);s.outer=offset(s.ring,-2.2);}}
 (async()=>{
   const browser=await chromium.launch();
   const page=await browser.newPage({viewport:{width:1600,height:900}});
@@ -266,8 +293,13 @@ for(const s of opSlides){if(s.ring)s.ring=LL(s.ring);}
           const tg=geo.lc.tigris,y0=s.ring[s.ring.length-1][1],y1=s.ring[0][1];
           const back=tg.filter(([x,y])=>y>y0&&y<y1).reverse();
           el('path',{d:d([...s.ring,...back])+'Z',fill:'rgba(255,90,70,.16)',stroke:'none'},occ);
-          const t2=el('text',{x:25,y:-44,fill:'#ff8f7e',class:'br-lbl'},occ);t2.style.fontSize='1.2px';t2.textContent='包囲下の敵';
-          el('path',{d:d(s.ring),fill:'none',stroke:'rgba(139,223,255,.18)','stroke-width':3.2,'stroke-linejoin':'round','stroke-linecap':'round'},line);
+          const t2=el('text',{x:29,y:-27,fill:'#ff8f7e',class:'br-lbl'},occ);t2.style.fontSize='1.2px';t2.textContent='包囲下の敵';
+          el('path',{d:d(s.ring),fill:'none',stroke:'rgba(139,223,255,.24)','stroke-width':5.4,'stroke-linejoin':'round','stroke-linecap':'round'},line);
+          if(s.fronts){
+            for(const [pts,txt,at] of [[s.inner,'内正面',s.inner[2]],[s.outer,'外正面',s.outer[3]]]){
+              el('path',{d:d(pts),fill:'none',stroke:'#8bdfff','stroke-width':.25,'stroke-linejoin':'round'},line);
+              const tx=el('text',{x:at[0]+(txt==='内正面'?1:-7),y:-at[1],fill:'#8bdfff',class:'br-lbl'},line);tx.style.fontSize='1.2px';tx.textContent=txt;}
+          }
           el('path',{d:d(s.ring),fill:'none',stroke:'#8bdfff','stroke-width':.7,'stroke-dasharray':'1.4 .5','stroke-linejoin':'round'},line);
         }
       }
@@ -301,10 +333,10 @@ for(const s of opSlides){if(s.ring)s.ring=LL(s.ring);}
           const tl=root.querySelector('.br-timeline');tl.querySelectorAll('.br-tick').forEach(t=>t.remove());
           const days=[['09.03',0],['09.08',5],['09.14',11],['09.20',17],['09.24',21]];
           for(const [txt,dd] of days){const t=document.createElement('span');t.className='br-tick';t.style.left=(dd/21*100)+'%';t.textContent=txt;tl.appendChild(t);}
-          const seg=root.querySelector('.br-seg'),pos=[[0,1],[5,1],[6,5],[12,5],[21,.6]][i];seg.style.left=(pos[0]/21*100)+'%';seg.style.width=(pos[1]/21*100)+'%';
+          const seg=root.querySelector('.br-seg'),pos=[[0,1],[5,1],[6,3],[9,3],[12,5],[21,.6]][i];seg.style.left=(pos[0]/21*100)+'%';seg.style.width=(pos[1]/21*100)+'%';
           root.querySelector('.br-status span').textContent='A.E.45.09.03–09.24';
         }
-        root.querySelector('.br-count').textContent=(which==='ov'?i+1:i+6)+' / 11';
+        root.querySelector('.br-count').textContent=(which==='ov'?i+1:i+7)+' / 12';
       },{i,which,s:slides[i],slides});
       await page.waitForTimeout(150);
       await page.screenshot({path:path.join(OUT,`${prefix}${String(i+1).padStart(2,'0')}.png`)});
