@@ -394,23 +394,46 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
         });
         // 矢印を濃く・太く（ユーザー 2026-12-05「矢印はもっと濃く」）。前の枚も薄くしすぎない
         const k=which==='ov'?1.9:1.6;
-        layer.querySelectorAll(':scope > g').forEach((g,j,all)=>{ if(j<all.length-1) g.setAttribute('opacity',which==='ov'?.6:.42); });
+        layer.querySelectorAll(':scope > g').forEach((g,j,all)=>{ if(j<all.length-1) g.setAttribute('opacity',which==='ov'?.6:.5); });
         if(which!=='ov'){
-          // 作戦: 主攻の矢印（w:"main"）は幅のある太い矢印、助攻（w:"sub"）は太めの線。前の枚は矢印だけを薄い点線で残し、隊と名札は消す（その枚に描き直す）
-          const off=(pts,dd)=>pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [p[0]-dy/L*dd,p[1]+dx/L*dd];});
-          const broad=(pts,w)=>{const n=pts.length,a=pts[n-2],b=pts[n-1],L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L,hd=Math.min(w*1.7,L*.85),
-            base=[b[0]-ux*hd,b[1]-uy*hd],sh=[...pts.slice(0,n-1),base],l=off(sh,w/2),r=off(sh,-w/2),nx=-uy,ny=ux;
-            return [...l,[base[0]+nx*w,base[1]+ny*w],b,[base[0]-nx*w,base[1]-ny*w],...r.reverse()];};
+          // 作戦: 矢印は俯瞰と同じ「線＋三角の先」で、透けない濃い色。主攻（w:"main"）は太く、助攻（w:"sub"）はやや太く（ユーザー 2026-12-05「前の形で太く濃く」）。
+          // 前の枚は矢印だけを薄い点線で残し、隊と名札は消す。隊は▲で、先を進む方へ向ける（ユーザー 2026-12-05）
+          const NS2='http://www.w3.org/2000/svg';
           const gs=[...layer.querySelectorAll(':scope > g')];
           gs.forEach((g,j)=>{
-            const cur=j===gs.length-1,items=(slides[j].items||[]).filter(it=>it.type==='arrow'),ps=[...g.querySelectorAll('path[marker-end]')];
-            ps.forEach((p,m)=>{const it=items[m];if(!it)return;
-              const col=it.kind==='enemy'?['rgba(255,143,126,.30)','#ff8f7e']:it.team==='g'?['rgba(185,198,210,.42)','#c9d3dc']:['rgba(139,223,255,.68)','#c8f0ff'];
-              if(it.w==='main'){const poly=window.__geo.el('path',{d:window.__geo.d(broad(it.pts,1.7))+'Z',fill:col[0],stroke:col[1],'stroke-width':.22,'stroke-linejoin':'round'});
-                if(it.kind==='enemy'||!cur) poly.setAttribute('stroke-dasharray','.8 .5');g.insertBefore(poly,p);p.remove();}
-              else{ if(it.w==='sub') p.setAttribute('stroke-width',parseFloat(p.getAttribute('stroke-width'))*1.35); if(!cur) p.setAttribute('stroke-dasharray','1 .7'); }
+            const cur=j===gs.length-1,items=slides[j].items||[],arrs=items.filter(it=>it.type==='arrow'),ps=[...g.querySelectorAll('path[marker-end]')];
+            ps.forEach((p,m)=>{const it=arrs[m];if(!it)return;
+              // 線の先を自分で三角に描く（marker は線の太さで大きくなりすぎるため）
+              const w=parseFloat(p.getAttribute('stroke-width'))*1.6*(it.w==='main'?2.1:it.w==='sub'?1.4:1),col=p.getAttribute('stroke');
+              const pts=it.pts.map(q=>[...q]),n=pts.length,A=pts[n-2],B=pts[n-1],L=Math.hypot(B[0]-A[0],B[1]-A[1])||1,ux=(B[0]-A[0])/L,uy=(B[1]-A[1])/L,hl=Math.min(1.1+w*1.5,L*.7),hw=.6+w*1.05;
+              const base=[B[0]-ux*hl,B[1]-uy*hl];pts[n-1]=[B[0]-ux*hl*.6,B[1]-uy*hl*.6];
+              const dd=q=>'M'+q.map(([a,b])=>a+','+(-b)).join('L');
+              p.removeAttribute('marker-end');p.setAttribute('d',dd(pts));p.setAttribute('stroke-width',w);p.setAttribute('stroke-linecap','butt');
+              if(!cur) p.setAttribute('stroke-dasharray',(1.2*Math.max(1,w))+' '+(.8*Math.max(1,w)));
+              else if(it.kind!=='enemy'){const cs=p.cloneNode();cs.setAttribute('stroke','#07111f');cs.setAttribute('stroke-width',w+.45);cs.removeAttribute('stroke-dasharray');g.insertBefore(cs,p);}
+              const hd=document.createElementNS(NS2,'path');hd.setAttribute('d',dd([B,[base[0]-uy*hw,base[1]+ux*hw],[base[0]+uy*hw,base[1]-ux*hw]])+'Z');
+              hd.setAttribute('fill',col);if(cur&&it.kind!=='enemy'){hd.setAttribute('stroke','#07111f');hd.setAttribute('stroke-width','.2');}
+              p.after(hd);
             });
-            if(!cur) g.querySelectorAll('text,rect,ellipse').forEach(e=>e.remove());
+            if(!cur){g.querySelectorAll('text,rect,ellipse').forEach(e=>e.remove());return;}
+            // 隊の四角と字を▲に描き直す
+            g.querySelectorAll('rect').forEach(r=>{const t=r.nextElementSibling;if(t&&t.tagName==='text')t.remove();r.remove();});
+            const units=items.filter(it=>it.type==='unit');
+            const segDir=(u)=>{let best=null,bd=4.5;for(const a of arrs){for(let q=1;q<a.pts.length;q++){const A=a.pts[q-1],B=a.pts[q],dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy||1;
+                let t=((u.at[0]-A[0])*dx+(u.at[1]-A[1])*dy)/L2;t=Math.max(0,Math.min(1,t));const dd=Math.hypot(A[0]+dx*t-u.at[0],A[1]+dy*t-u.at[1]);
+                if(dd<bd&&(a.kind==='enemy')===(u.team==='e')){bd=dd;best=[dx,dy];}}}return best;};
+            for(const u of units){
+              let dir=segDir(u);
+              if(!dir){let bd=1e9;for(const v of units){if((v.team==='e')===(u.team==='e'))continue;const dd=Math.hypot(v.at[0]-u.at[0],v.at[1]-u.at[1]);if(dd<bd){bd=dd;dir=[v.at[0]-u.at[0],v.at[1]-u.at[1]];}}}
+              if(!dir) dir=[0,1];
+              const L=Math.hypot(dir[0],dir[1])||1,ux=dir[0]/L,uy=dir[1]/L,nx=-uy,ny=ux,r=1.6,[x,y]=u.at;
+              const c=u.team==='e'?'#ff8f7e':u.team==='g'?'#c4ced8':'#8bdfff';
+              const tri=[[x+ux*r*1.25,y+uy*r*1.25],[x-ux*r*.75+nx*r,y-uy*r*.75+ny*r],[x-ux*r*.75-nx*r,y-uy*r*.75-ny*r]];
+              const pth=document.createElementNS(NS2,'path');pth.setAttribute('d','M'+tri.map(([a,b])=>a+','+(-b)).join('L')+'Z');
+              pth.setAttribute('fill',u.team==='e'?'rgba(120,30,24,.92)':u.team==='g'?'rgba(52,62,74,.95)':'rgba(10,60,92,.95)');pth.setAttribute('stroke',c);pth.setAttribute('stroke-width','.3');pth.setAttribute('stroke-linejoin','round');g.appendChild(pth);
+              const tx=document.createElementNS(NS2,'text');tx.setAttribute('x',x);tx.setAttribute('y',-y+.35);tx.setAttribute('fill',c);tx.setAttribute('text-anchor','middle');tx.style.fontSize='1.05px';tx.style.fontWeight='700';
+              tx.textContent={inf:'歩',hinf:'重',tank:'戦',apc:'装',scout:'斥',art:'砲',air:'攻',gar:'守'}[u.kind]||'';g.appendChild(tx);
+            }
           });
         }
         layer.querySelectorAll('path[marker-end]').forEach(p=>{
@@ -463,6 +486,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
           if(grp.subs.length===1) root.querySelector('.br-side .br-cap .end').textContent=grp.code;
         }else root.querySelector('.br-count').textContent=(i+1+window.__ovCount)+' / '+(window.__ovCount+window.__opN);
         if(which!=='ov'&&slides.length>8&&!document.getElementById('x-ph-css')){const st=document.createElement('style');st.id='x-ph-css';st.textContent='#briefingView .br-ph{font-size:13px;letter-spacing:0;padding-left:8px;padding-right:6px;white-space:nowrap}#briefingView .br-ph code{font-size:10px}';document.head.appendChild(st);}
+        if(!document.getElementById('x-noanim')){const st=document.createElement('style');st.id='x-noanim';st.textContent='#briefingView .br-new{animation:none!important}';document.head.appendChild(st);}
         if(!document.getElementById('x-steps-css')){const st=document.createElement('style');st.id='x-steps-css';st.textContent='#briefingView .x-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}#briefingView .x-steps li{padding:6px 10px;border-left:3px solid #2a3a4e;color:#8ea3b8;font-size:14px;line-height:1.55}#briefingView .x-steps li.done{color:#b7c4d1;border-left-color:#7a5a55}#briefingView .x-steps li.on{color:#fff;border-left-color:#ff8f7e;background:rgba(255,143,126,.1)}';document.head.appendChild(st);}
       },{i,which,s:slides[i],slides,grp,fr,groups:which==='ov'?OV_GROUPS:null});
       await page.waitForTimeout(150);
