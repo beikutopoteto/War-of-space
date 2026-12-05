@@ -325,10 +325,24 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
     };
   });
 
+  const OV_GROUPS=[
+    {subs:[0]},
+    {subs:[1,2,3,4],code:'S-02',num:'俯瞰2',title:'半島失陥',date:'A.E.45.09.08–09.11',seg:[5,4],
+      aim:'ホルムズとシナイの敵、湾岸・北部・リヤドを経て4日で半島全域とエジプト北部を制圧。湾岸守備隊は海路クウェートへ撤退し、さらにバスラへ後退。',
+      steps:['09.08　湾岸撤退：船団、ドバイよりクウェートへ（第1節）','09.09　北部進出：シナイとクウェート南方の敵、イラク国境の手前へ。別動隊はリヤドへ','09.10　半島南進：リヤドより紅海・イエメンへ。クウェートを放棄','09.11　半島失陥：半島全域とエジプト北部が敵手'],
+      trg:['敵、ダマスカスとバスラへ']},
+    {subs:[5,6],code:'S-03',num:'俯瞰3',title:'全面後退・防衛線',date:'A.E.45.09.12–09.20',seg:[9,8],
+      aim:'ダマスカス・バスラ失陥。遅滞部隊が時間を稼ぐ間に各地の部隊は北へ後退し、トロス山脈・チグリス川・ザクロス山脈の線に防衛線を構築。',
+      steps:['09.12–14　全面後退：アレッポ・アマーラ・ラマーディへ敵進撃。遅滞しつつ後退','09.15–20　防衛線構築：トロス・チグリス・ザクロスの線に陣地占領'],
+      trg:['防衛線の構築完了']},
+    {subs:[7],code:'S-04',num:'俯瞰4'}
+  ];
   const shoot=async(which,opId,slides,prefix)=>{
     await page.evaluate(id=>{__p.open(id);},opId);
-    for(let i=0;i<slides.length;i++){
-      await page.evaluate(({i,which,s,slides})=>{
+    const frames=which==='ov'?OV_GROUPS.flatMap((g,gi)=>g.subs.map((i,k)=>({i,gi,k}))):slides.map((s,i)=>({i}));
+    for(const fr of frames){
+      const i=fr.i,grp=which==='ov'?OV_GROUPS[fr.gi]:null;
+      await page.evaluate(({i,which,s,slides,grp,fr,groups})=>{
         __p.slide(i);window.__decorate(which,i,s);
         const NS='http://www.w3.org/2000/svg',svg=document.querySelector('#briefingView .br-svg'),layer=svg.querySelector('.br-layer');
         // 降下の印（▼）と、友軍（team g）の計画矢印の色
@@ -374,26 +388,36 @@ for(const s of opSlides){if(s.ring){s.ring=LL(s.ring);s.inner=offset(s.ring,2.2)
           const seg=root.querySelector('.br-seg'),pos=[[0,1],[5,.6],[6,1],[7,1],[8,1],[9,3],[12,5],[21,.6]][i];seg.style.left=(pos[0]/21*100)+'%';seg.style.width=(pos[1]/21*100)+'%';
           root.querySelector('.br-status span').textContent='A.E.45.09.03–09.24';
         }
-        root.querySelector('.br-count').textContent=(which==='ov'?i+1:i+9)+' / 14';
-      },{i,which,s:slides[i],slides});
+        const esc=x=>String(x).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+        if(which==='ov'){
+          // 段階の札を、まとめた4枚に置き換える
+          const ph=root.querySelector('.br-phases');ph.style.setProperty('--n',groups.length);
+          ph.innerHTML=groups.map((g,gi)=>{const s0=slides[g.subs[0]];return `<button type="button" class="br-plate br-ph" aria-pressed="${gi===fr.gi}"><code>${esc(g.code||s0.code)}　${esc(g.num||s0.num)}</code>${esc(g.title||s0.title)}</button>`;}).join('');
+          if(grp.subs.length>1){
+            const seg=root.querySelector('.br-seg');seg.style.left=(grp.seg[0]/21*100)+'%';seg.style.width=(grp.seg[1]/21*100)+'%';
+            root.querySelector('.br-side').innerHTML=
+              `<div class="br-sec"><div class="br-cap"><b>OVERVIEW　俯瞰</b><span class="end">${esc(grp.code)}</span></div><div class="br-title"><b>${esc(grp.title)}</b><span>${esc(grp.date)}</span></div></div>`+
+              `<div class="br-sec"><div class="br-cap"><b>SITUATION　状況</b></div><p>${esc(grp.aim)}</p></div>`+
+              `<div class="br-sec"><div class="br-cap"><b>SEQUENCE　経過</b><span class="end">${fr.k+1} / ${grp.subs.length}</span></div><ul class="x-steps">${grp.steps.map((x,j)=>`<li class="${j===fr.k?'on':j<fr.k?'done':''}">${esc(x)}</li>`).join('')}</ul></div>`+
+              `<div class="br-sec br-trg"><div class="br-cap"><b>RESULT　結果</b></div><ul>${grp.trg.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
+          }
+          root.querySelector('.br-count').textContent=(fr.gi+1)+' / 10';
+          root.querySelector('.br-side .br-cap .end').textContent=grp.code||s.code;
+          const n=root.querySelector('.br-side .br-cap b');if(n&&grp.subs.length===1)root.querySelector('.br-title b').textContent=s.title;
+          if(grp.subs.length===1) root.querySelector('.br-side .br-cap .end').textContent=grp.code;
+        }else root.querySelector('.br-count').textContent=(i+5)+' / 10';
+        if(!document.getElementById('x-steps-css')){const st=document.createElement('style');st.id='x-steps-css';st.textContent='#briefingView .x-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}#briefingView .x-steps li{padding:6px 10px;border-left:3px solid #2a3a4e;color:#8ea3b8;font-size:14px;line-height:1.55}#briefingView .x-steps li.done{color:#b7c4d1;border-left-color:#7a5a55}#briefingView .x-steps li.on{color:#fff;border-left-color:#ff8f7e;background:rgba(255,143,126,.1)}';document.head.appendChild(st);}
+      },{i,which,s:slides[i],slides,grp,fr,groups:which==='ov'?OV_GROUPS:null});
       await page.waitForTimeout(150);
-      await page.screenshot({path:path.join(OUT,`${prefix}${String(i+1).padStart(2,'0')}.png`)});
-      await page.screenshot({path:path.join(OUT,'frames',`${prefix}${String(i+1).padStart(2,'0')}.png`),clip:{x:0,y:112,width:1052,height:700}});
+      const name=which==='ov'?(grp.subs.length>1?`frames/${prefix}${String(fr.gi+1).padStart(2,'0')}-${fr.k+1}.png`:`${prefix}${String(fr.gi+1).padStart(2,'0')}.png`):`${prefix}${String(i+1).padStart(2,'0')}.png`;
+      await page.screenshot({path:path.join(OUT,name)});
     }
   };
   await shoot('ov','__ov',ovSlides,'a-');
   await shoot('op','__op',opSlides,'b-');
   await browser.close();
-  // 段階ごとの GIF（俯瞰 a-anim.gif、作戦 b-anim.gif）。Python の Pillow で組む
-  require('child_process').execFileSync('python3',['-c',`
-import glob,sys
-from PIL import Image
-out,fr=sys.argv[1],sys.argv[2]
-for p in ('a','b'):
-    fs=sorted(glob.glob(fr+'/'+p+'-*.png'))
-    ims=[Image.open(f).convert('RGB').resize((789,525),Image.LANCZOS).quantize(colors=128,method=0) for f in fs]
-    d=[1800]*len(ims);d[-1]=3500
-    ims[0].save(out+'/'+p+'-anim.gif',save_all=True,append_images=ims[1:],duration=d,loop=0,optimize=True)
-`,OUT,path.join(OUT,'frames')]);
+  // 動く枚（俯瞰の2・3枚目）を GIF に。1段階2.2秒、最後は4秒止める。Python の Pillow で組む
+  const PY="import glob,sys\nfrom PIL import Image\nout,fr=sys.argv[1],sys.argv[2]\ngroups={}\nfor f in sorted(glob.glob(fr+'/a-*-*.png')):\n    groups.setdefault(f.split('/')[-1].rsplit('-',1)[0],[]).append(f)\nfor name,fs in groups.items():\n    ims=[Image.open(f).convert('RGB').resize((1280,720),Image.LANCZOS).quantize(colors=160,method=0) for f in fs]\n    d=[2200]*len(ims);d[-1]=4000\n    ims[0].save(out+'/'+name+'.gif',save_all=True,append_images=ims[1:],duration=d,loop=0,optimize=True)";
+  require('child_process').execFileSync('python3',['-c',PY,OUT,path.join(OUT,'frames')]);
   console.log('ok');
 })().catch(e=>{console.error(e);process.exit(1);});
