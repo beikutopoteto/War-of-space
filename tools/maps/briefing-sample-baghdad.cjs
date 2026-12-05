@@ -271,8 +271,23 @@ const FRONT0=[[44.408,33.70],[44.37,33.66],[44.33,33.672],[44.285,33.675],[44.24
     const mLL=p=>{const q=m(L(p[0],p[1]));return [q[0]/lc.kx+lc.lon0,q[1]/lc.ky+lc.lat0];};
     s.pocket=s.pocket.map(mLL);
     s.items=(s.items||[]).map(it=>it.type==='arrow'?{...it,pts:it.pts.map(m)}:it.at&&it.type!=='area'?{...it,at:m(it.at)}:it);});}}
+// 包囲を固めたあと（包囲が閉じた枚の2枚目から）の地球側の部隊は、輪のまわりに置き直す（ユーザー 2026-12-06「この位置なら包囲を突破される」）。
+// 内周: 西＝新兵大隊、北＝第1打撃群の一部、南＝第2打撃群の一部、東＝守備隊。外周: 西＝第1打撃群、南＝第2打撃群。予備: 第3打撃群（南西の中ほど）
+function placeRing(s){
+  const pk=s.pocketLine,fr=s.frontLine,cx=pk.reduce((m,p)=>m+p[0],0)/pk.length,cy=pk.reduce((m,p)=>m+p[1],0)/pk.length;
+  const hit=(poly,ux,uy)=>{let best=0;for(let i=1;i<poly.length;i++){const a=poly[i-1],b=poly[i],ex=b[0]-a[0],ey=b[1]-a[1],den=ux*ey-uy*ex;if(Math.abs(den)<1e-9)continue;
+    const t=((a[0]-cx)*ey-(a[1]-cy)*ex)/den,u=((a[0]-cx)*uy-(a[1]-cy)*ux)/den;if(t>0&&u>=0&&u<=1)best=Math.max(best,t);}return best;};
+  const at=(poly,ang,off)=>{const ux=Math.cos(ang),uy=Math.sin(ang),r=hit(poly,ux,uy);return [+(cx+ux*(r+off)).toFixed(2),+(cy+uy*(r+off)).toFixed(2)];};
+  const W=Math.PI,N=Math.PI/2,S=-Math.PI/2,E=0;
+  const moving=new Set((s.items||[]).filter(it=>it.type==='arrow'&&it.kind!=='enemy'&&it.name).map(it=>it.name));
+  const keep=(s.items||[]).filter(it=>!(it.type==='unit'&&it.team!=='e'&&it.name!=='東岸砲兵群'));
+  const add=[['中央アジア新兵大隊','f',at(pk,W,2.6)],['第1打撃群（内周・北）','g',at(pk,N,2.6)],['第2打撃群（内周・南）','g',at(pk,S,2.6)],['バグダッド守備隊','g',at(pk,E,2.4)],
+    ['第1打撃群','g',at(fr,W,-2.6)],['第2打撃群','g',at(fr,S,-2.6)],['第3打撃群','g',(()=>{const a=at(pk,-2.4,2.6),b=at(fr,-2.4,-2.6);return [(a[0]+b[0])/2,(a[1]+b[1])/2];})()]];
+  s.items=[...keep,...add.filter(([n])=>!moving.has(n)).map(([name,team,at])=>({type:'unit',name,team,kind:'tank',at}))];
+}
 for(const s of opSlides){s.frontLine=LL(s.front||FRONT0);
   if(s.pocket){let r=LL(s.pocket);const f=r[0],l=r[r.length-1];if(Math.hypot(f[0]-l[0],f[1]-l[1])<.5)r=r.slice(0,-1);let A=0;for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];A+=a[0]*b[1]-b[0]*a[1];}if(A<0)r.reverse();s.pocketLine=[...r,r[0]];}}
+{const ps=opSlides.filter(s=>s.pocketLine);ps.slice(1).forEach(placeRing);}
 // 輪は閉じた輪（最初と最後の点が同じ）でも、両端が川に着く弧でもよい。閉じた輪は左回りにそろえ、内側＝輪の中
 function offsetClosed(pts,dd){const n=pts.length;return pts.map((p,i)=>{const a=pts[(i-1+n)%n],b=pts[(i+1)%n],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [+(p[0]-dy/L*dd).toFixed(2),+(p[1]+dx/L*dd).toFixed(2)];});}
 for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
@@ -463,6 +478,10 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
             for(const e of arrowEnds) tri(e.team,e.at[0]-e.dir[0]*1.2,e.at[1]-e.dir[1]*1.2,e.dir[0],e.dir[1]);
             for(const u of units){
               let dir=segDir(u);
+              // 近い方の前線（外周の線・内周の輪）の敵の側を向く。外周の線は進む向きの右が敵、内周の輪（左回り）は左が敵
+              if(!dir&&(s.frontLine||s.pocketLine)){let bd=7,bn=null;for(const [ln,sd] of [[s.frontLine,-1],[s.pocketLine,1]]){if(!ln)continue;for(let q=1;q<ln.length;q++){const A=ln[q-1],B=ln[q],dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy;if(!L2)continue;
+                let t=((u.at[0]-A[0])*dx+(u.at[1]-A[1])*dy)/L2;t=Math.max(0,Math.min(1,t));const dd=Math.hypot(A[0]+dx*t-u.at[0],A[1]+dy*t-u.at[1]);if(dd<bd){bd=dd;const L=Math.sqrt(L2);bn=[-dy/L*sd,dx/L*sd];}}}
+                if(bn) dir=u.team==='e'?[-bn[0],-bn[1]]:bn;}
               if(!dir){let bd=1e9;for(const v of units){if((v.team==='e')===(u.team==='e'))continue;const dd=Math.hypot(v.at[0]-u.at[0],v.at[1]-u.at[1]);if(dd<bd){bd=dd;dir=[v.at[0]-u.at[0],v.at[1]-u.at[1]];}}}
               if(!dir) dir=[0,1];
               const L=Math.hypot(dir[0],dir[1])||1;tri(u.team,u.at[0],u.at[1],dir[0]/L,dir[1]/L);
@@ -490,7 +509,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
         if(which!=='ov'){const lg=document.querySelector('#briefingView .br-legend');const sv=(x)=>'<svg viewBox="0 0 26 10" aria-hidden="true">'+x+'</svg>';
           if(lg) lg.innerHTML=['<span>'+sv('<line x1="0" y1="5" x2="16" y2="5" stroke="#8bdfff" stroke-width="2.4"/><path d="M14 1L25 5L14 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff"/>')+'計画進路（先の▲が動く部隊）</span>',
             '<span>'+sv('<line x1="0" y1="5" x2="18" y2="5" stroke="#ff8f7e" stroke-width="2" stroke-dasharray="3 2"/><path d="M18 1L25 5L18 9Z" fill="#ff8f7e"/>')+'敵の推定進路</span>',
-            '<span>'+sv('<path d="M2 9L8 1L14 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff"/><line x1="2" y1="9" x2="14" y2="9" stroke="#8bdfff" stroke-width="2"/><path d="M14 9L20 1L26 9Z" fill="rgba(120,30,24,.92)" stroke="#ff8f7e"/><line x1="14" y1="9" x2="26" y2="9" stroke="#ff8f7e" stroke-width="2"/>')+'部隊（集団。尖った方へ進む）</span>',
+            '<span>'+sv('<path d="M2 9L8 1L14 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff"/><line x1="2" y1="9" x2="14" y2="9" stroke="#8bdfff" stroke-width="2"/><path d="M14 9L20 1L26 9Z" fill="rgba(120,30,24,.92)" stroke="#ff8f7e"/><line x1="14" y1="9" x2="26" y2="9" stroke="#ff8f7e" stroke-width="2"/>')+'部隊（集団。尖った方へ進む）</span>','<span>'+sv('<path d="M1 9L5 1L9 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff" stroke-width="1.4"/><path d="M10 9L14 1L18 9Z" fill="rgba(18,64,50,.95)" stroke="#8fe8c0" stroke-width="1.4"/><path d="M19 9L23 1L27 9Z" fill="rgba(120,30,24,.92)" stroke="#ff8f7e" stroke-width="1.4"/>')+'プレイヤー／友軍／敵</span>',
             '<span>'+sv('<line x1="0" y1="3" x2="26" y2="3" stroke="#a9e4ff" stroke-width="2"/><path d="M4 4h4v4h-4zM12 4h4v4h-4zM20 4h4v4h-4z" fill="#a9e4ff"/>')+'前線（歯が敵の方）</span>',
             '<span>'+sv('<rect x="1" y="1" width="11" height="8" fill="rgba(255,100,80,.45)"/><rect x="14" y="1" width="11" height="8" fill="rgba(80,165,255,.45)"/>')+'敵の地域／味方の地域</span>',
             '<span>'+sv('<rect x="1" y="1" width="24" height="8" fill="rgba(255,90,70,.3)"/><path d="M1 9L9 1M7 9L15 1M13 9L21 1M19 9L25 3" stroke="#ff8f7e" stroke-width="1"/>')+'戦闘が予想される所</span>'].join('');}
