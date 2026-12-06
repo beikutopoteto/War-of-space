@@ -346,7 +346,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
     window.WOS_TERRAIN.__ov=board(O.w,O.h);
     window.WOS_TERRAIN.__op={...board(lcSize.w,lcSize.h),sites:sites.map(([id,name,x,y])=>({id,name,x,y}))};
     __p.OPS.push({id:'__ov',name:'中東戦線の推移（案）',ground:'__ov',date:'A.E. 45.09.24',start:'05:00',briefing:{en:'MIDDLE EAST FRONT',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OV-2-02',theater:'EGYPT — IRAN',duration:1440,map:{viewBox:[0,-O.h,O.w,O.h],labels:[]},slides:ovSlides.map(s=>({...s,from:0,to:0}))}});
-    __p.OPS.push({id:'__op',name:'バグダッド反攻（案）',ground:'__op',date:'A.E. 45.09.24',start:'05:00',briefing:{en:'BAGHDAD COUNTEROFFENSIVE',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OP-2-02',theater:'BAGHDAD',duration:1440,map:{viewBox:[-2,-lcSize.h,lcSize.w+2,lcSize.h],roads:[],labels:[
+    __p.OPS.push({id:'__op',name:'バグダッド反攻（案）',ground:'__op',date:'A.E. 45.09.24',start:'05:00',briefing:{en:'BAGHDAD COUNTEROFFENSIVE',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OP-2-02',theater:'BAGHDAD',duration:Math.max(1440,...opSlides.map(s=>s.to||0)),map:{viewBox:[-2,-lcSize.h,lcSize.w+2,lcSize.h],roads:[],labels:[
       {text:'チグリス川',at:[47.5,52],color:'#5f8fae'},{text:'ユーフラテス川',at:[3,14],color:'#5f8fae'},{text:'ファルージャへ',at:[-1,42.5],color:'#8a96a3',size:1.2},
       {text:'ヒッラへ',at:[42,1.5],color:'#8a96a3',size:1.2},{text:'クートへ',at:[70,5],color:'#8a96a3',size:1.2},{text:'バアクーバへ',at:[70,78],color:'#8a96a3',size:1.2}]},slides:opSlides}});
     return true;
@@ -587,7 +587,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
           ph.innerHTML=groups.map((g,gi)=>{const s0=slides[g.subs[0]];return `<button type="button" class="br-plate br-ph" aria-pressed="${gi===fr.gi}"><code>${esc(g.code||s0.code)}　${esc(g.num||s0.num)}</code>${esc(g.title||s0.title)}</button>`;}).join('');
           if(grp.subs.length>1){
             const a=slides[grp.subs[0]],b=slides[grp.subs[grp.subs.length-1]],clk=m=>String(Math.floor(m/60+5)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
-            const seg=root.querySelector('.br-seg');seg.style.left=(a.from/1440*100)+'%';seg.style.width=((b.to-a.from)/1440*100)+'%';
+            const seg=root.querySelector('.br-seg');const DUR=Math.max(1440,...slides.map(s=>s.to||0));seg.style.left=(a.from/DUR*100)+'%';seg.style.width=((b.to-a.from)/DUR*100)+'%';
             root.querySelector('.br-side').innerHTML=
               `<div class="br-sec"><div class="br-cap"><b>PHASE　段階</b><span class="end">${esc(grp.code)}</span></div><div class="br-title"><b>${esc(grp.title)}</b><span>${clk(a.from)}–${clk(b.to)}</span></div></div>`+
               `<div class="br-sec"><div class="br-cap"><b>OBJECTIVE　目的</b></div><p>${esc(grp.aim)}</p></div>`+
@@ -597,6 +597,11 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
           root.querySelector('.br-count').textContent=(fr.gi+1+window.__ovCount)+' / '+(window.__ovCount+window.__opN);
         }else root.querySelector('.br-count').textContent=(i+1+window.__ovCount)+' / '+(window.__ovCount+window.__opN);
         if(which!=='ov'&&!groups&&slides.length>8&&!document.getElementById('x-ph-css')){const st=document.createElement('style');st.id='x-ph-css';st.textContent='#briefingView .br-ph{font-size:13px;letter-spacing:0;padding-left:8px;padding-right:6px;white-space:nowrap}#briefingView .br-ph code{font-size:10px}';document.head.appendChild(st);}
+        if(s.balance){const B=s.balance,mx=Math.max(B.f.n,B.e.n),side=root.querySelector('.br-side'),first=side.querySelector('.br-sec');
+          const row=(c,t,o)=>`<div class="x-bal-row"><span class="x-bal-name" style="color:${c}">${esc(t)}</span><span class="x-bal-bar"><i style="width:${(o.n/mx*100).toFixed(1)}%;background:${c}"></i></span><b style="color:${c}">${esc(o.txt)}</b></div><div class="x-bal-sub">${esc(o.sub)}</div>`;
+          const d=document.createElement('div');d.className='br-sec x-bal';d.innerHTML=`<div class="br-cap"><b>BALANCE　戦力</b><span class="end">敵は推定</span></div>`+row('#8bdfff',B.f.name,B.f)+row('#ff8f7e',B.e.name,B.e);
+          first.after(d);
+          if(!document.getElementById('x-bal-css')){const st=document.createElement('style');st.id='x-bal-css';st.textContent='#briefingView .x-bal-row{display:grid;grid-template-columns:5.5em 1fr auto;align-items:center;gap:10px;margin-top:8px;font-size:14px}#briefingView .x-bal-bar{height:8px;background:#16222f;border-radius:4px;overflow:hidden}#briefingView .x-bal-bar i{display:block;height:100%;opacity:.85}#briefingView .x-bal-row b{font-size:15px;font-variant-numeric:tabular-nums}#briefingView .x-bal-sub{color:#8ea3b8;font-size:12.5px;margin:2px 0 0 calc(5.5em + 10px);line-height:1.5}';document.head.appendChild(st);}}
         if(!document.getElementById('x-noanim')){const st=document.createElement('style');st.id='x-noanim';st.textContent='#briefingView .br-new{animation:none!important}';document.head.appendChild(st);}
         if(!document.getElementById('x-steps-css')){const st=document.createElement('style');st.id='x-steps-css';st.textContent='#briefingView .x-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}#briefingView .x-steps li{padding:6px 10px;border-left:3px solid #2a3a4e;color:#8ea3b8;font-size:14px;line-height:1.55}#briefingView .x-steps li.done{color:#b7c4d1;border-left-color:#7a5a55}#briefingView .x-steps li.on{color:#fff;border-left-color:#ff8f7e;background:rgba(255,143,126,.1)}';document.head.appendChild(st);}
       },{i,which,s:slides[i],slides,grp,fr,groups:GR});
