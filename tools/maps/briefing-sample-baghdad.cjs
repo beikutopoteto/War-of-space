@@ -320,7 +320,7 @@ function placeRing(s){
   // 前の枚で矢印で動いた部隊は、動いた先にいる
   // 最後の枚は、救援を退けて元の持ち場に戻った形（外周の要所3か所がそろう）
   // 元の持ち場へ戻すのは returnPosts の枚（作戦の予定の最後）だけ
-  if(!s.returnPosts)for(const r of add)if(placeRing.moved[r[0]]&&!moving.has(r[0]))r[2]=placeRing.moved[r[0]];
+  if(!s.returnPosts)for(const r of add)if(placeRing.moved[r[0]]&&!moving.has(r[0])){r[2]=placeRing.moved[r[0]];r[3]=null;}  // 動いた先では持ち場の向きを使わない（近い前線の敵の側を向く）
   placeRing.moved={};
   for(const [n,,a] of add)if(!moving.has(n))placeRing.last[n]=a;
   for(const it of s.items||[])if(it.type==='arrow'&&it.name&&it.kind!=='enemy'){placeRing.last[it.name]=it.pts[it.pts.length-1];if(!it.toPost&&!it.push)placeRing.moved[it.name]=it.pts[it.pts.length-1];}
@@ -517,10 +517,10 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
             const tri=(team,x,y,ux,uy,r=2.1)=>{const nx=-uy,ny=ux,c=team==='e'?'#ff8f7e':team==='g'?'#8fe8c0':'#8bdfff';
               const P=[[x+ux*r*1.155,y+uy*r*1.155],[x-ux*r*.577+nx*r,y-uy*r*.577+ny*r],[x-ux*r*.577-nx*r,y-uy*r*.577-ny*r]],dd=q=>'M'+q.map(([a,b])=>a+','+(-b)).join('L');
               const pth=document.createElementNS(NS2,'path');pth.setAttribute('d',dd(P)+'Z');
-              pth.setAttribute('fill',team==='e'?'rgba(120,30,24,.92)':team==='g'?'rgba(18,64,50,.95)':'rgba(10,60,92,.95)');pth.setAttribute('stroke',c);pth.setAttribute('stroke-width','.55');pth.setAttribute('stroke-linejoin','round');g.appendChild(pth);
+              pth.setAttribute('fill',team==='e'?'rgba(120,30,24,.92)':team==='g'?'rgba(18,64,50,.95)':'rgba(10,60,92,.95)');pth.setAttribute('stroke',c);pth.setAttribute('stroke-width',String(Math.max(.3,.55*r/2.1)));pth.setAttribute('stroke-linejoin','round');g.appendChild(pth);
               // 底辺を太線に（向きをわかりやすく。ユーザー 2026-12-05）。▲は正三角形（ユーザー 2026-12-06「正三角形で」。細長くした版から戻した）
-              const t=.275,q1=[P[1][0]+(P[0][0]-P[1][0])*t,P[1][1]+(P[0][1]-P[1][1])*t],q2=[P[2][0]+(P[0][0]-P[2][0])*t,P[2][1]+(P[0][1]-P[2][1])*t];
-              const bs=document.createElementNS(NS2,'path');bs.setAttribute('d',dd([P[1],P[2],q2,q1])+'Z');bs.setAttribute('fill',c);bs.setAttribute('stroke',c);bs.setAttribute('stroke-width','.55');bs.setAttribute('stroke-linejoin','round');g.appendChild(bs);};
+              const t=.4,q1=[P[1][0]+(P[0][0]-P[1][0])*t,P[1][1]+(P[0][1]-P[1][1])*t],q2=[P[2][0]+(P[0][0]-P[2][0])*t,P[2][1]+(P[0][1]-P[2][1])*t];
+              const bs=document.createElementNS(NS2,'path');bs.setAttribute('d',dd([P[1],P[2],q2,q1])+'Z');bs.setAttribute('fill',c);bs.setAttribute('stroke',c);bs.setAttribute('stroke-width',String(Math.max(.3,.55*r/2.1)));bs.setAttribute('stroke-linejoin','round');g.appendChild(bs);};
             for(const e of arrowEnds) tri(e.team,e.at[0]-e.dir[0]*e.r*.57,e.at[1]-e.dir[1]*e.r*.57,e.dir[0],e.dir[1],e.r);
             for(const u of units){
               // 決まった向き（包囲の持ち場は道に沿う）が先。退却の矢印では向きを決めない（外の敵はこちらを向く。ユーザー 2026-12-06）
