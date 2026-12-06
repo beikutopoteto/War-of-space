@@ -76,8 +76,15 @@ addEventListener('blur',()=>panKeys.clear());
 const _fw=new THREE.Vector3(), _rt=new THREE.Vector3(), _mv=new THREE.Vector3();
 function panCamera(dt){
   if(!panKeys.size) return;
-  camera.getWorldDirection(_fw); _fw.y=0; if(_fw.lengthSq()<1e-6) _fw.set(0,0,-1); _fw.normalize();
-  _rt.crossVectors(_fw,camera.up).normalize();
+  camera.updateMatrixWorld();
+  _rt.setFromMatrixColumn(camera.matrixWorld,0); _rt.y=0;
+  if(_rt.lengthSq()<1e-6){
+    camera.getWorldDirection(_fw); _fw.y=0; if(_fw.lengthSq()<1e-6) _fw.set(0,0,-1); _fw.normalize();
+    _rt.crossVectors(_fw,camera.up).normalize();
+  }else{
+    _rt.normalize();
+    _fw.crossVectors(camera.up,_rt).normalize();
+  }
   _mv.set(0,0,0);
   if(panKeys.has('KeyW')) _mv.add(_fw); if(panKeys.has('KeyS')) _mv.sub(_fw);
   if(panKeys.has('KeyD')) _mv.add(_rt); if(panKeys.has('KeyA')) _mv.sub(_rt);
@@ -150,9 +157,22 @@ function flyTo(target,dir,dist){
   camAnim={t:0,fT:controls.target.clone(),tT:target.clone(),fP:camera.position.clone(),tP:target.clone().add(dir.clone().normalize().multiplyScalar(dist))};
   camAnim.fD=camAnim.fP.distanceTo(camAnim.fT); camAnim.tD=dist;
 }
+// 視点ボタンの自動切替（仮の角度 2026-12-06: 70°以上で真上、60°以下で斜めへ。幅を持たせて行ったり来たりを防ぐ）
+const VIEW_TOPDOWN_ENTER=70, VIEW_TOPDOWN_EXIT=60;
+function updateViewButtons(){
+  document.querySelectorAll('#camView button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.v===viewIdx)));
+}
+function syncViewFromAngle(){
+  if(camAnim) return;
+  const el=getAngles().el;
+  let next=viewIdx;
+  if(viewIdx!==1&&el>=VIEW_TOPDOWN_ENTER) next=1;
+  else if(viewIdx===1&&el<=VIEW_TOPDOWN_EXIT) next=0;
+  if(next!==viewIdx){ viewIdx=next; updateViewButtons(); }
+}
 function setView(i){ viewIdx=i; const a=getAngles();
   flyTo(controls.target,new THREE.Vector3().setFromSphericalCoords(1,THREE.MathUtils.degToRad(90-VIEWS[i].el),THREE.MathUtils.degToRad(a.az)));
-  document.querySelectorAll('#camView button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.v===i))); }
+  updateViewButtons(); }
 function cycleView(){ tutorialEvent('view'); setView((viewIdx+1)%VIEWS.length); }
 function focusSelected(){ if(!selected||!selected.alive) return; const d=camera.position.clone().sub(controls.target); flyTo(selected.pos,d,Math.min(d.length(),120)); }
 /* view angle: one spring stick turns and tilts the camera; arrow keys do the same. */
@@ -234,9 +254,6 @@ function tap(x,y,cmdOnly=false,queue=false,labelTarget=null){
     }
   }
   if(op.ground&&!deploying&&['deploy','plan'].includes(groundWorkAiming)){const p=groundAt(x,y);if(p)groundPlanTap(p);return;}
-  if(op.ground&&!deploying&&groundWorkAiming==='move'){
-    const hit=groundAt(x,y);if(hit){groundWorkAiming=null;groupOrder({type:'move',dest:hit,queue});groundHud();}return;
-  }
   if(op.ground&&groundSupplyAiming){const {best}=pick(x,y),target=labelTarget||best;if(target)groundSupplyCommand(orderTargets(),target);groundHud();return;}
   if(op.ground&&groundWorkAiming==='bridge'){
     const hit=groundAt(x,y);if(hit)groundBridgeCommand(orderTargets(),hit);return;

@@ -174,7 +174,7 @@ function groundAirPatrolCreate(keys,members,previous=null){
  const route=previous&&keys===previous.keys?previous.route:groundAirPatrolRoute(keys);
  if(!route)return null;
  const mission={keys:new Set(keys),members:[...members],route,slots:new Map(),elapsed:previous?.elapsed||0,
-  color:previous?.color||null,npc:previous?.npc||false};
+  color:previous?.color||null,npc:previous?.npc||false,defend:previous?.defend||false};
  // 機種ごとの最低速〜最高速に共通部分がある隊は、同じ基準速度で周回する。
  const rules=groundRuleSet().airCombat,groups=[];
  const cruiseOf=f=>groundRulesFor(f).airCombat.cruiseKmSec[f.groundKind]*GROUND_SCALE;
@@ -232,13 +232,14 @@ function groundAirPatrolReady(f){
  return f.groundAirPatrol&&!f.groundAirState&&!f.order&&!f.groundBombRun&&!f.groundAreaSalvo&&!f.groundVolley;
 }
 function groundAirPatrolInside(mission,p){return mission.keys.has(groundAirSectorAt(p)?.key);}
+function groundAirPatrolStrict(f){return f.groundAirPatrol?.defend||f.stance!=='engage';}
 function groundAirPatrolTarget(f,t,previous){
  const mission=f.groundAirPatrol,rules=groundRuleSet().airCombat;
  if(!mission||f.groundKind==='supportAircraft'||!groundSeenBy(f.team,t))return false;
  const inside=groundAirPatrolInside(mission,t.pos),air=groundUsesAirRange(f,t);
  if(!air)return f.groundKind==='attack'&&inside;
  const max=rules.patrol.chaseKm*GROUND_SCALE;
- if(f.stance==='engage'){
+ if(!groundAirPatrolStrict(f)){
   if(groundAirPatrolDistance(mission.route,t.pos)>max)return false;
  }else if(!inside)return false;
  if(t===previous)return true;
@@ -247,7 +248,7 @@ function groundAirPatrolTarget(f,t,previous){
 }
 function groundAirPatrolFightSpace(f,t,space){
  const mission=f.groundAirPatrol,rules=groundRuleSet().airCombat;
- const strict=f.stance!=='engage',max=rules.patrol.chaseKm*GROUND_SCALE;
+ const strict=groundAirPatrolStrict(f),max=rules.patrol.chaseKm*GROUND_SCALE;
  // 区画内部では外周からの距離、外部では負の距離を採る。穴のある範囲にも対応する。
  const strictEdges=strict?[...mission.keys].flatMap(key=>{
   const {corners,neighbors}=groundAirSectorGrid().cells.get(key);
@@ -369,25 +370,27 @@ function groundAirPatrolToggle(){
 }
 function groundAirPatrolTap(p){
  const draft=groundAirPatrolDraft,sector=groundAirSectorAt(p);
- if(!draft||!sector)return;
+ if(!draft||!sector||over||deploying)return;
  const keys=new Set(draft.keys),limit=groundAirPatrolLimit(draft.units);
  if(keys.has(sector.key))keys.delete(sector.key);
  else keys.add(sector.key);
  if(keys.size>limit)draft.message=limit+'区画まで選べます';
  else if(keys.size&&groundAirPatrolConnected(keys).size!==keys.size)draft.message='辺でつながる区画を選んでください';
- else {draft.keys=keys;draft.message='';}
+ else{
+  const units=groundAirPatrolUnits(draft.units);
+  if(!keys.size){
+   if(units.length){
+    saveUndo(units);npcAutoPlayer(units);
+    groundAirPatrolRemove(units);
+   }
+   draft.keys=keys;draft.mission=null;draft.message='';
+  }else{
+   const mission=groundAirPatrolCommand(keys,units,draft.mission);
+   if(mission){draft.keys=new Set(mission.keys);draft.mission=mission;draft.message='';}
+   else draft.message='この範囲には巡回経路を作れません';
+  }
+ }
  groundHud();
-}
-function groundAirPatrolApply(){
- const draft=groundAirPatrolDraft;
- if(!draft||over||deploying||!draft.keys.size)return;
- const units=groundAirPatrolUnits(draft.units);
- if(groundAirPatrolCommand(draft.keys,units,draft.mission)){
-  const editing=groundEditReturn;
-  groundClearAiming();
-  if(editing)groundWorkAiming='edit';
-  groundPlanReport('巡回を開始します');
- }else{draft.message='この範囲には巡回経路を作れません';groundHud();}
 }
 function groundAirPatrolDetach(f){
  if(!f?.groundAirPatrol||f.team!==0||!f.alive)return false;
@@ -449,9 +452,8 @@ function groundAirPatrolHud(list){
  panel.hidden=!draft;
  if(draft){
   const status=document.getElementById('groundAirPatrolStatus');
-  const value='区画 '+draft.keys.size+'/'+groundAirPatrolLimit(draft.units)+'（Escで取消）'+(draft.message?'　'+draft.message:'');
+  const value='区画 '+draft.keys.size+'/'+groundAirPatrolLimit(draft.units)+'（Escで終了）'+(draft.message?'　'+draft.message:'');
   if(status.textContent!==value)status.textContent=value;
-  document.getElementById('groundAirPatrolApply').disabled=!draft.keys.size;
  }
  return (button.hidden?0:51)+(back.hidden?0:51);
 }
@@ -522,5 +524,4 @@ function groundAirPatrolReset(){
  for(const f of fleets||[])if(f.groundAirPatrol){f.groundAirPatrol=null;f.groundAirPatrolRecallTarget=null;f.groundAirPatrolReturning=false;}
 }
 document.getElementById('groundAirPatrol')?.addEventListener('click',groundAirPatrolToggle);
-document.getElementById('groundAirPatrolApply')?.addEventListener('click',groundAirPatrolApply);
 document.getElementById('groundAirPatrolReturn')?.addEventListener('click',()=>groundAirPatrolRecall());

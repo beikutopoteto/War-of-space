@@ -59,17 +59,39 @@
 
 <div id="alt" class="hud" hidden aria-label="高度">
   <span class="cap eye">ALT<span>高度</span></span>
+  <div id="groundAltTabs" role="tablist" aria-label="地上パネルの切り替え" hidden>
+    <button type="button" role="tab" id="groundTabOps" data-ground-alt-tab="ops" aria-selected="true" aria-controls="groundAlt">地上の操作</button>
+    <button type="button" role="tab" id="groundTabTerrain" data-ground-alt-tab="terrain" aria-selected="false" aria-controls="groundTerrainTab">地形</button>
+  </div>
   <details id="groundAlt" open hidden><summary>地上の操作</summary>
     <div>命令 <span id="groundSelected">部隊を選択</span></div>
     <div class="band-buttons" id="groundCommand" role="group" aria-label="選択部隊の高度"><button data-band="ground">地上</button><button data-band="low">低</button><button data-band="high">高</button></div>
     <div id="groundBandStatus" aria-live="polite"></div>
     <div id="groundStrikeStatus" aria-live="polite"></div>
     <div id="groundPlanStatus"></div>
-    <div id="groundAirPatrolControls" hidden><span id="groundAirPatrolStatus" role="status"></span> <button id="groundAirPatrolApply" type="button">確定</button></div>
+    <div id="groundAirPatrolControls" hidden><span id="groundAirPatrolStatus" role="status"></span></div>
     <div id="groundTransportStatus" aria-live="polite"></div>
     <details><summary>補給網</summary><small id="groundSupplyStatus"></small></details>
     <div>表示</div><div class="band-buttons" id="groundView" role="group" aria-label="高度の表示"><button data-band="all" aria-pressed="true">全部</button><button data-band="ground">地上</button><button data-band="low">低</button><button data-band="high">高</button></div>
   </details>
+  <div id="groundTerrainTab" role="tabpanel" aria-labelledby="groundTabTerrain" hidden>
+    <div class="gt-head"><span class="gt-title">地形マップ</span><span class="gt-sub">地点情報</span></div>
+    <div id="groundTerrainMapWrap">
+      <canvas id="groundTerrainBase" width="210" height="158"></canvas>
+      <canvas id="groundTerrainOverlay" width="210" height="158" aria-label="地形マップ（クリックで視点移動、カーソルで地点情報）"></canvas>
+    </div>
+    <div class="gt-key">
+      <span><i class="gt-k-cam"></i>視野枠</span>
+      <span><i class="gt-k-ally"></i>自軍</span>
+      <span><i class="gt-k-enemy"></i>視認敵</span>
+      <span><i class="gt-k-site">A</i>拠点</span>
+    </div>
+    <div id="groundTerrainContourNote" class="gt-contour-note"></div>
+    <div id="groundTerrainInfo" class="gt-info" aria-live="polite">
+      <div class="gt-info-idle">地図にカーソルを載せると地点情報を表示</div>
+    </div>
+    <div id="groundTerrainLegend" class="gt-legend"></div>
+  </div>
   <button id="altUp" aria-label="高度を上げる">▲</button>
   <div id="altTrack" tabindex="0" role="slider" aria-label="移動先の高度" aria-valuemin="-60" aria-valuemax="60" aria-valuenow="0"><span class="zero"></span><span id="altKnob"></span></div>
   <button id="altDn" aria-label="高度を下げる">▼</button>
@@ -86,7 +108,6 @@
   <div class="command-row">
     <span class="command-group">共有</span>
     <div class="command-common" role="group" aria-label="共有命令">
-      <button data-command-icon="move" id="groundMove" title="移動" aria-pressed="false">移動</button>
       <button data-command-icon="deploy" id="groundDeploy" title="前線：線の両端をクリックか、ドラッグで曲線を引き、前の側を指定" aria-pressed="false" disabled>前線</button>
       <button data-command-icon="plan" id="groundPlan" title="進撃計画：線の両端をクリックか、ドラッグで曲線を引き、前の側をクリック。実行で開始" aria-pressed="false" disabled>進撃計画</button>
       <button data-command-icon="execute" id="groundExecute" title="選択部隊の進撃計画を実行" disabled>実行</button>
@@ -94,11 +115,10 @@
         <button data-command-icon="edit" id="groundEdit" title="前線・侵攻線の編集・統合・削除を開く" aria-pressed="false" aria-expanded="false" aria-controls="groundEditModes" disabled>編集・削除</button>
         <div id="groundEditModes" role="group" aria-label="前線と進撃計画の操作" hidden>
           <button type="button" data-edit-mode="edit" title="クリックした線を引き直す。隊ごとの経路も編集できる" aria-pressed="true">編集</button>
-          <button type="button" data-edit-mode="merge" title="移す隊の前線、統合先の前線の順にクリック" aria-pressed="false">統合</button>
+          <button type="button" data-edit-mode="merge" title="選択中の隊を前線へ入れる、または移す隊の前線→統合先の前線の順にクリック" aria-pressed="false">統合</button>
           <button type="button" data-edit-mode="delete" title="線をクリックで削除、所属する部隊をクリックで前線から外す" aria-pressed="false">削除</button>
         </div>
       </div>
-      <button data-command-icon="hold" id="groundHold" title="停止・防衛">停止・防衛</button>
     </div>
     <span class="command-divider" aria-hidden="true"></span><span class="command-group">固有</span>
     <div id="groundUniqueCommands" role="group" aria-label="兵科固有命令">
@@ -162,6 +182,8 @@
 <link rel="stylesheet" href="prep.css">
 <script src="data/ships.js"></script>
 <script src="data/bonuses.js"></script>
+<script src="data/briefing-mideast.js"></script>
+<script src="data/briefing-gulf-war-3.js"></script>
 <script src="data/operations.js"></script>
 <script src="data/tech.js"></script>
 <script src="data/earth.js"></script>
@@ -200,6 +222,7 @@
 <script src="battle/ground-supply.js"></script>
 <script src="battle/ground-naval.js"></script>
 <script src="battle/ground.js"></script>
+<script src="battle/ground-map.js"></script>
 <script src="battle/ground-drone.js"></script>
 <script src="battle/ground-script.js"></script>
 <script src="battle/npc-core.js"></script>

@@ -115,7 +115,7 @@ function groundBuildRoster(mk){
     /* 旅団・大隊の全隊の自動交戦/命令優先（宇宙の戦区軍の「全自動／全命令」と同じ。ユーザーの指示 2026-11-21） */
     const stance=document.createElement('button');stance.className='st rgStance';stance.title=item.name+'の全隊の自動交戦/命令優先をまとめて切り替える';
     stance.onclick=()=>{const m=groundStanceMembers(level,item.id);if(m.length)applyStance(m,m.every(f=>f.stance==='evade')?'engage':'evade',item.name+' 全隊');};
-    head.append(fold,pick,meters,disband,stance,groundPlanRosterSwatch(level,item));node.append(head);parent.append(node);groundRosterNodes.push({level,item,pick,meters,stance});
+    const swatch=groundPlanRosterSwatch(level,item);head.append(fold,pick,meters,disband,stance,swatch);node.append(head);parent.append(node);groundRosterNodes.push({level,item,pick,meters,stance,swatch});
     head.addEventListener('pointerenter',()=>showGroundSummaryTip(level,item,head));head.addEventListener('pointerleave',hideTip);
     if(item.open===false)return;
     const body=document.createElement('div');body.className='ground-rbody';node.append(body);
@@ -148,7 +148,7 @@ function groundOpenSelected(list){
 /* 方針を変えられる隊だけ（許可制の隊や、方針の命令を受け付けない隊は数えない） */
 function groundStanceMembers(level,id){return groundMembers(level,id).filter(f=>!groundPermissionOnly(f)&&groundCommandAllowed(f,'stance'));}
 function groundUpdateRoster(targets){
-  for(const {level,item,pick,meters,stance} of groundRosterNodes){const m=groundMembers(level,item.id);groundSupplyUpdateMeters(meters,m);pick.disabled=!m.length;pick.setAttribute('aria-pressed',String(!!m.length&&m.length===targets.length&&m.every(f=>targets.includes(f))));
+  for(const {level,item,pick,meters,stance,swatch} of groundRosterNodes){const m=groundMembers(level,item.id);groundPlanPaintSwatch(swatch,level,item,targets);groundSupplyUpdateMeters(meters,m);pick.disabled=!m.length;pick.setAttribute('aria-pressed',String(!!m.length&&m.length===targets.length&&m.every(f=>targets.includes(f))));
     const s=groundStanceMembers(level,item.id),ev=s.filter(f=>f.stance==='evade').length;
     stance.textContent='全'+(!s.length?'—':ev===s.length?'命令':ev?'混在':'自動');stance.dataset.st=s.length&&ev===s.length?'evade':ev?'mixed':'engage';stance.disabled=!s.length;}
   const [battalion,brigade,count]=rosterEl.querySelector('.gnew').children;
@@ -409,6 +409,7 @@ function groundConfigure(active){
   groundSites.forEach(s=>s.el.remove()); groundSites=[]; groundTerritory=null;
   document.getElementById('alt').classList.toggle('ground-alt',active);
   document.getElementById('groundAlt').hidden=!active;
+  if(typeof groundMapConfigure==='function')groundMapConfigure(active);
   document.querySelectorAll('#groundView button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.band==='all')));
 }
 document.querySelectorAll('#groundCommand button').forEach(b=>b.addEventListener('click',()=>groundSetBand(orderTargets(),b.dataset.band)));
@@ -2590,6 +2591,7 @@ function groundInit(){
   groundFirstContact=false;
   groundFxReset();
   groundVisuals=new THREE.Group(); groundVisuals.scale.setScalar(1/GROUND_SCALE); groundBoard.add(groundVisuals);
+  groundSeaTrafficInit();
   for(const f of fleets)groundInitUnit(f);
   // 見本と同じ薄い格子。地表の起伏と同じ高さを足し、盤の輪郭内だけに置く。
   const dims=groundDimensions(),span=Math.max(dims.widthWorld,dims.heightWorld),gap=Math.max(groundRules().gridStep,span/48),segment=Math.max(1.6,span/192);
@@ -2647,6 +2649,7 @@ function groundDraw(realDt,mix=1){
   if(groundRealtimeVisuals)groundVisualTick(realDt??0);
   groundDrawMix=mix;
   const now=mix===1?gameSec:groundDrawStepStart+(gameSec-groundDrawStepStart)*mix;
+  groundSeaTrafficDraw(now);
   const picked=orderTargets(),plumes=[];
   const animationTime=groundRealtimeVisuals?groundVisualSec:now;
   groundFxPlumesUsed=0;
@@ -2748,6 +2751,7 @@ function groundDraw(realDt,mix=1){
   if(typeof groundPlanDraw==='function')groundPlanDraw();
   if(typeof groundAirPatrolDraw==='function')groundAirPatrolDraw();
   if(typeof groundAreaDraw==='function')groundAreaDraw();
+  if(typeof groundMapDraw==='function')groundMapDraw();
 }
 const GROUND_FRONTLINE_KINDS=new Set(['infantry','heavyInfantry','commando','mechanicalAssault','vehicle','apc','was']);
 const GROUND_REAR_KINDS=new Set(['supply','artillery','guidedRocket','mobileAA','engineer']);
@@ -3474,10 +3478,6 @@ function groundWasCommandHud(list){
 }
 function groundCommandBarHud(list){
   if(typeof groundPlanHud==='function')groundPlanHud(list);
-  const canMove=list.some(f=>!f.locked&&!f.embarked&&groundCommandAllowed(f,'move'));
-  document.getElementById('groundMove').disabled=!canMove||over;
-  document.getElementById('groundMove').setAttribute('aria-pressed',String(groundWorkAiming==='move'));
-  document.getElementById('groundHold').disabled=!canMove||over;
   const kinds=list.map(f=>f.groundKind), carries=list.some(f=>f.embarked||f.groundPassenger||groundLandingShip(f));
   // 搭乗は、今乗れる相手がいる中隊だけ（戦車は岸の揚陸艦がいるときだけ。groundBoardTargets）。
   const flight=groundWasCommandHud(list);
@@ -3504,10 +3504,6 @@ function groundWasPlayerToggle(){
   }
   groundClearAiming();groundHud();
 }
-document.getElementById('groundMove').addEventListener('click',()=>{
-  const aiming=groundWorkAiming!=='move';
-  groundClearAiming();groundWorkAiming=aiming?'move':null;groundHud();
-});
 function groundHoldCommand(){
   const list=orderTargets().filter(f=>!f.locked&&!f.embarked&&groundCommandAllowed(f,'move'));
   if(!list.length||over)return;
@@ -3517,7 +3513,6 @@ function groundHoldCommand(){
   for(const f of list){if(f.groundDrone)f.groundDrone.npc=false;groundFrontDefend(f);}
   groundClearAiming();groundHud();updateRoster();
 }
-document.getElementById('groundHold').addEventListener('click',groundHoldCommand);
 document.getElementById('groundCommandExpand').addEventListener('click',e=>{
   const button=e.currentTarget,expanded=button.getAttribute('aria-expanded')!=='true';
   button.setAttribute('aria-expanded',String(expanded));

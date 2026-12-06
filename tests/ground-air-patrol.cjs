@@ -187,12 +187,15 @@ function nodeChecks(){
   enemy.groundVisible[0]=false;enemy.everSeen=true;
   return groundAirPatrolLayers([own]).map(l=>l.style).join()==='own';
  `);
- check('敵指揮官は拠点の近くに巡回を割り当て、支援機に自動爆撃を出さない',`
+ check('敵の戦闘機と支援機は所属する組の地上部隊の上を巡回し、支援機は自動爆撃しない',`
   const f=patrolUnit('fighter',23,18,1),g=patrolUnit('supportAircraft',25,18,1);
+  const land=patrolUnit('infantry',18,18,1);
   op.npc={1:{doctrine:'republic',level:'standard'}};
-  const c={team:1},sit={units:[{id:f.id},{id:g.id}],zones:[{id:'H',base:'own',owner:'own',x:32,z:18}]};
-  npcGroundPatrol(c,sit,{tasks:[]});patrolAirOnly(f,g);
-  return [f,g].every(u=>u.groundAirPatrol?.npc&&groundAirPatrolInside(u.groundAirPatrol,groundPoint(32,18))&&
+  const c={team:1},sit={zones:[{id:'H',base:'own',owner:'own',x:42,z:18}]};
+  const group={id:1,unitIds:new Set([f.id,g.id,land.id]),target:'H',plan:{tasks:[]}};
+  npcGroundPatrolGroups(c,sit,[group]);patrolAirOnly(f,g);
+  return [f,g].every(u=>u.groundAirPatrol?.npc&&groundAirPatrolInside(u.groundAirPatrol,land.pos)&&
+    !groundAirPatrolInside(u.groundAirPatrol,groundPoint(42,18))&&
     groundAirPatrolValid(u.groundAirPatrol.keys,[u])&&!u.order&&!u.groundBombRun);
  `);
  return rows;
@@ -265,17 +268,23 @@ async function checkGroundAirPatrol(page,check){
   if(!point)throw new Error('巡回のクリック先が隠れている '+name);
   await page.mouse.click(point.x,point.y);
  };
+ const noApplyBtn=await page.locator('#groundAirPatrolApply').count()===0;
  await page.locator('#groundAirPatrol').click();
  await cell('B2');
+ const startedImmediately=await page.evaluate(()=>window.__patrolUnits.fighter.groundAirPatrol?.keys.size===1);
  await cell('A1');
  const rejected=(await page.locator('#groundAirPatrolStatus').textContent()).includes('辺でつながる');
  await cell('B1');
- await page.locator('#groundAirPatrolApply').click();
+ const addedImmediately=await page.evaluate(()=>window.__patrolUnits.fighter.groundAirPatrol?.keys.size===2);
+ await cell('B1');
+ const removedImmediately=await page.evaluate(()=>window.__patrolUnits.fighter.groundAirPatrol?.keys.size===1);
+ await cell('B1');
+ await page.keyboard.press('Escape');
  await frame();
  const marked=await grid.locator('.patrol-map-own[data-sector="B2"]').count()===1&&
   await grid.locator('.patrol-map-own[data-sector="B1"]').count()===1;
  const assigned=await page.evaluate(()=>window.__patrolUnits.fighter.groundAirPatrol?.keys.size===2&&!groundWorkAiming);
- check(rejected&&marked&&assigned,'航空巡回の実画面: 巡回ボタンで辺続きの区画を指定して確定');
+ check(noApplyBtn&&startedImmediately&&rejected&&addedImmediately&&removedImmediately&&marked&&assigned,'航空巡回の実画面: 確定ボタンなしでマスを押すだけで即座に巡回を開始・追加・解除');
 
  await page.locator('#groundEdit').click();
  await page.locator('[data-edit-mode="merge"]').click();

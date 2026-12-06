@@ -170,5 +170,5 @@
 
 | 作戦 | 状態 | 場所 |
 |---|---|---|
-| 第二章 第1節「ホルムズ撤退」（gulfWar3） | ゲームに入れた（2026-12-02）。戦域の俯瞰の枚はまだ（後で足す） | `docs/chapter2.md` 6.、`data/operations.js`、`prep.js`、`prep.css` |
+| 第二章 第1節「ホルムズ撤退」（gulfWar3） | `mapStyle: 'front'`（俯瞰3枚＋作戦5枚）に更新済み（2026-12-06） | `docs/chapter2.md` 6.、`data/briefing-mideast.js`、`data/briefing-gulf-war-3.js`、`data/operations.js`、`prep.js` |
 | 第二章 第2節（バグダッドの奪還、案） | 案の見本を作る（2026-12-05） | `docs/chapter2.md` |

@@ -8,10 +8,11 @@ function commandIconCases(){
    const title=b.title;
    const troop=fleets.find(f=>f.team===0&&f.groundKind==='infantry');select(troop);
    b.click();const board=groundWorkAiming==='board';b.click();
-   document.getElementById('groundMove').click();const move=groundWorkAiming==='move';
-   groundWorkAiming=null;const dest=troop.pos.clone().add(new THREE.Vector3(1,0,0));groupOrder({type:'move',dest});
-   document.getElementById('groundHold').click();const hold=!troop.order&&troop.queue.length===0;
-   const modes=[()=>{groundWorkAiming='board';},()=>{groundWorkAiming='bridge';},()=>{groundWorkAiming='move';},()=>{groundStrikeAiming=true;},()=>{groundSupplyAiming=true;}];
+   const noMoveHold=!document.getElementById('groundMove')&&!document.getElementById('groundHold');
+   const dest=troop.pos.clone().add(new THREE.Vector3(1,0,0));groupOrder({type:'move',dest});
+   const moveOrdered=troop.order?.type==='move';
+   groundHoldCommand();const hold=!troop.order&&troop.queue.length===0;
+   const modes=[()=>{groundWorkAiming='board';},()=>{groundWorkAiming='bridge';},()=>{groundStrikeAiming=true;},()=>{groundSupplyAiming=true;}];
    const cleared=modes.every(arm=>{arm();select(troop);return !groundWorkAiming&&!groundStrikeAiming&&!groundSupplyAiming;});
    const carrier=fleets.find(f=>f.team===0&&f.groundKind==='apc');
    select(troop);tap(0,0,false,false,carrier);
@@ -40,12 +41,29 @@ function commandIconCases(){
    const svg=document.querySelector('#groundStrike svg'),r=svg.getBoundingClientRect();
    const shared=['deploy','plan'].every(id=>!document.querySelector(`[data-command-icon="${id}"]`).disabled)&&document.getElementById('groundExecute').disabled;
    const left=!!document.querySelector('#groundView button')&&!document.getElementById('groundAlt').hidden;
-   return {directBoard,cleared,friendSelect,cancelled,tankHidden,troopShown,lit,unlit,buttonSize:[document.getElementById('groundMove').getBoundingClientRect().width,document.getElementById('groundMove').getBoundingClientRect().height],identical,board,move,hold,expanded,collapsed,shared,left,ratio:r.width/r.height,size:[r.width,r.height],title,bar:!document.getElementById('groundCommandBar').hidden};
+   // 視点ボタンの角度自動切替と真上付近のWASD（地上戦）
+   setAngles(45,24);controls.update();syncViewFromAngle();
+   const vOblique=document.getElementById('cv0').getAttribute('aria-pressed')==='true';
+   setAngles(45,75);controls.update();syncViewFromAngle();
+   const vTop=document.getElementById('cv1').getAttribute('aria-pressed')==='true';
+   setAngles(45,65);controls.update();syncViewFromAngle();
+   const vHold=document.getElementById('cv1').getAttribute('aria-pressed')==='true';
+   setAngles(45,88);controls.update();
+   const t0=controls.target.clone(), upScreen=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1).setY(0).normalize();
+   const rightScreen=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,0).setY(0).normalize();
+   panKeys.clear();panKeys.add('KeyW');panCamera(.2);const dw=controls.target.clone().sub(t0).normalize();
+   const t1=controls.target.clone();panKeys.clear();panKeys.add('KeyD');panCamera(.2);const dd=controls.target.clone().sub(t1).normalize();
+   panKeys.clear();
+   const vWasd=dw.dot(upScreen)>.99&&dd.dot(rightScreen)>.99;
+   setAngles(45,55);controls.update();syncViewFromAngle();
+   const vBack=document.getElementById('cv0').getAttribute('aria-pressed')==='true';
+   const viewAuto=vOblique&&vTop&&vHold&&vWasd&&vBack;
+   return {directBoard,cleared,friendSelect,cancelled,tankHidden,troopShown,lit,unlit,buttonSize:[document.getElementById('groundDeploy').getBoundingClientRect().width,document.getElementById('groundDeploy').getBoundingClientRect().height],identical,board,noMoveHold,moveOrdered,hold,expanded,collapsed,shared,left,viewAuto,ratio:r.width/r.height,size:[r.width,r.height],title,bar:!document.getElementById('groundCommandBar').hidden};
 
 }
 async function checkCommandIcons(page,check){
  const r=await page.evaluate(commandIconCases);
- for(const k of ['directBoard','cleared','friendSelect','cancelled','tankHidden','troopShown','lit','unlit','identical','board','move','hold','expanded','collapsed','shared','left','bar'])check(r[k],'命令アイコン: '+k);
+ for(const k of ['directBoard','cleared','friendSelect','cancelled','tankHidden','troopShown','lit','unlit','identical','board','noMoveHold','moveOrdered','hold','expanded','collapsed','shared','left','viewAuto','bar'])check(r[k],'命令アイコン: '+k);
  check(r.ratio===1.6&&r.size.join(',')==='36,22.5','命令アイコン: 実寸36×22.5・縦横比維持');
  check(r.title==='輸送車に乗車・岸の揚陸艦に乗艦','命令アイコン: 既存titleを保持');
 }

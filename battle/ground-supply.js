@@ -397,23 +397,36 @@ function groundSupplyDemand(t,r){
 }
 function groundSupplyNeeds(t,r,focus){
   return (focus?t.groundSupply<groundSupplyUnitMax(t):groundSupplyDemand(t,r))||t.groundMorale<groundMoraleUnitMax(t)*r.moraleGiveMax||
-    (!groundFlyingAircraft(t)&&t.bodies?.some(b=>b.alive&&b.missilesLeft===0))||
+    groundMissilesShort(t)||
     (t.groundKind==='was'&&t.bodies?.some(b=>b.alive&&b.groundWasArmorSpent));
 }
-function groundSupplyGiveMissiles(f,t,r){
+// ミサイルは減った分だけ足す（ユーザー決定 2026-12-07。前は弾庫が0発の車両だけに満タン）。
+function groundMissilesShort(t){
   if(groundFlyingAircraft(t)||!t.bodies)return false;
   const rounds=groundMissileCapacity(t);
-  if(!rounds)return false;
-  const cost=rounds*r.missileRefillCost;
+  return rounds>0&&t.bodies.some(b=>b.alive&&Number.isFinite(b.missilesLeft)&&b.missilesLeft<rounds);
+}
+function groundSupplyGiveMissiles(f,t,r){
+  if(!groundMissilesShort(t))return false;
+  const rounds=groundMissileCapacity(t),each=r.missileRefillCost;
   let supplied=false;
   for(const body of t.bodies){
-    if(f.groundSupply<cost)break;
-    if(!body.alive||body.missilesLeft!==0)continue;
-    body.missilesLeft=rounds;
+    if(!body.alive||!Number.isFinite(body.missilesLeft)||body.missilesLeft>=rounds)continue;
+    const n=Math.min(rounds-body.missilesLeft,each>0?Math.floor((f.groundSupply+1e-9)/each):Infinity);
+    if(n<=0)break;
+    const cost=n*each;
+    body.missilesLeft+=n;
     f.groundSupply-=cost;f.groundSupplyGiven+=cost;t.groundSupplyReceived+=cost;
     supplied=true;
   }
   return supplied;
+}
+// 補給網で本営とつながった自軍の拠点では、補給車の物資を使わずにミサイルを足す（ユーザー決定 2026-12-07。条件は仮）。
+function groundSiteRestockMissiles(f,at,r){
+  if(!at.site||at.rate<=0||at.owner!==f.team||at.contested||f.groundSupplyWait<=r.refillWait||!groundMissilesShort(f))return false;
+  const rounds=groundMissileCapacity(f);
+  for(const body of f.bodies)if(body.alive&&Number.isFinite(body.missilesLeft)&&body.missilesLeft<rounds)body.missilesLeft=rounds;
+  return true;
 }
 function groundWasRestockArmor(f){
   if(f.groundKind!=='was'||!f.bodies)return false;
@@ -816,6 +829,7 @@ function groundSupplyAfter(dt){
     const at=groundSupplyAt(f);f.groundSupplyRate=at.rate;
     const before=f.groundSupplyWait;f.groundSupplyWait=at.rate?before+dt:0;
     if(at.site&&at.rate>0&&f.groundSupplyWait>r.refillWait&&groundWasRestockArmor(f))f.groundSupplySource={site:at.site};
+    if(groundSiteRestockMissiles(f,at,r))f.groundSupplySource={site:at.site};
     const gain=Math.min(groundSupplyUnitMax(f)-f.groundSupply,r.refill*(at.site?r.siteRefill??1:1)*at.rate*Math.min(dt,Math.max(0,f.groundSupplyWait-r.refillWait)));
     f.groundSupply+=gain;netGains.set(f,gain);
     if(f.groundSupply>=groundSupplyUnitMax(f))f.groundSupplyDemand=false;

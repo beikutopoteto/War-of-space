@@ -497,6 +497,9 @@ function updateRoster(){
     f.btn.classList.toggle('evade',f.stance==='evade'); f.btn.classList.toggle('lo',hull<.3);
     if(op.ground){
       groundSupplyUpdateTile(f);
+      /* 前線に入っている隊のマスに、前線の色の枠（左端 4px の帯＋外枠 1.5px。案B、ユーザー決定 2026-12-07） */
+      const front=f.alive&&f.groundFrontOf?groundPlanFrontColor(f):'';
+      if(f.btn.dataset.front!==front){f.btn.dataset.front=front;f.btn.classList.toggle('in-front',!!front);if(front)f.btn.style.setProperty('--front',front);else f.btn.style.removeProperty('--front');}
       const stock=f.btn.querySelector('.ground-drone-stock');
       if(stock){const label=groundDroneStockText(f);if(stock.textContent!==label)stock.textContent=label;}
     }else f.btn.querySelector('.bar i').style.width=(100*hull)+'%';

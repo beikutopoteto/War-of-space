@@ -1148,36 +1148,75 @@ function npcGroundSync(c,plan,blocking=new Set()){
     for(const f of group){f.syncSpeed=slow/groundSupplySpeedFactor(f);npcGroundState.synced.add(f);}
   }
 }
-function npcGroundPatrol(c,sit,plan){
-  const air=fleets.filter(f=>f.team===c.team&&sit.units.some(u=>u.id===f.id)&&
-    groundAirPatrolAvailable(f)&&npcGroundFree(f)&&!npcAutoPlayerUnit(f)&&!f.groundAirPatrol);
-  if(!air.length)return;
+// 固定守備は持ち場、小規模軍は親指揮官、それ以外は作戦の脳の戦術組に航空隊を付ける。
+function npcGroundPatrolGroups(c,sit,plans){
+  if(typeof groundAirPatrolAvailable!=='function')return;
+  const pool=npcGroundGroupPool(c),byId=new Map(pool.map(f=>[f.id,f]));
   const home=sit.zones.find(z=>z.base==='own')||sit.zones.find(z=>z.owner==='own');
-  const frontTask=plan.tasks.find(k=>['seize','cut','hold'].includes(k.type)&&
-    k.units.some(u=>fleets.some(f=>f.id===u.id&&!groundFlyingAircraft(f))));
-  const front=sit.zones.find(z=>z.id===frontTask?.zone&&z.owner==='own')||
-    sit.zones.find(z=>z.id===frontTask?.from&&z.owner==='own');
-  const grid=groundAirSectorGrid(),{npcSectors,sectorsPerSquad}=groundRuleSet().airCombat.patrol;
-  const limit=Math.min(npcSectors,sectorsPerSquad);
-  for(const [i,f] of air.entries()){
-    const anchor=(f.groundKind==='fighter'&&i===0?home:front)||home;
-    const point=anchor?groundPoint(anchor.x,anchor.z):f.home||f.pos;
-    const distance=cell=>(cell.center.x-point.x)**2+(cell.center.z-point.z)**2;
-    const cells=[...grid.cells.values()].sort((a,b)=>distance(a)-distance(b));
-    const closest=groundAirSectorAt(point);
-    if(closest)cells.unshift(...cells.splice(cells.indexOf(closest),1));
-    for(const cell of cells){
-      const keys=[cell.key];
-      for(const key of keys){
-        if(keys.length>=limit)break;
-        const neighbors=grid.cells.get(key).neighbors.map(k=>grid.cells.get(k)).filter(c=>c&&!keys.includes(c.key));
-        neighbors.sort((a,b)=>distance(a)-distance(b));
-        keys.push(...neighbors.slice(0,limit-keys.length).map(c=>c.key));
-      }
-      let mission=null;
-      for(let n=keys.length;n>0&&!mission;n--)mission=groundAirPatrolCreate(new Set(keys.slice(0,n)),[f]);
+  const land=f=>f&&groundSupplyLand(f)&&!f.embarked;
+  const groups=plans.map(({id,unitIds,target,plan})=>{
+    const units=[...unitIds].map(id=>byId.get(id)).filter(land);
+    const onGround=units.filter(f=>!groundWasFlying(f));
+    const center=npcGroundGroupCenter(onGround.length?onGround:units);
+    const front=plan.tasks.find(k=>['seize','fix','cut','hold'].includes(k.type)&&k.units.some(u=>land(byId.get(u.id))));
+    const zone=sit.zones.find(z=>z.id===(target??front?.zone));
+    return {id,unitIds,land:units.length>0,center:units.length?groundPoint(center.x,center.z):null,
+      objective:zone?groundPoint(zone.x,zone.z):null};
+  });
+  const groundGroups=groups.filter(g=>g.land);
+  const previous=c.airGroups;
+  c.airGroups=new Map();
+  const coverage=new Map();
+  for(const f of pool){
+    const aircraft=groundAirPatrolAvailable(f);
+    if(!aircraft&&f.groundKind!=='scout')continue; // ドローンは母隊と同じ組に付く。
+    const member=groundGroups.find(g=>g.unitIds.has(f.id));
+    const prior=groundGroups.find(g=>g.id===previous?.get(f.id)?.id);
+    const origin=f.home||f.pos;
+    let group=member||prior;
+    if(!group){
+      const sameKind=coverage.get(f.groundKind);
+      const uncovered=groundGroups.filter(g=>!sameKind?.has(g.id));
+      const candidates=uncovered.length?uncovered:groundGroups;
+      group=candidates.reduce((best,g)=>!best||groundDistanceTo({pos:origin},{pos:g.center})<
+        groundDistanceTo({pos:origin},{pos:best.center})?g:best,null)||groups[0];
+    }
+    if(group){
+      c.airGroups.set(f.id,group);
+      if(!coverage.has(f.groundKind))coverage.set(f.groundKind,new Set());
+      coverage.get(f.groundKind).add(group.id);
+    }
+    if(!aircraft||!npcGroundFree(f)||f.groundAirPatrol&&!f.groundAirPatrol.npc)continue;
+    const center=group?.center||(home?groundPoint(home.x,home.z):origin);
+    const defend=c.allyOnly&&c.cfg?.fixedHold&&f.groundKind==='fighter';
+    npcGroundPatrol(f,center,group?.objective,!!defend);
+  }
+}
+function npcGroundPatrol(f,center,objective,defend=false){
+  const previous=f.groundAirPatrol,grid=groundAirSectorGrid();
+  const point=f.groundKind==='attack'&&objective?objective:center;
+  const primary=groundAirSectorAt(point),target=objective&&groundAirSectorAt(objective);
+  // 固定守備の戦闘機は、担当する地上部隊の上空1区画で迎撃する。
+  const limit=defend?1:Math.min(groundRuleSet().airCombat.patrol.npcSectors,groundAirPatrolLimit([f]));
+  const distance=cell=>(cell.center.x-point.x)**2+(cell.center.z-point.z)**2;
+  const cells=[...grid.cells.values()].sort((a,b)=>distance(a)-distance(b));
+  if(primary)cells.unshift(...cells.splice(cells.indexOf(primary),1));
+  for(const cell of cells){
+    const neighbors=cell.neighbors.map(k=>grid.cells.get(k)).filter(Boolean).sort((a,b)=>distance(a)-distance(b));
+    const adjacent=limit>1&&target&&cell.neighbors.includes(target.key)?target:null;
+    // 目標が隣の区画なら同じ周回に含める。盤端で周回が入らない場合も隣の区画を試す。
+    const choices=adjacent?[[cell,adjacent],[cell]]:[[cell]];
+    if(limit>1)for(const neighbor of neighbors)if(neighbor!==adjacent)choices.push([cell,neighbor]);
+    for(const choice of choices){
+      const keys=new Set(choice.map(s=>s.key));
+      if(previous?.defend===defend&&previous.keys.size===keys.size&&[...keys].every(k=>previous.keys.has(k)))return;
+      const mission=groundAirPatrolCreate(keys,[f],previous);
       if(!mission)continue;
-      groundClearOrders(f);mission.npc=true;groundAirPatrolAttach(mission);break;
+      if(!previous)groundClearOrders(f);
+      mission.npc=true;
+      mission.defend=defend;
+      groundAirPatrolAttach(mission);
+      return;
     }
   }
 }
@@ -1372,7 +1411,6 @@ function npcGroundMobileOrder(f,command){
   modes.set(f.id,mode);last.set(f.id,dest.clone());
 }
 function npcGroundApply(c,sit,plan){
-  if(typeof groundAirPatrolAvailable==='function')npcGroundPatrol(c,sit,plan);
   for(const [id] of npcGroundState.holds){
     const f=fleets.find(f=>f.id===id);
     if(f?.team===c.team&&npcGroundInCommand(c,f))npcGroundState.holds.delete(id);
@@ -1434,7 +1472,8 @@ function npcGroundApply(c,sit,plan){
       if(k.type!=='refit')npcGroundState.refit?.delete(f.id);
       if(f.groundKind==='scout'&&typeof groundDroneNpc==='function'&&!['refit','retire'].includes(k.type)){
         const contacts=groundDroneNpcContacts(f),aim=npcGroundScoutAim(f,k,z,contacts);
-        scouts.set(f,{contacts,aim});
+        const group=(c.parent||c).airGroups?.get(f.id);
+        scouts.set(f,{contacts,aim:aim||group?.center});
         if(f.groundDroneSlots?.some(s=>s.drone?.groundDrone.npc))continue; // 回収まで母隊は停止
         if(aim&&!special){
           const post=f.npcGroundScoutPost;
@@ -1855,14 +1894,19 @@ function npcGroundGroupStep(c){
   const fixed=c.allyOnly&&c.cfg.fixedHold&&(groundScriptIntent(c.team)||c.cfg?.intent)?.type==='hold';
   if(fixed){
     const sit=npcGroundSituation(c),plan=npcGroundFixedHold(c,sit);
-    npcIssuing=true;try{npcGroundApply(c,sit,plan);}finally{npcIssuing=false;}
+    const groups=plan.tasks.map(k=>({id:k.key,unitIds:new Set(k.units.map(u=>u.id)),target:k.zone,plan:{tasks:[k]}}));
+    npcIssuing=true;try{npcGroundPatrolGroups(c,sit,groups);npcGroundApply(c,sit,plan);}finally{npcIssuing=false;}
     return;
   }
   npcGroundSyncGroups(c);
   if(c.groups.length<=1&&(!c.groups[0]||c.groups[0].commander===c)){
     const sit=npcGroundSituation(c),start=performance.now(),plan=npcThink(c,sit),ms=performance.now()-start,m=npcGroundState.timings;
     m.count++;m.total+=ms;m.max=Math.max(m.max,ms);npcAllyCommunicate(npcGroundState,c,sit,plan);
-    npcIssuing=true;try{npcGroundApply(c,sit,plan);}finally{npcIssuing=false;}
+    npcIssuing=true;
+    try{
+      npcGroundPatrolGroups(c,sit,c.groups.map(bg=>({...bg,plan})));
+      npcGroundApply(c,sit,plan);
+    }finally{npcIssuing=false;}
     return;
   }
   const fullSit=npcGroundSituation(c),start=performance.now();
@@ -1877,7 +1921,10 @@ function npcGroundGroupStep(c){
   const merged=npcGroundMergePlans(c,plans);
   npcAllyCommunicate(npcGroundState,c,fullSit,merged);
   npcIssuing=true;
-  try{for(const {cmd,sit,plan} of plans)npcGroundApply(cmd,sit,plan);}
+  try{
+    npcGroundPatrolGroups(c,fullSit,plans.map(({bg,plan})=>({...bg,plan})));
+    for(const {cmd,sit,plan} of plans)npcGroundApply(cmd,sit,plan);
+  }
   finally{npcIssuing=false;}
 }
 function npcGroundStep(){

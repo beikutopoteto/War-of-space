@@ -27,6 +27,7 @@ const {nodeChecks:npcSimChecks}=require('./npc-sim.cjs');
 const {nodeChecks:npcGroundChecks,checkNpcGround,checkNpcAuto}=require('./npc-ground.cjs');
 const { checkGroundDrill } = require('./ground-drill.cjs');
 const { checkCommandIcons } = require('./command-icons.cjs');
+const { checkGroundTerrainMap } = require('./ground-terrain-map.cjs');
 const { checkGroundFixes } = require('./ground-fixes.cjs');
 const { crossingCases } = require('./ground-path.cjs');
 const {nodeChecks:groundControlChecks}=require('./ground-controls.cjs');
@@ -376,6 +377,7 @@ function check(ok, label, detail = '') {
     await checkGroundSea(page, check);
     await checkGroundLanding(page, check);
     await checkGroundSupply(page, check);
+    await checkGroundTerrainMap(page, check);
     }
     if (on('npc')) {
     await groundPage();
@@ -865,6 +867,26 @@ function check(ok, label, detail = '') {
     const view = await page.evaluate(() => getAngles());
     check(Math.round(view.az) === 60 && view.el > 80, '視点: 真上にしても横の角度が変わらない', `横${Math.round(view.az)}° 縦${Math.round(view.el)}°`);
     await page.click('#cv0'); await page.waitForFunction(() => !camAnim, null, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(200);
+    /* auto-switch view button by elevation angle with hysteresis, and WASD matches screen directions near top-down (space battle) */
+    const viewAuto = await page.evaluate(() => {
+      setAngles(60, 24); controls.update(); syncViewFromAngle();
+      const oblique = document.getElementById('cv0').getAttribute('aria-pressed') === 'true';
+      setAngles(60, 75); controls.update(); syncViewFromAngle();
+      const top = document.getElementById('cv1').getAttribute('aria-pressed') === 'true';
+      setAngles(60, 65); controls.update(); syncViewFromAngle();
+      const hold = document.getElementById('cv1').getAttribute('aria-pressed') === 'true';
+      setAngles(60, 88); controls.update();
+      const t0 = controls.target.clone(), upS = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).setY(0).normalize();
+      const rtS = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).setY(0).normalize();
+      panKeys.clear(); panKeys.add('KeyW'); panCamera(.2); const dw = controls.target.clone().sub(t0).normalize();
+      const t1 = controls.target.clone(); panKeys.clear(); panKeys.add('KeyD'); panCamera(.2); const dd = controls.target.clone().sub(t1).normalize();
+      panKeys.clear();
+      const wasd = dw.dot(upS) > .99 && dd.dot(rtS) > .99;
+      setAngles(60, 55); controls.update(); syncViewFromAngle();
+      const back = document.getElementById('cv0').getAttribute('aria-pressed') === 'true';
+      return { oblique, top, hold, wasd, back };
+    });
+    check(viewAuto.oblique && viewAuto.top && viewAuto.hold && viewAuto.wasd && viewAuto.back, '視点: 角度で斜め・真上を自動切替し真上付近でもWASDが画面と一致', JSON.stringify(viewAuto));
     /* formation shapes put the light ships ahead and around, the heavy ones at the rear and the centre (flagship included) */
     const cls = await page.evaluate(() => {
       const by = n => fleets.find(f => f.team === 0 && f.name === n), cv = by('第3 突撃艇 打撃群'), cl = by('第2 巡洋 打撃群'), cvb = by('第4 空母航空 打撃群');
