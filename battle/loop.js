@@ -80,7 +80,7 @@ function shipGunMatrix(t,state,out){
   return out.multiply(_stC);
 }
 /* Advance all aiming states, including ships drawn as one mesh or outside the view. */
-function drawShip(f,s,key,dt,i,visible=true){
+function drawShip(f,s,key,dt,i,visible=true,drawOffset=null){
   const rig=shipRigs[key],team=colOf(f),whole=shipMeshes[team][key]; let split=false;
   if(rig&&s.turMatrix) s.turMatrix.copy(o3.matrix);
   if(rig&&(f.fireTarget||s.turMoving)){
@@ -117,12 +117,20 @@ function drawShip(f,s,key,dt,i,visible=true){
     }
   }
   if(!visible) return;
+  // Move the instances only. The turret and muzzle state also feeds the battle effects.
+  if(drawOffset) shipDrawTranslate(o3.matrix,drawOffset);
   if(!split){ if(whole.count<SHIP_MAX) whole.setMatrixAt(whole.count++,o3.matrix); return; }
   shipPartInstance(shipHullMeshes[team],key,rig.hull,whole.material,o3.matrix);
   for(let j=0;j<rig.turrets.length;j++){
-    const t=rig.turrets[j],state=s.tur[j]; shipTurretMatrix(s,t,state,_stA); turretInstance(team,t.houseId,_stA);
+    const t=rig.turrets[j],state=s.tur[j]; shipTurretMatrix(s,t,state,_stA);
+    if(drawOffset) shipDrawTranslate(_stA,drawOffset);
+    turretInstance(team,t.houseId,_stA);
     shipGunMatrix(t,state,_stA); turretInstance(team,t.gunId,_stA);
   }
+}
+function shipDrawTranslate(matrix,offset){
+  const m=matrix.elements;
+  m[12]+=offset.x; m[13]+=offset.y; m[14]+=offset.z;
 }
 /* The muzzle is evaluated only when firing, even for ships drawn as one mesh. */
 function shipMuzzle(f,s){
@@ -152,6 +160,8 @@ const GROUND_STEP_SEC=.05, GROUND_FRAME_BUDGET_MS=25, GROUND_SPEED_SAMPLE_SEC=.5
 // 高い倍速で描く回数を減らす（2026-12-04 ユーザー「両方を導入して軽く」、仮）: 4倍以上は描く間隔をあけ、残りの時間を戦闘の計算に回す
 // 描く間隔は前に描くのにかかった時間の2倍（時間の半分までを描画に使う）。毎秒30回〜10回のあいだ
 const GROUND_FAST_DRAW_SPEED=4, GROUND_FAST_DRAW_MS=33, GROUND_FAST_DRAW_MAX_MS=100, GROUND_FAST_STEP_BUDGET_MS=45;
+const SPACE_HULL_DRAW_DRIFT=1; // 仮: 艦の描画だけに使う補間の残り幅（world）
+const spaceHullDrawOffset=new THREE.Vector3();
 let groundDrawnAt=-Infinity,groundSkipElapsed=0,groundSkipDt=0,groundDrawCost=0;
 const speedActualEl=document.getElementById('speedActual');
 let groundStepRemainder=0,groundSampleReal=0,groundSampleSim=0,groundSampleLimited=false;
@@ -231,8 +241,12 @@ function drawFrame(now,elapsed,rdt,dt){
         groundGun(s,f); drawShip(f,s,shipMeshKey(f,f.shape||s.type),dt,si,!hide); continue; }
       _w.copy(s.off).applyQuaternion(_oq).add(f.pos); if(op.ground) _w.y=groundHeight(_w.x,_w.z)+.15; else _w.y+=Math.sin(time*.8+s.wob)*.35; if(lk>0&&s.sit) _w.lerp(s.sit,lk);
       s.pos.lerp(_w,dt>0?k:0);
+      // Smoothing world positions can leave a fast fleet's hulls behind its moving flag.
+      // Keep the small formation easing and bound its visible translation.
+      const drift=s.pos.distanceTo(_w),offset=drift>SPACE_HULL_DRAW_DRIFT?
+        spaceHullDrawOffset.subVectors(_w,s.pos).multiplyScalar(1-SPACE_HULL_DRAW_DRIFT/drift):null;
       o3.position.copy(s.pos); o3.lookAt(_v.copy(s.pos).add(f.heading)); if(lk>0) o3.quaternion.slerp(surfQ(f.land.up,f.heading),lk);
-      o3.scale.setScalar(SHIP_SIZE[s.type]||f.scale); o3.updateMatrix(); drawShip(f,s,shipMeshKey(f,s.type),dt,si,!hide);
+      o3.scale.setScalar(SHIP_SIZE[s.type]||f.scale); o3.updateMatrix(); drawShip(f,s,shipMeshKey(f,s.type),dt,si,!hide,offset);
     }
   }
   if(op.ground){
