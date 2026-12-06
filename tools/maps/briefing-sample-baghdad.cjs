@@ -254,7 +254,7 @@ function offset(pts,dd){return pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pt
 // 両軍で約25万（ユーザー 2026-12-06「20〜30万」）。▲は旅団・師団・軍団の3段。プレイヤーの大隊だけは一番小さい水色の▲
 const UNIT_R={'大隊':1.15,'旅団':1.5,'師団':2.1,'軍団':2.8};
 const UNIT_SIZE={'中央アジア新兵大隊':'大隊','中央アジア新兵師団':'師団','第1打撃群':'軍団','第2打撃群':'軍団','第3打撃群':'師団','バグダッド守備隊':'軍団','東岸砲兵群':'師団',
-  '第1打撃群（北の警戒）':'師団','第2打撃群（内周・南）':'師団',
+  '第1打撃群（北の警戒）':'師団','第2打撃群（内周・南）':'師団','新兵師団の一部':'旅団','敵の装甲部隊（10号線）':'旅団','敵の装甲部隊（8号線）':'旅団',
   '敵主力（市街）':'軍団','敵の機甲予備':'師団','タージの守備隊':'旅団','マフムーディーヤの守備隊':'旅団','西の救援（ファルージャ方面）':'師団','南の救援（ヒッラ方面）':'旅団'};
 const unitR=n=>UNIT_R[UNIT_SIZE[n]||'師団'];
 // 作戦の枚を JSON で渡す（第4引数）。座標は経度・緯度、area の rx・ry は km
@@ -264,7 +264,7 @@ if(process.argv[5]){
   for(const s of OJ.slides){
     // 敵の部隊の矢印（team e）は、退却（back）でも敵の矢印（点線・先の三角つき）で描く
     const items=(s.items||[]).map(it=>it.type==='arrow'?{...it,kind:it.team==='e'?'enemy':it.kind,back:it.kind==='back',pts:LL(it.pts),r:unitR(it.name)}:it.at?{...it,at:L(...it.at),...(it.type==='unit'?{r:unitR(it.name)}:{})}:it);
-    opSlides.push({...s,items});
+    opSlides.push({...s,items,...(s.lines?{lines:s.lines.map(l=>LL(l))}:{})});
   }
 }
 // 作戦開始の時の地球側の前線（北→南に引く。敵は右＝西と市街の側）。枚に front（経度・緯度の列）があればそれを使う
@@ -273,11 +273,11 @@ const FRONT0=[[44.408,33.70],[44.37,33.66],[44.33,33.672],[44.285,33.675],[44.24
 {const ps=opSlides.filter(s=>s.pocket);if(ps.length){
   const P0=LL(ps[0].pocket),cx=P0.reduce((m,p)=>m+p[0],0)/P0.length,cy=P0.reduce((m,p)=>m+p[1],0)/P0.length,R0=Math.max(...P0.map(p=>Math.hypot(p[0]-cx,p[1]-cy))),B=5;
   ps.forEach((s,k)=>{const f=1-.08*Math.min(k,4);if(k===0)return;
-    // 輪の中は f 倍、輪の外 B km までは少しずつ元へ（内周防御の隊も一緒に押し込む）
-    const m=([x,y])=>{const dx=x-cx,dy=y-cy,r=Math.hypot(dx,dy);if(!r)return [x,y];const nr=r<=R0?r*f:r<R0+B?r-R0*(1-f)*(1-(r-R0)/B):r;return [cx+dx/r*nr,cy+dy/r*nr];};
+    // 輪の中は f 倍。輪の外は動かさない（内周の隊は placeRing が輪に合わせて置く。輪の外の前線や部隊を引き寄せない）
+    const m=([x,y])=>{const dx=x-cx,dy=y-cy,r=Math.hypot(dx,dy);if(!r)return [x,y];const nr=r<=R0?r*f:r;return [cx+dx/r*nr,cy+dy/r*nr];};
     const mLL=p=>{const q=m(L(p[0],p[1]));return [q[0]/lc.kx+lc.lon0,q[1]/lc.ky+lc.lat0];};
     s.pocket=s.pocket.map(mLL);
-    s.items=(s.items||[]).map(it=>it.type==='arrow'?{...it,pts:it.pts.map(m)}:it.at&&it.type!=='area'?{...it,at:m(it.at)}:it);});}}
+    s.items=(s.items||[]).map(it=>it.type==='arrow'?{...it,pts:it.pts.map(m)}:it.at&&it.type!=='area'?{...it,at:m(it.at)}:it);if(s.lines)s.lines=s.lines.map(l=>l.map(m));});}}
 // 飛行場 F は新兵大隊が占領している（P-06 から）。輪の西の縁は F の東を 4.5 km 離れて回る（F のまわりだけ輪を東へ押す。ユーザー 2026-12-06）
 {const F=L(44.235,33.262),RF=4.5;const dens=P=>{const o=[];for(let i=0;i<P.length;i++){const A=L(...P[i]),B=L(...P[(i+1)%P.length]),n=Math.max(1,Math.ceil(Math.hypot(B[0]-A[0],B[1]-A[1])/.8));for(let k=0;k<n;k++)o.push([P[i][0]+(P[(i+1)%P.length][0]-P[i][0])*k/n,P[i][1]+(P[(i+1)%P.length][1]-P[i][1])*k/n]);}return o;};
  for(const s of opSlides.filter(s=>s.pocket))s.pocket=dens(s.pocket).map(p=>{const q=L(p[0],p[1]),dy=q[1]-F[1];if(Math.abs(dy)>=RF)return p;const xe=F[0]+Math.sqrt(RF*RF-dy*dy);if(q[0]>=xe)return p;return [xe/lc.kx+lc.lon0,p[1]];});}
@@ -290,7 +290,7 @@ function placeRing(s){
   const at=(poly,ang,off)=>{const ux=Math.cos(ang),uy=Math.sin(ang),r=hit(poly,ux,uy);return [+(cx+ux*(r+off)).toFixed(2),+(cy+uy*(r+off)).toFixed(2)];};
   const W=Math.PI,N=Math.PI/2,S=-Math.PI/2,E=0;
   const moving=new Set((s.items||[]).filter(it=>it.type==='arrow'&&it.kind!=='enemy'&&it.name).map(it=>it.name));
-  const keep=(s.items||[]).filter(it=>!(it.type==='unit'&&it.team!=='e'&&it.name!=='東岸砲兵群'));
+  const keep=(s.items||[]).filter(it=>!(it.type==='unit'&&it.team!=='e'&&it.name!=='東岸砲兵群'&&!it.keep));
   // 外周は要所の3か所: 救援が通る道（1号線・10号線・8号線）と外周の線が交わる所の 2.6 km 内側（ユーザー 2026-12-06「包囲は4つ、外周の要所には3つ」）
   // 道と線の交わる所（道を市街から外へたどって最初）。{p:交点, e:道の外向きの単位ベクトル}
   const xr=(poly,n)=>{const r=roads.find(x=>x[0]===n)[1].map(([a,b])=>L(a,b));for(let i=1;i<r.length;i++){let bt=2,bp=null;const A=r[i-1],B=r[i],ex=B[0]-A[0],ey=B[1]-A[1];
@@ -311,11 +311,14 @@ function placeRing(s){
   for(const it of s.items||[])if(it.type==='arrow'&&it.toPost){const r=add.find(x=>x[0]===it.name);if(r)it.pts=[...it.pts.slice(0,-1),r[2]];}
   // その枚で矢印で動く部隊は、矢印の始まりを前の枚の位置にそろえる
   for(const it of s.items||[])if(it.type==='arrow'&&it.name&&placeRing.last[it.name])it.pts=[placeRing.last[it.name],...it.pts.slice(1)];
+  // 部隊の持ち場から分かれて出る矢印（fromUnit: 分かれる元の部隊。ユーザー 2026-12-06「一部が分離して小さい三角に」）
+  for(const it of s.items||[])if(it.type==='arrow'&&it.fromUnit){const r=add.find(x=>x[0]===it.fromUnit);if(r)it.pts=[r[2],...it.pts.slice(1)];}
   // 持ち場から輪へ押し込む矢印（push: km）。持ち場から道に沿って中へ
   for(const it of s.items||[])if(it.type==='arrow'&&it.push){const r=add.find(x=>x[0]===it.name);if(r){const d=r[3]||[cx-r[2][0],cy-r[2][1]],l=Math.hypot(d[0],d[1])||1;it.pts=[r[2],rd([r[2][0]+d[0]/l*it.push,r[2][1]+d[1]/l*it.push])];}}
   // 前の枚で矢印で動いた部隊は、動いた先にいる
   // 最後の枚は、救援を退けて元の持ち場に戻った形（外周の要所3か所がそろう）
-  if(s!==opSlides[opSlides.length-1])for(const r of add)if(placeRing.moved[r[0]]&&!moving.has(r[0]))r[2]=placeRing.moved[r[0]];
+  // 元の持ち場へ戻すのは returnPosts の枚（作戦の予定の最後）だけ
+  if(!s.returnPosts)for(const r of add)if(placeRing.moved[r[0]]&&!moving.has(r[0]))r[2]=placeRing.moved[r[0]];
   placeRing.moved={};
   for(const [n,,a] of add)if(!moving.has(n))placeRing.last[n]=a;
   for(const it of s.items||[])if(it.type==='arrow'&&it.name&&it.kind!=='enemy'){placeRing.last[it.name]=it.pts[it.pts.length-1];if(!it.toPost&&!it.push)placeRing.moved[it.name]=it.pts[it.pts.length-1];}
@@ -428,6 +431,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
         const near=[];for(const it of s.items||[]){if(it.type==='unit'&&it.team!=='e')near.push(it.at);if(it.type==='arrow'&&it.kind!=='enemy')near.push(it.pts[it.pts.length-1]);}
         const OPT={col:'#a9e4ff',w:.6,thin:.2,tw:.66,th:.5,gap:1.7,near,R:5};
         teeth(fr,-1,OPT); if(pk) teeth(pk,1,OPT);
+        for(const l of s.lines||[]) teeth(l,-1,{...OPT,near:null});
       }
       // 友軍の計画矢印（team g）は灰色に、降下の印は描き足す
       layer.querySelectorAll('g').forEach((g,k)=>{});
@@ -517,7 +521,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
               // 決まった向き（包囲の持ち場は道に沿う）が先。退却の矢印では向きを決めない（外の敵はこちらを向く。ユーザー 2026-12-06）
               let dir=u.dir||segDir(u);
               // 近い方の前線（外周の線・内周の輪）の敵の側を向く。外周の線は進む向きの右が敵、内周の輪（左回り）は左が敵
-              if(!dir&&(s.frontLine||s.pocketLine)){let bd=7,bn=null;for(const [ln,sd] of [[s.frontLine,-1],[s.pocketLine,1]]){if(!ln)continue;for(let q=1;q<ln.length;q++){const A=ln[q-1],B=ln[q],dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy;if(!L2)continue;
+              if(!dir&&(s.frontLine||s.pocketLine)){let bd=7,bn=null;for(const [ln,sd] of [[s.frontLine,-1],[s.pocketLine,1],...(s.lines||[]).map(l=>[l,-1])]){if(!ln)continue;for(let q=1;q<ln.length;q++){const A=ln[q-1],B=ln[q],dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy;if(!L2)continue;
                 let t=((u.at[0]-A[0])*dx+(u.at[1]-A[1])*dy)/L2;t=Math.max(0,Math.min(1,t));const dd=Math.hypot(A[0]+dx*t-u.at[0],A[1]+dy*t-u.at[1]);if(dd<bd){bd=dd;const L=Math.sqrt(L2);bn=[-dy/L*sd,dx/L*sd];}}}
                 if(bn) dir=u.team==='e'?[-bn[0],-bn[1]]:bn;}
               if(!dir){let bd=1e9;for(const v of units){if((v.team==='e')===(u.team==='e'))continue;const dd=Math.hypot(v.at[0]-u.at[0],v.at[1]-u.at[1]);if(dd<bd){bd=dd;dir=[v.at[0]-u.at[0],v.at[1]-u.at[1]];}}}
