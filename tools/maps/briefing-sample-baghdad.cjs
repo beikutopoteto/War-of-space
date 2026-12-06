@@ -270,6 +270,9 @@ if(process.argv[5]){
 // 作戦開始の時の地球側の前線（北→南に引く。敵は右＝西と市街の側）。枚に front（経度・緯度の列）があればそれを使う
 const FRONT0=[[44.408,33.70],[44.37,33.66],[44.33,33.672],[44.285,33.675],[44.245,33.66],[44.237,33.645],[44.245,33.628],[44.285,33.616],[44.32,33.605],[44.33,33.59],[44.313,33.561],[44.305,33.503],[44.342,33.456],[44.346,33.42],
   [44.42,33.43],[44.47,33.415],[44.47,33.33],[44.485,33.27],[44.52,33.25],[44.50,33.23],[44.483,33.224],[44.489,33.205],[44.46,33.195],[44.425,33.19],[44.408,33.17],[44.425,33.148],[44.46,33.145],[44.52,33.15],[44.551,33.136],[44.576,33.073],[44.605,33.082],[44.646,33.026],[44.66,32.98]];
+// 飛行場 F は新兵大隊が占領している（P-06 から）。輪の西の縁は F の東を 4.5 km 離れて回る（F のまわりだけ輪を東へ押す。ユーザー 2026-12-06）
+{const F=L(44.235,33.262),RF=4.5;const dens=P=>{const o=[];for(let i=0;i<P.length;i++){const A=L(...P[i]),B=L(...P[(i+1)%P.length]),n=Math.max(1,Math.ceil(Math.hypot(B[0]-A[0],B[1]-A[1])/.8));for(let k=0;k<n;k++)o.push([P[i][0]+(P[(i+1)%P.length][0]-P[i][0])*k/n,P[i][1]+(P[(i+1)%P.length][1]-P[i][1])*k/n]);}return o;};
+ for(const s of opSlides.filter(s=>s.pocket))s.pocket=dens(s.pocket).map(p=>{const q=L(p[0],p[1]),dy=q[1]-F[1];if(Math.abs(dy)>=RF)return p;const xe=F[0]+Math.sqrt(RF*RF-dy*dy);if(q[0]>=xe)return p;return [xe/lc.kx+lc.lon0,p[1]];});}
 {const ps=opSlides.filter(s=>s.pocket);if(ps.length){
   const P0=LL(ps[0].pocket),cx=P0.reduce((m,p)=>m+p[0],0)/P0.length,cy=P0.reduce((m,p)=>m+p[1],0)/P0.length,R0=Math.max(...P0.map(p=>Math.hypot(p[0]-cx,p[1]-cy))),B=5;
   ps.forEach((s,k)=>{const f=1-.08*Math.min(k,4);if(k===0)return;
@@ -280,9 +283,6 @@ const FRONT0=[[44.408,33.70],[44.37,33.66],[44.33,33.672],[44.285,33.675],[44.24
     const mLL=p=>{const q=mR(L(p[0],p[1]));return [q[0]/lc.kx+lc.lon0,q[1]/lc.ky+lc.lat0];};
     s.pocket=s.pocket.map(mLL);
     s.items=(s.items||[]).map(it=>it.type==='arrow'?{...it,pts:it.pts.map(m)}:it.at&&it.type!=='area'?{...it,at:m(it.at)}:it);if(s.lines)s.lines=s.lines.map(l=>l.map(m));});}}
-// 飛行場 F は新兵大隊が占領している（P-06 から）。輪の西の縁は F の東を 4.5 km 離れて回る（F のまわりだけ輪を東へ押す。ユーザー 2026-12-06）
-{const F=L(44.235,33.262),RF=4.5;const dens=P=>{const o=[];for(let i=0;i<P.length;i++){const A=L(...P[i]),B=L(...P[(i+1)%P.length]),n=Math.max(1,Math.ceil(Math.hypot(B[0]-A[0],B[1]-A[1])/.8));for(let k=0;k<n;k++)o.push([P[i][0]+(P[(i+1)%P.length][0]-P[i][0])*k/n,P[i][1]+(P[(i+1)%P.length][1]-P[i][1])*k/n]);}return o;};
- for(const s of opSlides.filter(s=>s.pocket))s.pocket=dens(s.pocket).map(p=>{const q=L(p[0],p[1]),dy=q[1]-F[1];if(Math.abs(dy)>=RF)return p;const xe=F[0]+Math.sqrt(RF*RF-dy*dy);if(q[0]>=xe)return p;return [xe/lc.kx+lc.lon0,p[1]];});}
 // 包囲を固めたあと（包囲が閉じた枚の2枚目から）の地球側の部隊は、輪のまわりに置き直す（ユーザー 2026-12-06「この位置なら包囲を突破される」）。
 // 内周: 西＝新兵大隊、北＝第3打撃群（東から回る）、南＝第2打撃群の一部、東＝守備隊。外周: 北＝第1打撃群の一部（北橋頭堡で警戒）、西＝第1打撃群、南＝第2打撃群
 function placeRing(s){
@@ -507,15 +507,15 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
             const raw=items.filter(it=>it.type==='unit'&&!(it.name&&moving.has(it.name))),units=[],used=new Set();
             raw.forEach((u,a)=>{if(used.has(a))return;const grp=[u];used.add(a);
               for(let q=0;q<grp.length;q++)raw.forEach((v,b)=>{if(used.has(b)||(v.team!==grp[q].team))return;if(u.name||v.name){if(v.name===u.name){used.add(b);grp.push(v);}return;}if(Math.hypot(v.at[0]-grp[q].at[0],v.at[1]-grp[q].at[1])<5){used.add(b);grp.push(v);}});
-              units.push({team:u.team,n:grp.length,str:u.str,co:u.co,r:Math.max(...grp.map(v=>v.r||2.1)),dir:grp.find(v=>v.dir)?.dir,at:[grp.reduce((m,v)=>m+v.at[0],0)/grp.length,grp.reduce((m,v)=>m+v.at[1],0)/grp.length]});});
+              units.push({team:u.team,n:grp.length,str:u.str,co:u.co,r:Math.max(...grp.map(v=>v.r||2.1)),dir:(grp.find(v=>v.face)||{}).face||grp.find(v=>v.dir)?.dir,at:[grp.reduce((m,v)=>m+v.at[0],0)/grp.length,grp.reduce((m,v)=>m+v.at[1],0)/grp.length]});});
             const segDir=(u)=>{let best=null,bd=6;for(const a of arrs){for(let q=1;q<a.pts.length;q++){const A=a.pts[q-1],B=a.pts[q],dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy||1;
                 let t=((u.at[0]-A[0])*dx+(u.at[1]-A[1])*dy)/L2;t=Math.max(0,Math.min(1,t));const dd=Math.hypot(A[0]+dx*t-u.at[0],A[1]+dy*t-u.at[1]);
                 if(dd<bd&&!a.back&&(a.kind==='enemy')===(u.team==='e')){bd=dd;best=[dx,dy];}}}return best;};
             const tri=(team,x,y,ux,uy,r=2.1)=>{const nx=-uy,ny=ux,c=team==='e'?'#ff8f7e':team==='g'?'#8fe8c0':'#8bdfff';
-              const P=[[x+ux*r*1.25,y+uy*r*1.25],[x-ux*r*.75+nx*r,y-uy*r*.75+ny*r],[x-ux*r*.75-nx*r,y-uy*r*.75-ny*r]],dd=q=>'M'+q.map(([a,b])=>a+','+(-b)).join('L');
+              const P=[[x+ux*r*1.5,y+uy*r*1.5],[x-ux*r*.75+nx*r*.78,y-uy*r*.75+ny*r*.78],[x-ux*r*.75-nx*r*.78,y-uy*r*.75-ny*r*.78]],dd=q=>'M'+q.map(([a,b])=>a+','+(-b)).join('L');
               const pth=document.createElementNS(NS2,'path');pth.setAttribute('d',dd(P)+'Z');
               pth.setAttribute('fill',team==='e'?'rgba(120,30,24,.92)':team==='g'?'rgba(18,64,50,.95)':'rgba(10,60,92,.95)');pth.setAttribute('stroke',c);pth.setAttribute('stroke-width','.55');pth.setAttribute('stroke-linejoin','round');g.appendChild(pth);
-              // 底辺を太線に（向きをわかりやすく。ユーザー 2026-12-05）
+              // 底辺を太線に（向きをわかりやすく。ユーザー 2026-12-05）。▲は細長く（斜めでも先がわかるように。ユーザー 2026-12-06「矢印の向き」）
               const t=.275,q1=[P[1][0]+(P[0][0]-P[1][0])*t,P[1][1]+(P[0][1]-P[1][1])*t],q2=[P[2][0]+(P[0][0]-P[2][0])*t,P[2][1]+(P[0][1]-P[2][1])*t];
               const bs=document.createElementNS(NS2,'path');bs.setAttribute('d',dd([P[1],P[2],q2,q1])+'Z');bs.setAttribute('fill',c);bs.setAttribute('stroke',c);bs.setAttribute('stroke-width','.55');bs.setAttribute('stroke-linejoin','round');g.appendChild(bs);};
             for(const e of arrowEnds) tri(e.team,e.at[0]-e.dir[0]*e.r*.57,e.at[1]-e.dir[1]*e.r*.57,e.dir[0],e.dir[1],e.r);
