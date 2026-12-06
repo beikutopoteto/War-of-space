@@ -329,7 +329,13 @@ function placeRing(s){
 placeRing.last={};placeRing.moved={};
 for(const s of opSlides){s.frontLine=LL(s.front||FRONT0);
   if(s.pocket){let r=LL(s.pocket);const f=r[0],l=r[r.length-1];if(Math.hypot(f[0]-l[0],f[1]-l[1])<.5)r=r.slice(0,-1);let A=0;for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];A+=a[0]*b[1]-b[0]*a[1];}if(A<0)r.reverse();s.pocketLine=[...r,r[0]];}}
+// 前線と輪をなめらかに（Chaikin 3回。前線の両端は固定。ユーザー 2026-12-06「線をなめらかに」）
+{const ch=(P,closed)=>{let Q=P;for(let n=0;n<3;n++){const R=closed?[]:[Q[0]],m=closed?Q.length:Q.length-1;for(let i=0;i<m;i++){const a=Q[i],b=Q[(i+1)%Q.length];R.push([a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25],[a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75]);}if(!closed)R.push(Q[Q.length-1]);Q=R;}return Q;};
+ for(const s of opSlides){s.frontLine=ch(s.frontLine,false);if(s.pocketLine){const r=ch(s.pocketLine.slice(0,-1),true);s.pocketLine=[...r,r[0]];}}}
 {const ps=opSlides.filter(s=>s.pocketLine);ps.slice(1).forEach(placeRing);}
+// 名前のある地球側の部隊の矢印は、前の枚でその部隊がいた所から始める（▲が飛ばないように。敵は推定の動きなので JSON のまま）
+{const last={};for(const s of opSlides){for(const it of s.items||[])if(it.type==='arrow'&&it.name&&it.kind!=='enemy'&&!it.fromUnit&&last[it.name])it.pts=[last[it.name],...it.pts.slice(1)];
+  for(const it of s.items||[]){if(it.type==='unit'&&it.name)last[it.name]=it.at;if(it.type==='arrow'&&it.name)last[it.name]=it.pts[it.pts.length-1];}}}
 // 輪は閉じた輪（最初と最後の点が同じ）でも、両端が川に着く弧でもよい。閉じた輪は左回りにそろえ、内側＝輪の中
 function offsetClosed(pts,dd){const n=pts.length;return pts.map((p,i)=>{const a=pts[(i-1+n)%n],b=pts[(i+1)%n],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [+(p[0]-dy/L*dd).toFixed(2),+(p[1]+dx/L*dd).toFixed(2)];});}
 for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
@@ -531,6 +537,8 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
                 if(bn) dir=u.team==='e'?[-bn[0],-bn[1]]:bn;}
               if(!dir){let bd=1e9;for(const v of units){if((v.team==='e')===(u.team==='e'))continue;const dd=Math.hypot(v.at[0]-u.at[0],v.at[1]-u.at[1]);if(dd<bd){bd=dd;dir=[v.at[0]-u.at[0],v.at[1]-u.at[1]];}}}
               if(!dir) dir=[0,1];
+              // 正三角形は 120 度ごとに同じ形なので、斜め 30 度などでは別の向きに見える。部隊の向きは 45 度ごとにそろえる（ユーザー 2026-12-06「三角の向き」）
+              {const an=Math.round(Math.atan2(dir[1],dir[0])/(Math.PI/4))*(Math.PI/4);dir=[Math.cos(an),Math.sin(an)];}
               const L=Math.hypot(dir[0],dir[1])||1;tri(u.team,u.at[0],u.at[1],dir[0]/L,dir[1]/L,u.r);
               if(u.str){const c=u.team==='e'?'#ff8f7e':u.team==='g'?'#8fe8c0':'#8bdfff',co=u.co||[1,1],cl=Math.hypot(co[0],co[1])||1,ux=co[0]/cl,uy=co[1]/cl,
                 p0=[u.at[0]+ux*(u.r+.4),u.at[1]+uy*(u.r+.4)],p1=[u.at[0]+ux*(u.r+3.2),u.at[1]+uy*(u.r+3.2)],sx=ux<0?-1:1,p2=[p1[0]+sx*2.2,p1[1]];
