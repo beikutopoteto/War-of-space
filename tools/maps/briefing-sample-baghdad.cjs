@@ -344,6 +344,20 @@ for(const s of opSlides){s.frontLine=LL(s.front||FRONT0);
      if(need>0){const W=70*Math.PI/180,k=need*1.3;r=r.map(p=>{const dx=p[0]-cx,dy=p[1]-cy,L=Math.hypot(dx,dy)||1;let da=Math.atan2(dy,dx)-tu;da=Math.atan2(Math.sin(da),Math.cos(da));if(Math.abs(da)>=W)return p;const w=Math.cos(da/W*Math.PI/2)**2;return [cx+dx/L*(L+k*w),cy+dy/L*(L+k*w)];});}}
    r=ch(r,true);s.pocketLine=[...r,r[0]];}}}
 {const ps=opSlides.filter(s=>s.pocketLine);ps.slice(1).forEach(placeRing);}
+// ▲の下とそのまわりは、その部隊の陣営の色にする（ユーザー 2026-12-06、何度も指摘あり）。
+// 全部の▲（部隊と、地球側の矢印の先）を、陣営の境（外の前線・包囲の輪）から ▲の大きさ＋余白 だけ自分の側へ離す。包囲の内周の部隊はこれで輪から少し下がる
+{const near=(P,q,closed)=>{let best=null;const n=closed?P.length:P.length-1;for(let i=0;i<n;i++){const A=P[i],B=P[(i+1)%P.length],dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy;if(!L2)continue;
+    let t=((q[0]-A[0])*dx+(q[1]-A[1])*dy)/L2;t=Math.max(0,Math.min(1,t));const c=[A[0]+dx*t,A[1]+dy*t],d=Math.hypot(q[0]-c[0],q[1]-c[1]);if(!best||d<best.d){const L=Math.sqrt(L2);best={d,c,n:[-dy/L,dx/L]};}}return best;};
+  const inR=(q,r)=>{let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const A=r[i],B=r[j];if((A[1]>q[1])!==(B[1]>q[1])&&q[0]<(B[0]-A[0])*(q[1]-A[1])/(B[1]-A[1])+A[0])c=!c;}return c;};
+  // wantLeft: 線の進む向きの左側に置きたいか。前線は北→南で左（東）が地球側、輪は左回りで左（内）が敵
+  const keep=(q,P,closed,wantLeft,R)=>{const b=near(P,q,closed);if(!b)return q;const sd=(q[0]-b.c[0])*b.n[0]+(q[1]-b.c[1])*b.n[1];
+    if(wantLeft&&sd<R)return [b.c[0]+b.n[0]*R,b.c[1]+b.n[1]*R];if(!wantLeft&&sd>-R)return [b.c[0]-b.n[0]*R,b.c[1]-b.n[1]*R];return q;};
+  const fix=(s,q,team,r,inPocket)=>{const R=r*1.155+1.2,pk=s.pocketLine?s.pocketLine.slice(0,-1):null;
+    for(let k=0;k<4;k++){if(team==='e'){q=inPocket&&pk?keep(q,pk,true,true,R):keep(q,s.frontLine,false,false,R);}
+      else{q=keep(q,s.frontLine,false,true,R);if(pk&&(inR(q,pk)||near(pk,q,true).d<R))q=keep(q,pk,true,false,R);}}return q;};
+  for(const s of opSlides){const pk=s.pocketLine?s.pocketLine.slice(0,-1):null;
+    for(const it of s.items||[]){if(it.type==='unit'){it.at=fix(s,it.at,it.team,it.r||unitR(it.name),it.team==='e'&&pk&&inR(it.at,pk));}
+      else if(it.type==='arrow'&&it.kind!=='enemy'&&it.kind!=='back'){const n=it.pts.length;it.pts[n-1]=fix(s,it.pts[n-1],it.team,it.r||unitR(it.name),false);}}}}
 // 名前のある地球側の部隊の矢印は、前の枚でその部隊がいた所から始める（▲が飛ばないように。敵は推定の動きなので JSON のまま）
 {const last={};for(const s of opSlides){for(const it of s.items||[])if(it.type==='arrow'&&it.name&&it.kind!=='enemy'&&!it.fromUnit&&last[it.name])it.pts=[last[it.name],...it.pts.slice(1)];
   for(const it of s.items||[]){if(it.type==='unit'&&it.name)last[it.name]=it.at;if(it.type==='arrow'&&it.name)last[it.name]=it.pts[it.pts.length-1];}}}
