@@ -78,6 +78,20 @@
        gapMax / seaMax: 架橋・渡海をあきらめるまでの秒　supplyGo: 主攻の補給の平均がこれ未満なら、集結で補給を待つ
        supplyWait: 補給を待つ最長の秒　supplyNeed: 補給部隊を付けるのは、任務の隊の補給の減りの合計がこれを超えたとき */
     lift: { gap: 6, sea: 8, gapMax: 120, seaMax: 240, supplyGo: 0.5, supplyWait: 40, supplyNeed: 0.3 },
+    // 作戦の脳と戦闘団（地上戦の共通土台。値はすべて仮）
+    brain: {
+      minSize: 4,           // 戦闘団の最小隊数
+      maxSize: 8,           // 戦闘団の最大隊数
+      targetSize: 6,        // 戦闘団の目安隊数
+      thinkSec: 20,         // 作戦の脳が全体を見直す間隔（ゲーム秒）
+      attackShare: 0.65,    // 攻めに回す戦闘団の割合
+      reserveShare: 0.25,   // 予備に残す戦闘団の割合
+      subAttack: true,      // 主攻と別に助攻を出すか
+      waveCutPower: 0.5,    // 攻め戦闘団の兵力が開始時のこの割合未満で波を切り替え
+      waveCutSupply: 0.5,   // 攻め戦闘団の平均補給がこの割合未満で波を切り替え
+      waveResume: 0.7,      // 予備・立て直しから次の波に出せる平均補給・士気の下限
+      reinforceSplitKm: 12, // 増援が既存戦闘団からこれ以上離れていれば新戦闘団にする
+    },
     defense: 'firm',    // 守るときの型（作戦が指定しなければこれ）
   };
   /* 守り方の型（docs/npc-doctrine.md 9.7）。攻めていないときの守りの値を上書きする。
@@ -97,11 +111,13 @@
   };
   const doctrines = {
     /* 地球連合: 火力と線。集めてから一方向を押す。予備を厚く持ち、補給線を守る。 */
-    earth: { ...base, name: '地球連合', attack: 1.5, band: 0.3, mass: 0.7, reserve: 0.25, massing: 0.8, assembleMax: 90, consolidate: 30, feint: false, wCut: 0, avoid: 0, counter: 1.2 },
+    earth: { ...base, name: '地球連合', attack: 1.5, band: 0.3, mass: 0.7, reserve: 0.25, massing: 0.8, assembleMax: 90, consolidate: 30, feint: false, wCut: 0, avoid: 0, counter: 1.2,
+      brain: { ...base.brain, attackShare: 0.6, reserveShare: 0.35, subAttack: true, waveCutPower: 0.55, waveCutSupply: 0.55, waveResume: 0.75 } },
     /* 惑星共和国: 機動と浸透。固い所を避けて回り込み、助攻で釣り、補給線を切る。予備は薄い。 */
     mars: { ...base, name: '惑星共和国', attack: 1.1, break_: 0.4, commit: 20, minInfo: 0.25, probeMax: 35, assume: 0.7,
       mass: 0.5, reserve: 0.1, garrison: 0.5, economy: 0.3, holdRatio: 0.8, massing: 0.6, assembleMax: 50, consolidate: 10,
-      abort: 0.4, retry: 110, feint: true, wCut: 1.2, avoid: 1.5, counter: 1.0, pull: 0.3, defense: 'mobile' },
+      abort: 0.4, retry: 110, feint: true, wCut: 1.2, avoid: 1.5, counter: 1.0, pull: 0.3, defense: 'mobile',
+      brain: { ...base.brain, attackShare: 0.75, reserveShare: 0.2, subAttack: true, waveCutPower: 0.45, waveCutSupply: 0.4, waveResume: 0.65 } },
   };
   /* 強さの段階: 規範は同じで、判断の速さと読みの深さだけが違う。
      think: 考える間隔（秒）　react: 状況が変わってから姿勢を変えるまでの秒　memory: 見失った敵を覚えている秒

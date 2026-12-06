@@ -46,8 +46,18 @@ CLAUDE.md の「ファイルと動かし方」の詳しい版。コードを触�
 
 ## 地上の作戦AI
 
-`battle/npc-ground.js` は指揮官の任務を既存の命令に変換する。層の値は `data/npc-doctrines.js`。
+`battle/npc-ground.js` は指揮官の任務を既存の命令に変換する。層の値と作戦の脳・戦術組（`groups`）の値は `data/npc-doctrines.js`。
 
+- `npcGroundBrainConfig` はドクトリンの `brain`（組の人数幅・見直し間隔・攻めと予備の割合・波の切り替え値）に既定値を補う。
+- `npcGroundGroupLayer` は組編成のために各隊を第一層・第二層・第三層へ分類する。
+- `npcGroundGroupCommander` は組ごとの独立した指揮官（`npcCommander`）を作る。
+- `npcGroundGroupPool` は親指揮官が管轄する盤内・生存の地上／航空隊を集める。
+- `npcGroundGroupCenter` と `npcGroundGroupMetrics` は組の重心・兵力・平均補給・平均士気・占領資格を求める。
+- `npcGroundFormGroups` は 4〜8 隊ごとの組を、近い隊どうし・層の割合がそろうように編成する（8隊以下は1組で親指揮官のまま）。
+- `npcGroundSyncGroups` は組の損耗整理と増援の編入（新しい組の編成または空き組への合流）を行う。
+- `npcGroundBrainThink` は作戦の脳として盤全体・補給・消耗・台本（`intent`・`notBefore`）を数十秒ごとに見直し、各組へ主攻・助攻・予備・守備と目標拠点、波の交代を割り当てる。
+- `npcGroundMergePlans` は各組の計画と隊ごとの任務記録を親指揮官の `plan`・`unit` に統合する。
+- `npcGroundGroupStep` は 1 組なら従来どおり親指揮官、2 組以上なら作戦の脳と各組の `npcThink`・`npcGroundApply` を順に回す。
 - `npcGroundLayers` は兵科と戦車の隊数・IDから任務内の層を割り当てる。
 - `npcGroundLayerContact` は射撃目標、被弾、交戦時刻、可視敵の射程入りから接敵を判定する。
 - `npcGroundFighting` は射撃目標と射程から、第一層が交戦している相手を判定する。

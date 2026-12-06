@@ -117,8 +117,8 @@ function npcThink(c,sit){
   const atk=D.attack*(1-.4*(sit.urgency||0))*(c.posture==='attack'||c.posture==='probe'?1-D.band:1), brk=D.break_*(c.posture==='delay'?1+D.band:1);
   /* 作戦の意図（sit.goal）: seize 取る（既定）／hold 守る／delay 時間を稼ぐ（until まで）／withdraw 逃がす。
      守る・時間を稼ぐのあいだは、力の比が低くても姿勢は「守る」のまま。どこを捨てるかは守り方の型が決める。 */
-  const G=sit.goal||{}; if(c.t0===null)c.t0=t;
-  const keeping=G.type==='hold'||G.type==='delay'&&(G.until==null||t<G.until);
+  const G=sit.goal||{}, ordered=G.type==='seize'&&G.ordered, local=!!G.local, reserveOnly=!!G.reserveOnly; if(c.t0===null)c.t0=t;
+  const keeping=reserveOnly||G.type==='hold'||G.type==='delay'&&(G.until==null||t<G.until);
   const baseForce=base&&E.get(base.id),attacking=c.posture==='attack'||c.posture==='probe';
   if(!baseForce||['withdraw','hold','delay'].includes(G.type))c.alarmAt=null;
   else {
@@ -131,6 +131,7 @@ function npcThink(c,sit){
   if(G.type==='withdraw')want='delay';
   else if(keeping||alarm)want='defend';
   else if(follow)want=ratio<brk?'delay':leadMain!=null&&!quiet?'attack':'defend'; // 友軍は自分の力の比で攻めを決めず、先導が攻めたら出る
+  else if(ordered)want='attack'; // 作戦で指定した攻勢。隊ごとの再編と攻撃失敗の判定は残す。
   else if(ratio<brk)want='delay';
   else if(ratio<atk||!others.length)want='defend';
   else if(c.posture==='attack')want='attack'; // 攻め始めたら偵察のために止まらない（偵察は並行して出す）
@@ -162,6 +163,7 @@ function npcThink(c,sit){
   const consolidating=!!c.won&&t-c.wonAt<D.consolidate&&isOwn(c.won.zone)&&posture!=='delay'&&G.type!=='withdraw';
   const wonPower=consolidating?c.won.ids.reduce((s,id)=>s+(byId.get(id)?.free!==false?byId.get(id)?.power||0:0),0):0;
   for(const z of ownZ){
+    if(reserveOnly||local&&!must.has(z.id))continue;
     const e=E.get(z.id), isBase=base&&z.id===base.id, f=front(z.id), keep=isBase||must.has(z.id);
     const eco=posture==='attack'?D.economy:1, gar=S?S.garrison:D.garrison, hr=S?S.holdRatio:D.holdRatio;
     const thr=S&&S.reach<1?contacts.reduce((v,k)=>v+k.est*Math.max(0,1-g.dist(k.zone,z.id)/(horizon*S.reach))**2,0):e.threat; // 機動防御は近い脅威だけに反応する
@@ -198,7 +200,10 @@ function npcThink(c,sit){
   const seize=(z,why,ratioNeed)=>{
     // 最近押し返された拠点は、経路でも大きく避ける。ほかに道がなければ、retry が過ぎるまでその方向へは攻めない。
     const failed=id=>t-mem(id).failAt<D.retry;
-    const path=home!=null?g.route(home,z.id,id=>isOwn(id)?0:D.avoid*E.get(id).foe/Math.max(own,1e-9)*g.span+(failed(id)?g.span*10:0),pen):[z.id];
+    // 指定順の攻勢は別の敵拠点を経由目標にせず、近い自軍拠点から出る（隣接自軍拠点がなければ通常経路）。
+    const neighbors=g.next(z.id).filter(isOwn);
+    const start=!ordered?home:(G.from!=null&&isOwn(G.from)&&neighbors.includes(G.from)?G.from:neighbors.sort((a,b)=>g.dist(a,z.id)-g.dist(b,z.id))[0]??null);
+    const path=ordered&&start!=null?[start,z.id]:home!=null?g.route(home,z.id,id=>isOwn(id)?0:D.avoid*E.get(id).foe/Math.max(own,1e-9)*g.span+(failed(id)?g.span*10:0),pen):[z.id];
     let i=path.findIndex(id=>!isOwn(id)); if(i<0)i=path.length-1;
     let obj=path[i], from=i>0?path[i-1]:null, via=null, link=null;
     // 目標の手前までに、手段の要るつながり（橋のない川・海）があれば、その手前の拠点から始める
@@ -209,9 +214,9 @@ function npcThink(c,sit){
       if(same){ obj=running.zone; from=running.from; via=running.via; link=running.link; } // 架けている・渡っている途中は、手段も変えない
       else if(!via){ obj=running.zone; from=running.from!=null&&isOwn(running.from)?running.from:g.next(obj).filter(isOwn).sort((a,b)=>g.dist(home,a)-g.dist(home,b))[0]??null; } }
     if(failed(obj))return false;
-    const sea=via==='sea', need=sea?Math.max(avg,E.get(obj).foe*ratioNeed):Math.max(avg,E.get(obj).foe*ratioNeed,posture==='attack'&&!follow?D.mass*man:0);
+    const sea=via==='sea', need=sea?Math.max(avg,E.get(obj).foe*ratioNeed):Math.max(avg,E.get(obj).foe*ratioNeed,local?man:posture==='attack'&&!follow?D.mass*man:0);
     mainZone=obj; offensive++;
-    push({type:'seize',zone:obj,from,pri:80,need,cap:Math.max(avg,Math.min((1-D.reserve)*man,commitCap)),max:sea?ferryLift:Infinity,
+    push({type:'seize',zone:obj,from,pri:80,need,cap:Math.max(avg,Math.min(local?Infinity:(1-D.reserve)*man,commitCap)),max:sea?ferryLift:Infinity,
       why:sea?`${why}（海から）`:obj===z.id?why:`${why}（${z.id}への途中）`,why0:why,goalZone:z.id,via,link,blocked:via==='gap'}); // 橋ができるまでは集結で待つ
     if(via==='gap')push({type:'bridge',zone:from,to:link[1],link,pri:82,need:avg,cap:avg*2,max:3,why:'橋を架ける',fit:{line:1,shock:.6}}); // 護衛が岸を押さえ、工兵が架ける
     return true;
@@ -228,22 +233,25 @@ function npcThink(c,sit){
     }
   } else if(posture==='attack'&&cand.length){
     const keep=running&&running.stage!=='assemble'&&cand.find(z=>z.id===(running.goalZone||running.zone)); // 動き出した主攻は変えない
-    if(keep)seize(keep,running.why0||'主攻を続ける',D.attack);
+    if(ordered){
+      const next=keep&&G.zones.includes(keep.id)?keep:G.zones.map(id=>cand.find(z=>z.id===id)).find(Boolean);
+      if(next&&(running?.zone===next.id||t-c.wonAt>=D.consolidate)&&seize(next,'作戦目標を取る',D.attack))c.main=next.id;
+    }else if(keep)seize(keep,running.why0||'主攻を続ける',D.attack);
     else if(t-c.wonAt>=D.consolidate){ // 点数の高い順に、攻められる所が見つかるまで試す
       for(const best of [...cand].sort((a,b)=>score(b)-score(a)))if(seize(best,best.goal?'目標を取る':cutSet.has(best.id)?'補給線を切る':'前へ出る',D.attack)){ c.main=best.id; break; } }
-  } else if(posture==='defend'&&!alarm&&(!ally||rescue)&&G.type!=='withdraw'){ // 取られた拠点を、余力があれば取り返す
+  } else if(posture==='defend'&&!alarm&&!reserveOnly&&(!ally||rescue)&&G.type!=='withdraw'){ // 取られた拠点を、余力があれば取り返す
     // 型ごとの取り返し: 固守は捨てない拠点だけ（何度でも）、遅滞はしない、機動防御は何でも、縦深は線が2本残っているあいだ
     const rule=S?S.counter:'any', cr=S&&S.counterRatio||D.counter, spare=Math.max(0,man-holdNeed);
     const lost=rule==='none'?[]:cand.filter(z=>(must.has(z.id)&&mem(z.id).lostAt>-1e9||t-mem(z.id).lostAt<D.counterWindow&&(rule==='any'||rule==='depth'&&lines>=2))&&E.get(z.id).foe*cr<=spare);
     // 取り返しが先。なければ、隣の守りの薄い拠点（中立など）を余力で取る（型が許すとき）
-    const opp=!S||S.opportunism, easy=!opp?[]:cand.filter(z=>!lost.includes(z)&&g.next(z.id).some(isOwn)&&Math.max(avg,E.get(z.id).foe*D.attack)<=spare&&t-c.wonAt>=D.consolidate);
+    const opp=!local&&(!S||S.opportunism), easy=!opp?[]:cand.filter(z=>!lost.includes(z)&&g.next(z.id).some(isOwn)&&Math.max(avg,E.get(z.id).foe*D.attack)<=spare&&t-c.wonAt>=D.consolidate);
     // 取りに出た所は、余力が少し減ったくらいでは変えない（出したり引っ込めたりしない）
     const cur=running&&cand.find(z=>z.id===(running.goalZone||running.zone)&&(lost.includes(z)||opp&&Math.max(avg,E.get(z.id).foe*D.attack)<=spare*1.6+avg)); // 型が禁じたら、出ていた隊も戻す
     let done=!!cur&&seize(cur,running.why0||'空いた所を取る',lost.includes(cur)?cr:D.attack);
     if(!done)for(const z of lost.sort((a,b)=>score(b)-score(a)))if(seize(z,'取り返す',cr)){ done=true; break; }
     if(!done)for(const z of easy.sort((a,b)=>score(b)-score(a)))if(seize(z,'空いた所を取る',D.attack))break;
   }
-  if(posture==='attack'&&mainZone&&!follow){
+  if(posture==='attack'&&mainZone&&!follow&&!(ordered&&G.local)){
     if(D.feint&&offensive<L.tasks){ // 助攻: 主攻とは別の、敵がいる隣の拠点を押さえつける
       const f=cand.filter(z=>z.id!==mainZone&&t-mem(z.id).failAt>=D.retry&&g.next(z.id).some(isOwn)&&E.get(z.id).foe>0).sort((a,b)=>E.get(b.id).foe-E.get(a.id).foe)[0];
       if(f){ offensive++; push({type:'fix',zone:f.id,from:g.next(f.id).filter(isOwn).sort((a,b)=>g.dist(a,f.id)-g.dist(b,f.id))[0],pri:50,need:Math.max(avg,E.get(f.id).foe*D.fix),cap:Math.max(avg,E.get(f.id).foe*D.fix*1.5),why:'敵を引きつける'}); }
@@ -260,8 +268,9 @@ function npcThink(c,sit){
     .sort((a,b)=>(b.goal?1:0)-(a.goal?1:0)||(home!=null?g.dist(home,a.id)-g.dist(home,b.id):0));
   for(const z of stale.slice(0,Math.max(scouts,posture==='probe'?1:0)))push({type:'recon',zone:z.id,pri:posture==='probe'?75:40,need:0,cap:0,max:1,why:'様子を見る',fit:scouts?{recon:1}:null});
   // 予備の置き場: 味方の拠点のうち、前線と本営の両方に近い所
-  const fronts=ownZ.filter(z=>front(z.id)).map(z=>z.id), spot=ownZ.length?ownZ.map(z=>z.id).reduce((a,b)=>{
+  const fronts=ownZ.filter(z=>front(z.id)).map(z=>z.id), defaultSpot=ownZ.length?ownZ.map(z=>z.id).reduce((a,b)=>{
     const v=id=>(fronts.length&&posture!=='delay'?Math.max(...fronts.map(f=>g.dist(id,f))):0)+(home!=null?g.dist(id,home)*(posture==='delay'?1:.5):0); return v(b)<v(a)?b:a; }):home;
+  const spot=(reserveOnly&&G.zones?.find(isOwn))||(ordered&&(want2.find(w=>w.type==='seize')?.from??(G.from!=null&&isOwn(G.from)?G.from:null)??[...(G.zones||[])].reverse().find(isOwn)))||defaultSpot;
 
   /* ④ 割り当てる。傷んだ隊は先に下げ、残りを pri の高い任務から、着くのが早く役の合う隊で埋める。 */
   const assign=new Map(), tasksOut=new Map(), ensure=w=>{ if(!tasksOut.has(w.key))tasksOut.set(w.key,{...w,units:[]}); return tasksOut.get(w.key); };
@@ -290,7 +299,10 @@ function npcThink(c,sit){
   for(const w of want2){ if(w.type!=='seize'&&w.type!=='cut')continue; // 拠点を取れる隊を、守りに取られる前に攻めへ確保する
     const mains=(tasksOut.get(w.key)?.units||[]).filter(x=>x.as==='main').map(x=>byId.get(x.id));
     if(sit.captureGroup&&mains.some(u=>u.canHold))continue;
-    const h=units.filter(u=>!assign.has(u.id)&&u.canHold&&!guarding(u)).map(u=>({u,cost:eta(u,targetOf(w))-(c.unit.get(u.id).task===w.key?D.sticky:0)+(u.worn?1e6:0)})).sort((a,b)=>a.cost-b.cost)[0];
+    const keepMain=u=>c.unit.get(u.id).task===w.key&&c.unit.get(u.id).as==='main'&&!u.worn;
+    const h=units.filter(u=>!assign.has(u.id)&&u.canHold&&!guarding(u))
+      .map(u=>({u,cost:eta(u,targetOf(w))-(c.unit.get(u.id).task===w.key?D.sticky:0)+(u.worn?1e6:0)}))
+      .sort((a,b)=>(ordered?Number(keepMain(b.u))-Number(keepMain(a.u)):0)||a.cost-b.cost)[0];
     if(h){ give(w,h.u,'main'); pre.set(w.key,{got:h.u.power,n:1}); }
     else if(sit.captureGroup){
       const need=Math.max(0,sit.captureGroup-mains.filter(u=>u.canPair).length);
@@ -379,7 +391,10 @@ function npcThink(c,sit){
     const set=s=>{ if(st.stage!==s){ st.stage=s; st.since=t; npcLog(c,t,k.type+':'+s,k.zone,k.why); } };
     if(k.type==='seize'||k.type==='fix'||k.type==='cut'){
       const z=zById.get(k.zone), reach=(z.r||0)*1.5+1e-9, at=mains.filter(u=>k.from!=null&&away(u,k.from)<=Math.max(zById.get(k.from).r||0,1e-9)*1.5||away(u,k.zone)<=reach).reduce((s,u)=>s+u.power,0);
-      if(st.stage===null){ set(k.from!=null&&(k.type==='seize'||k.via==='sea')?'assemble':'advance'); st.power0=sum; }
+      if(st.stage===null){
+        const direct=ordered&&local&&k.via!=='sea'&&!k.blocked;
+        set(k.from!=null&&(k.type==='seize'&&!direct||k.via==='sea')?'assemble':'advance'); st.power0=sum;
+      }
       // 補給が減っている主攻は、集結地点で補給を待ってから出る（supplyWait まで）。橋を待つあいだは、時間切れでも出ない。
       const low=k.type==='seize'&&mains.length>0&&mains.reduce((s,u)=>s+(u.supply??1),0)/mains.length<T.supplyGo&&t-st.since<=T.supplyWait;
       if(low&&!st.resupply&&st.stage==='assemble'){ st.resupply=true; npcLog(c,t,'seize:resupply',k.zone,'補給を待つ'); }

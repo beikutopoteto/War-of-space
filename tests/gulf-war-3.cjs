@@ -267,16 +267,15 @@ function nodeChecks(){
       sit.lead.units.length===8;
   })()`);
 
-  check('敵WASは19:00に投入され、友軍の後退はズール喪失とアブドラへの敵接近で切り替わる',`(()=>{
+  check('敵WASは19:00に投入され、敵の攻勢段階と友軍の後退は指定時刻・ズール喪失・アブドラ接近で切り替わる',`(()=>{
     setupGulfWar3();
-    gameSec=60;groundScriptStep(.05);
-    const formUp=groundScriptIntent(1)?.type==='hold'&&groundScriptIntent(1)?.zones.join(',')==='G,H';
-    gameSec=240;groundScriptStep(.05);
-    const breakthrough=groundScriptIntent(1)?.type==='seize';
+    const initialEnemy=op.npc[1]?.intent?.type==='seize'&&op.npc[1]?.intent?.zones.join(',')==='F,E,D';
     groundSites.find(s=>s.id==='F').owner=1;gameSec=600;groundScriptStep(.05);
     const fallback=groundScriptIntent(0)?.posts?.F==='C'&&groundScriptIntent(0)?.zones.join(',')==='D,E,C,A';
     gameSec=719.5;groundScriptStep(.05);
-    const rally=groundScriptIntent(0)?.zones.join(',')==='D,E,C,A'&&groundScriptIntent(1)?.type==='hold'; // 前進は 720 秒（18:00）。W.A.S. の投入（780 秒）より早い（2026-12-05）
+    const beforeAdvance=groundScriptIntent(1)==null;
+    gameSec=720;groundScriptStep(.05);
+    const outerAdvance=groundScriptIntent(1)?.type==='seize'&&groundScriptIntent(1)?.zones.join(',')==='F,E,D,C,B';
     gameSec=779.5;groundScriptStep(.05);
     const before=fleets.some(f=>f.team===1&&f.groundKind==='was')||radio.some(line=>line[1].includes('W.A.S.'));
     gameSec=780;groundScriptStep(.05);
@@ -285,16 +284,14 @@ function nodeChecks(){
     fleets.find(f=>f.team===1&&f.band==='ground').pos.copy(groundPoint(58.4,56.1));
     gameSec=781;groundScriptStep(.05);
     const intent=groundScriptIntent(0);
-    groundSites.find(s=>s.id==='C').owner=1;gameSec=1194;groundScriptStep(.05);
+    groundSites.find(s=>s.id==='C').owner=1;gameSec=1019.5;groundScriptStep(.05);
     const port=groundScriptIntent(0);
-    const attackRally=groundScriptIntent(1)?.type==='hold';
-    gameSec=1260;groundScriptStep(.05);
-    const holding=groundScriptIntent(1)?.type==='hold';
-    gameSec=1314;groundScriptStep(.05);
-    return formUp&&breakthrough&&fallback&&!before&&was.length===2&&was.every(f=>groundMapY(f.pos.z)<0)&&rally&&attackRally&&holding&&
-      groundScriptIntent(1)?.type==='seize'&&groundScriptIntent(1)?.zones.join(',')==='A'&&
+    const beforePortAssault=groundScriptIntent(1)?.zones.join(',')==='F,E,D,C,B';
+    gameSec=1020;groundScriptStep(.05);
+    const portAssault=groundScriptIntent(1)?.type==='seize'&&groundScriptIntent(1)?.zones.join(',')==='F,E,D,C,B,A';
+    return initialEnemy&&fallback&&beforeAdvance&&outerAdvance&&!before&&was.length===2&&was.every(f=>groundMapY(f.pos.z)<0)&&
       radio.some(line=>line[1].includes('W.A.S.'))&&stillSecondLine&&intent?.type==='hold'&&intent.zones.join(',')==='A,B,C'&&
-      port?.zones.join(',')==='A,B'&&port.posts.C==='A';
+      port?.zones.join(',')==='A,B'&&port.posts.C==='A'&&beforePortAssault&&portAssault;
   })()`);
 
   check('迂回隊・第3梯団・第4梯団は指定時刻に盤外へ出現し、外港進入の通信は05:00',`(()=>{
