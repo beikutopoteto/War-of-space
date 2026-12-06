@@ -30,6 +30,57 @@ function groundNavalClass(f){
   return {id:profile.id,name:profile.name,model:profile.model,rangesKm,gunHeightM:profile.gunHeightM,targetHeightM:profile.targetHeightM};
 }
 function groundNavalModel(f){return groundNavalClass(f)?.model??null;}
+
+// 沖の船団は描画だけ。各航路につき1組のモデルを使い回し、出撃部隊には加えない。
+function groundSeaTrafficInit(){
+  if(!op.groundSeaTraffic?.length)return;
+  const team=TEAM_COL[2],geometries=new Map();
+  const material=new THREE.MeshStandardMaterial({color:team.clone().multiplyScalar(.5),
+    emissive:team,emissiveIntensity:.22,metalness:.35,roughness:.5,vertexColors:true});
+  groundVisuals.userData.seaTraffic=op.groundSeaTraffic.map(traffic=>{
+    const model=new THREE.Group();
+    model.name=traffic.name;model.visible=false;groundVisuals.add(model);
+    const segments=[];
+    let length=0;
+    for(let i=1;i<traffic.route.length;i++){
+      const [x,y]=traffic.route[i-1],[nextX,nextY]=traffic.route[i];
+      const dx=nextX-x,dz=y-nextY,distance=Math.hypot(dx,dz);
+      if(!distance)continue;
+      length+=distance;
+      segments.push({x:groundWorldX(x),z:groundWorldZ(y),dx:dx*GROUND_SCALE,dz:dz*GROUND_SCALE,
+        distance,end:length,yaw:Math.atan2(dx,dz)});
+    }
+    for(const ship of traffic.ships){
+      const spec=groundModelFor('sea:'+(groundNavalModel({groundKind:'sea',type:ship.type})||ship.type));
+      if(!spec)continue;
+      if(!geometries.has(spec.key)){
+        const geometry=groundShapeGeo(spec.key);
+        if(spec.y)geometry.translate(0,spec.y,0);
+        geometries.set(spec.key,geometry);
+      }
+      const mesh=new THREE.Mesh(geometries.get(spec.key),material),[x,y]=ship.offsetKm||[0,0];
+      mesh.name=ship.name;mesh.scale.setScalar(spec.size);
+      mesh.position.set(x*GROUND_SCALE,0,-y*GROUND_SCALE);
+      model.add(mesh);
+    }
+    return {traffic,model,segments,length};
+  });
+}
+
+function groundSeaTrafficDraw(now){
+  for(const {traffic,model,segments,length} of groundVisuals.userData.seaTraffic||[]){
+    const {startSec,everySec,untilSec,durationSec}=traffic;
+    const elapsed=now-startSec,passSec=elapsed%everySec;
+    model.visible=length>0&&elapsed>=0&&now<untilSec&&passSec<durationSec;
+    if(!model.visible)continue;
+    const distance=length*passSec/durationSec;
+    const seg=segments.find(s=>distance<=s.end);
+    const progress=1-(seg.end-distance)/seg.distance;
+    model.position.set(seg.x+seg.dx*progress,0,seg.z+seg.dz*progress);
+    for(const ship of model.children)ship.rotation.y=seg.yaw;
+  }
+}
+
 // 入力m、出力km。実装で採用した球面近似（方式は仮）。負の高さは0、型違い・非有限は拒否する。
 function groundNavalHorizonFromMeters(sourceHeightM,targetHeightM){
   if(!Number.isFinite(sourceHeightM)||!Number.isFinite(targetHeightM))return null;
