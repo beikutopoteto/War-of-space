@@ -161,7 +161,7 @@ const roads=[['1号線',[[44.38,33.36],[44.33,33.43],[44.29,33.50],[44.27,33.56]
   ['2号線',[[44.50,33.38],[44.58,33.50],[44.66,33.70]],[44.60,33.60]],
   ['',[[44.27,33.52],[44.15,33.42],[44.08,33.29]]],['',[[44.08,33.29],[44.16,33.17],[44.30,33.12],[44.37,33.12]]]];
 const sites=[['A','バグダッド東部',44.505,33.34],['B','バグダッド西部',44.31,33.33],['C','タージ',44.27,33.52],['D','アブ・グレイブ',44.08,33.29],
-  ['E','マフムーディーヤ',44.37,33.07],['N','北橋頭堡',44.29,33.64],['S','南橋頭堡',44.445,33.17]];
+  ['E','マフムーディーヤ',44.37,33.07],['F','バグダッド飛行場',44.235,33.262],['N','北橋頭堡',44.29,33.64],['S','南橋頭堡',44.445,33.17]];
 const enemyCity=[{type:'unit',at:L(44.36,33.36),kind:'tank',team:'e'},{type:'unit',at:L(44.30,33.29),kind:'hinf',team:'e'},{type:'unit',at:L(44.43,33.31),kind:'inf',team:'e'},
   {type:'unit',at:L(44.45,33.38),kind:'tank',team:'e'},{type:'label',at:L(44.24,33.40),text:'敵主力（市街）',team:'e'}];
 const opSlides=[
@@ -251,10 +251,12 @@ if(process.argv[4]){
 for(const s of ovSlides){if(s.regions)s.regions=s.regions.map(OL);if(s.line)s.line=OL(s.line);if(s.regions&&s.regions.some(r=>!r))throw new Error('region '+s.code);}
 function offset(pts,dd){return pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [+(p[0]-dy/L*dd).toFixed(2),+(p[1]+dx/L*dd).toFixed(2)];});}
 // ▲の大きさは部隊の規模（ユーザー 2026-12-06「規模によって三角の大きさを変える」）。半径 km: 大隊・旅団・師団。名前の「（…）」付きは本隊から分けた大隊
-const UNIT_R={'大隊':1.5,'旅団':2.1,'師団':2.8};
-const UNIT_SIZE={'中央アジア新兵大隊':'大隊','第1打撃群':'旅団','第2打撃群':'旅団','第3打撃群':'旅団','バグダッド守備隊':'旅団','東岸砲兵群':'大隊',
-  '敵主力（市街）':'師団','敵の機甲予備':'旅団','タージの守備隊':'大隊','マフムーディーヤの守備隊':'大隊','西の救援（ファルージャ方面）':'旅団','南の救援（ヒッラ方面）':'大隊'};
-const unitR=n=>n?UNIT_R[UNIT_SIZE[n]||(/（/.test(n)&&!/方面|市街/.test(n)?'大隊':'旅団')]:UNIT_R['旅団'];
+// 両軍で約25万（ユーザー 2026-12-06「20〜30万」）。▲は旅団・師団・軍団の3段。プレイヤーの大隊だけは一番小さい水色の▲
+const UNIT_R={'大隊':1.15,'旅団':1.5,'師団':2.1,'軍団':2.8};
+const UNIT_SIZE={'中央アジア新兵大隊':'大隊','中央アジア新兵師団':'師団','第1打撃群':'軍団','第2打撃群':'軍団','第3打撃群':'師団','バグダッド守備隊':'軍団','東岸砲兵群':'師団',
+  '第1打撃群（北の警戒）':'師団','第2打撃群（内周・南）':'師団',
+  '敵主力（市街）':'軍団','敵の機甲予備':'師団','タージの守備隊':'旅団','マフムーディーヤの守備隊':'旅団','西の救援（ファルージャ方面）':'師団','南の救援（ヒッラ方面）':'旅団'};
+const unitR=n=>UNIT_R[UNIT_SIZE[n]||'師団'];
 // 作戦の枚を JSON で渡す（第4引数）。座標は経度・緯度、area の rx・ry は km
 if(process.argv[5]){
   const OJ=JSON.parse(fs.readFileSync(path.resolve(process.argv[5]),'utf8'));OP_GROUPS=OJ.groups||null;
@@ -270,12 +272,15 @@ const FRONT0=[[44.408,33.70],[44.37,33.66],[44.33,33.672],[44.285,33.675],[44.24
   [44.42,33.43],[44.47,33.415],[44.47,33.33],[44.485,33.27],[44.52,33.25],[44.50,33.23],[44.483,33.224],[44.489,33.205],[44.46,33.195],[44.425,33.19],[44.408,33.17],[44.425,33.148],[44.46,33.145],[44.52,33.15],[44.551,33.136],[44.576,33.073],[44.605,33.082],[44.646,33.026],[44.66,32.98]];
 {const ps=opSlides.filter(s=>s.pocket);if(ps.length){
   const P0=LL(ps[0].pocket),cx=P0.reduce((m,p)=>m+p[0],0)/P0.length,cy=P0.reduce((m,p)=>m+p[1],0)/P0.length,R0=Math.max(...P0.map(p=>Math.hypot(p[0]-cx,p[1]-cy))),B=5;
-  ps.forEach((s,k)=>{const f=1-.08*k;if(k===0)return;
+  ps.forEach((s,k)=>{const f=1-.08*Math.min(k,4);if(k===0)return;
     // 輪の中は f 倍、輪の外 B km までは少しずつ元へ（内周防御の隊も一緒に押し込む）
     const m=([x,y])=>{const dx=x-cx,dy=y-cy,r=Math.hypot(dx,dy);if(!r)return [x,y];const nr=r<=R0?r*f:r<R0+B?r-R0*(1-f)*(1-(r-R0)/B):r;return [cx+dx/r*nr,cy+dy/r*nr];};
     const mLL=p=>{const q=m(L(p[0],p[1]));return [q[0]/lc.kx+lc.lon0,q[1]/lc.ky+lc.lat0];};
     s.pocket=s.pocket.map(mLL);
     s.items=(s.items||[]).map(it=>it.type==='arrow'?{...it,pts:it.pts.map(m)}:it.at&&it.type!=='area'?{...it,at:m(it.at)}:it);});}}
+// 飛行場 F は新兵大隊が占領している（P-06 から）。輪の西の縁は F の東を 4.5 km 離れて回る（F のまわりだけ輪を東へ押す。ユーザー 2026-12-06）
+{const F=L(44.235,33.262),RF=4.5;const dens=P=>{const o=[];for(let i=0;i<P.length;i++){const A=L(...P[i]),B=L(...P[(i+1)%P.length]),n=Math.max(1,Math.ceil(Math.hypot(B[0]-A[0],B[1]-A[1])/.8));for(let k=0;k<n;k++)o.push([P[i][0]+(P[(i+1)%P.length][0]-P[i][0])*k/n,P[i][1]+(P[(i+1)%P.length][1]-P[i][1])*k/n]);}return o;};
+ for(const s of opSlides.filter(s=>s.pocket))s.pocket=dens(s.pocket).map(p=>{const q=L(p[0],p[1]),dy=q[1]-F[1];if(Math.abs(dy)>=RF)return p;const xe=F[0]+Math.sqrt(RF*RF-dy*dy);if(q[0]>=xe)return p;return [xe/lc.kx+lc.lon0,p[1]];});}
 // 包囲を固めたあと（包囲が閉じた枚の2枚目から）の地球側の部隊は、輪のまわりに置き直す（ユーザー 2026-12-06「この位置なら包囲を突破される」）。
 // 内周: 西＝新兵大隊、北＝第3打撃群（東から回る）、南＝第2打撃群の一部、東＝守備隊。外周: 北＝第1打撃群の一部（北橋頭堡で警戒）、西＝第1打撃群、南＝第2打撃群
 function placeRing(s){
@@ -298,7 +303,9 @@ function placeRing(s){
   const out=(n,fb)=>{const x=xr(fr,n);return x?[rd([x.p[0]-x.e[0]*2.6,x.p[1]-x.e[1]*2.6]),x.e]:[at(fr,fb,-2.6),null];};
   const eA=at(pk,E,2.4);
   // 北の内周は、東で手の空いた第3打撃群が受け持つ。北の第1打撃群の一部は北橋頭堡のそばの1号線で警戒（ユーザー 2026-12-06）
-  const add=[['中央アジア新兵大隊','f',...inn('10号線',W)],['第3打撃群','g',...inn('1号線',N)],['第2打撃群（内周・南）','g',...inn('8号線',S)],['バグダッド守備隊','g',eA,[cx-eA[0],cy-eA[1]]],
+  const FA=L(44.235,33.262);
+  // 内周の西は新兵師団（10号線）、プレイヤーの大隊はそのすぐ南の飛行場 F（ユーザー 2026-12-06「プレイヤーは飛行場を占領、周辺も新兵」）
+  const add=[['中央アジア新兵師団','g',...inn('10号線',W)],['中央アジア新兵大隊','f',[+FA[0].toFixed(2),+FA[1].toFixed(2)],[cx-FA[0],cy-FA[1]]],['第3打撃群','g',...inn('1号線',N)],['第2打撃群（内周・南）','g',...inn('8号線',S)],['バグダッド守備隊','g',eA,[cx-eA[0],cy-eA[1]]],
     ['第1打撃群（北の警戒）','g',...out('1号線',N)],['第1打撃群','g',...out('10号線',W)],['第2打撃群','g',...out('8号線',S)]];
   // 持ち場へ向かう矢印（toPost）は、終わりを持ち場にそろえる
   for(const it of s.items||[])if(it.type==='arrow'&&it.toPost){const r=add.find(x=>x[0]===it.name);if(r)it.pts=[...it.pts.slice(0,-1),r[2]];}
@@ -339,7 +346,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
     window.WOS_TERRAIN.__ov=board(O.w,O.h);
     window.WOS_TERRAIN.__op={...board(lcSize.w,lcSize.h),sites:sites.map(([id,name,x,y])=>({id,name,x,y}))};
     __p.OPS.push({id:'__ov',name:'中東戦線の推移（案）',ground:'__ov',date:'A.E. 45.09.24',start:'05:00',briefing:{en:'MIDDLE EAST FRONT',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OV-2-02',theater:'EGYPT — IRAN',duration:1440,map:{viewBox:[0,-O.h,O.w,O.h],labels:[]},slides:ovSlides.map(s=>({...s,from:0,to:0}))}});
-    __p.OPS.push({id:'__op',name:'バグダッド反攻（案）',ground:'__op',date:'A.E. 45.09.24',start:'05:00',briefing:{en:'BAGHDAD COUNTEROFFENSIVE',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OP-2-02',theater:'BAGHDAD',duration:1440,map:{viewBox:[-2,-lcSize.h,lcSize.w+2,lcSize.h],roads:[],labels:[
+    __p.OPS.push({id:'__op',name:'バグダッド反攻（案）',ground:'__op',date:'A.E. 45.09.24',start:'05:00',briefing:{en:'BAGHDAD COUNTEROFFENSIVE',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OP-2-02',theater:'BAGHDAD',duration:1800,map:{viewBox:[-2,-lcSize.h,lcSize.w+2,lcSize.h],roads:[],labels:[
       {text:'チグリス川',at:[47.5,52],color:'#5f8fae'},{text:'ユーフラテス川',at:[3,14],color:'#5f8fae'},{text:'ファルージャへ',at:[-1,42.5],color:'#8a96a3',size:1.2},
       {text:'ヒッラへ',at:[42,1.5],color:'#8a96a3',size:1.2},{text:'クートへ',at:[70,5],color:'#8a96a3',size:1.2},{text:'バアクーバへ',at:[70,78],color:'#8a96a3',size:1.2}]},slides:opSlides}});
     return true;
@@ -540,7 +547,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
         if(which!=='ov'){const lg=document.querySelector('#briefingView .br-legend');const sv=(x)=>'<svg viewBox="0 0 26 10" aria-hidden="true">'+x+'</svg>';
           if(lg) lg.innerHTML=['<span>'+sv('<line x1="0" y1="5" x2="16" y2="5" stroke="#8bdfff" stroke-width="2.4"/><path d="M14 1L25 5L14 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff"/>')+'計画進路（先の▲が動く部隊）</span>',
             '<span>'+sv('<line x1="0" y1="5" x2="18" y2="5" stroke="#ff8f7e" stroke-width="2" stroke-dasharray="3 2"/><path d="M18 1L25 5L18 9Z" fill="#ff8f7e"/>')+'敵の推定進路</span>',
-            '<span>'+sv('<path d="M2 9L8 1L14 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff"/><line x1="2" y1="9" x2="14" y2="9" stroke="#8bdfff" stroke-width="2"/><path d="M14 9L20 1L26 9Z" fill="rgba(120,30,24,.92)" stroke="#ff8f7e"/><line x1="14" y1="9" x2="26" y2="9" stroke="#ff8f7e" stroke-width="2"/>')+'部隊（集団。尖った方へ進む）</span>','<span>'+sv('<path d="M1 9L3.5 5L6 9Z" fill="none" stroke="#c9d6e2"/><path d="M8 9L11.5 3L15 9Z" fill="none" stroke="#c9d6e2"/><path d="M17 9L21 1.5L25 9Z" fill="none" stroke="#c9d6e2"/>')+'大きさ＝規模（大隊・旅団・師団）</span>','<span>'+sv('<path d="M1 9L5 1L9 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff" stroke-width="1.4"/><path d="M10 9L14 1L18 9Z" fill="rgba(18,64,50,.95)" stroke="#8fe8c0" stroke-width="1.4"/><path d="M19 9L23 1L27 9Z" fill="rgba(120,30,24,.92)" stroke="#ff8f7e" stroke-width="1.4"/>')+'プレイヤー／友軍／敵</span>',
+            '<span>'+sv('<path d="M2 9L8 1L14 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff"/><line x1="2" y1="9" x2="14" y2="9" stroke="#8bdfff" stroke-width="2"/><path d="M14 9L20 1L26 9Z" fill="rgba(120,30,24,.92)" stroke="#ff8f7e"/><line x1="14" y1="9" x2="26" y2="9" stroke="#ff8f7e" stroke-width="2"/>')+'部隊（集団。尖った方へ進む）</span>','<span>'+sv('<path d="M1 9L3.5 5L6 9Z" fill="none" stroke="#c9d6e2"/><path d="M8 9L11.5 3L15 9Z" fill="none" stroke="#c9d6e2"/><path d="M17 9L21 1.5L25 9Z" fill="none" stroke="#c9d6e2"/>')+'大きさ＝規模（旅団・師団・軍団。一番小さい水色はプレイヤーの大隊）</span>','<span>'+sv('<path d="M1 9L5 1L9 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff" stroke-width="1.4"/><path d="M10 9L14 1L18 9Z" fill="rgba(18,64,50,.95)" stroke="#8fe8c0" stroke-width="1.4"/><path d="M19 9L23 1L27 9Z" fill="rgba(120,30,24,.92)" stroke="#ff8f7e" stroke-width="1.4"/>')+'プレイヤー／友軍／敵</span>',
             '<span>'+sv('<line x1="0" y1="3" x2="26" y2="3" stroke="#a9e4ff" stroke-width="2"/><path d="M4 4h4v4h-4zM12 4h4v4h-4zM20 4h4v4h-4z" fill="#a9e4ff"/>')+'前線（歯が敵の方）</span>',
             '<span>'+sv('<rect x="1" y="1" width="11" height="8" fill="rgba(255,100,80,.45)"/><rect x="14" y="1" width="11" height="8" fill="rgba(80,165,255,.45)"/>')+'敵の地域／味方の地域</span>',
             '<span>'+sv('<rect x="1" y="1" width="24" height="8" fill="rgba(255,90,70,.3)"/><path d="M1 9L9 1M7 9L15 1M13 9L21 1M19 9L25 3" stroke="#ff8f7e" stroke-width="1"/>')+'戦闘が予想される所</span>'].join('');}
@@ -580,7 +587,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
           ph.innerHTML=groups.map((g,gi)=>{const s0=slides[g.subs[0]];return `<button type="button" class="br-plate br-ph" aria-pressed="${gi===fr.gi}"><code>${esc(g.code||s0.code)}　${esc(g.num||s0.num)}</code>${esc(g.title||s0.title)}</button>`;}).join('');
           if(grp.subs.length>1){
             const a=slides[grp.subs[0]],b=slides[grp.subs[grp.subs.length-1]],clk=m=>String(Math.floor(m/60+5)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
-            const seg=root.querySelector('.br-seg');seg.style.left=(a.from/1440*100)+'%';seg.style.width=((b.to-a.from)/1440*100)+'%';
+            const seg=root.querySelector('.br-seg');seg.style.left=(a.from/1800*100)+'%';seg.style.width=((b.to-a.from)/1800*100)+'%';
             root.querySelector('.br-side').innerHTML=
               `<div class="br-sec"><div class="br-cap"><b>PHASE　段階</b><span class="end">${esc(grp.code)}</span></div><div class="br-title"><b>${esc(grp.title)}</b><span>${clk(a.from)}–${clk(b.to)}</span></div></div>`+
               `<div class="br-sec"><div class="br-cap"><b>OBJECTIVE　目的</b></div><p>${esc(grp.aim)}</p></div>`+
