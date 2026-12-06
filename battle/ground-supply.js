@@ -273,6 +273,7 @@ function groundYieldStep(f,dt,r=groundSupplyRules()){
   const nx=f.pos.x+mx/mean*step,nz=f.pos.z+mz/mean*step;
   if(Math.hypot(nx-from.x,nz-from.z)>y.km*GROUND_SCALE)return;
   if(!groundPass(groundMapX(nx),groundMapY(nz),groundMoveKind(f)))return;
+  if(!groundDryLeg(f.pos.x,f.pos.z,nx,nz))return;
   f.groundYielding=true;
   f.pos.x=nx;f.pos.z=nz;f.pos.y=groundUnitHeight(f);
 }

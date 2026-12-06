@@ -409,11 +409,12 @@ function groundAirGroundPassHeight(aim,pass,low,diveKm,angle){
  const target=pass?groundAirSurfacePhysicalY(aim.x,aim.z):groundAirPhysicalY(aim);
  return target+low+diveKm*GROUND_SCALE*Math.tan(angle);
 }
-function groundAirGroundPass(b,aim,i,pair,dt,cruise,rules,pass=null,pitchRules=rules){
+function groundAirGroundPass(f,b,aim,i,pair,dt,cruise,rules,pass=null,pitchRules=rules){
  const levelPass=pass?.levelPass;
  const g=rules.ground,angle=THREE.MathUtils.degToRad(g.diveDeg),lowKm=pass?.lowKm??g.lowKm,low=lowKm*GROUND_SCALE;
  if(!b.phase&&!groundAirGroundEntry(b,aim,i,pair,cruise,rules)){
-  const high=pass?groundAirGroundPassHeight(aim,pass,low,g.diveKm,angle):groundAirPhysicalY(aim)+low;
+  // 進入線が引けるまでは待機飛行。狙点の地表高度を追うのは進入が成立してから。
+  const high=groundAirLevelHeight(f,b);
   groundAirFly(b,dt,cruise,rules,groundAirInwardYaw(b),groundAirPitchTo(b,high),null,null,pitchRules,lowKm);
   return;
  }
@@ -795,7 +796,7 @@ function groundAirSquadStep(f,dt){
     else if(air&&!wasPass)groundAirAirPass(f,b,target,i,pair,step,cruise,rules,heights);
     else{
      const aim=pass&&visible&&target.bodies?groundAirStrafeAim(b,target,track.aim):track.aim;
-     groundAirGroundPass(b,aim,i,pair,step,cruise,rules,pass,fighter&&pass?rules.air.fighter:rules);
+     groundAirGroundPass(f,b,aim,i,pair,step,cruise,rules,pass,fighter&&pass?rules.air.fighter:rules);
     }
    }else if(track.aim){
     groundAirFly(b,step,cruise,rules,b.yaw,groundAirPitchTo(b,Math.min(groundAirLevelHeight(f,b),heights?.max??Infinity)),null,heights);

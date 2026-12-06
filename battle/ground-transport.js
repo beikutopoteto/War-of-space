@@ -189,16 +189,12 @@ function groundExitPoint(f,carrier,emergency=false){
   // 隣接8方向。隣へ向かう辺も検査して海・池を飛び越えない。
   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]){
     const length=Math.hypot(dx,dy),xx=x+dx/length*km,yy=y+dy/length*km;
-    if([.25,.5,.75,1].every(t=>groundPass(x+(xx-x)*t,y+(yy-y)*t,kind)))return groundPoint(xx,yy);
+    if([.25,.5,.75,1].every(t=>groundPass(x+(xx-x)*t,y+(yy-y)*t,kind))&&
+       groundDryLeg(carrier.pos.x,carrier.pos.z,groundWorldX(xx),groundWorldZ(yy)))return groundPoint(xx,yy);
   }
   if(!emergency)return null;
   // 撃破位置の周囲が塞がれても、最寄りの通行可能セルへ救出する。
-  const d=WOS_TERRAIN[op.ground],cell=d.meta.cellKm;let best=null,distance=Infinity;
-  for(let row=0;row<d.terrain.rows;row++)for(let col=0;col<d.terrain.cols;col++){
-    const xx=(col+.5)*cell,yy=(row+.5)*cell,dist=Math.hypot(xx-x,yy-y);
-    if(dist<distance&&groundPass(xx,yy,kind)){best=groundPoint(xx,yy);distance=dist;}
-  }
-  return best;
+  return groundNearestLand(carrier.pos,kind);
 }
 function groundUnload(carrier,emergency=false){
   if(groundLandingShip(carrier))return false; // 上陸の時計を迂回させない。
