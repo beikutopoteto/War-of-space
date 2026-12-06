@@ -431,6 +431,9 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
         el('path',{d:d(fpoly)+'Z'+(pk?d(pk)+'Z':''),'fill-rule':'evenodd',fill:'rgba(80,165,255,.22)'},cg);
         if(pk) el('path',{d:d(pk)+'Z',fill:'url(#x-hatch)'},cg);
         const near=[];for(const it of s.items||[]){if(it.type==='unit'&&it.team!=='e')near.push(it.at);if(it.type==='arrow'&&it.kind!=='enemy')near.push(it.pts[it.pts.length-1]);}
+        // 自陣の中の前線（lines）に付いた部隊は、外の前線に歯を付けない（ユーザー 2026-12-06「この小さい前線いらない」）
+        const onLine=q=>(s.lines||[]).some(l=>l.some((p,k)=>k&&(()=>{const A=l[k-1],dx=p[0]-A[0],dy=p[1]-A[1],L2=dx*dx+dy*dy||1;let t=((q[0]-A[0])*dx+(q[1]-A[1])*dy)/L2;t=Math.max(0,Math.min(1,t));return Math.hypot(A[0]+dx*t-q[0],A[1]+dy*t-q[1])<3;})()));
+        for(let k=near.length-1;k>=0;k--)if(onLine(near[k]))near.splice(k,1);
         const OPT={col:'#a9e4ff',w:.6,thin:.2,tw:.66,th:.5,gap:1.7,near,R:5};
         teeth(fr,-1,OPT); if(pk) teeth(pk,1,OPT);
         for(const l of s.lines||[]) teeth(l,-1,{...OPT,near:null});
