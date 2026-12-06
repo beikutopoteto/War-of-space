@@ -57,6 +57,28 @@ function groundSupplyBuild(){
       if(D>=0)for(const t of [(-B-Math.sqrt(D))/(2*A),(-B+Math.sqrt(D))/(2*A)])add(s,t);
     }
   }
+  // 座標の丸めで接続点が数 m ずれた支線を、最寄りの道路の途中へつなぐ。
+  // 道路の全区間を近接だけでつなぐと、並行する道路や川の両岸まで合流してしまう。
+  const joins=[];
+  const junctionToleranceKm=.005;
+  for(const road of roads)for(const end of [road.points[0],road.points.at(-1)]){
+    let best=null, distance=junctionToleranceKm;
+    for(const s of segments){
+      if(s.road===road)continue;
+      const dx=s.b[0]-s.a[0],dy=s.b[1]-s.a[1];
+      const t=Math.max(0,Math.min(1,((end[0]-s.a[0])*dx+(end[1]-s.a[1])*dy)/s.length**2));
+      const x=s.a[0]+dx*t,y=s.a[1]+dy*t,dist=Math.hypot(x-end[0],y-end[1]);
+      if(dist<distance){distance=dist;best={s,t,x,y};}
+    }
+    if(best&&distance>1e-6){add(best.s,best.t);joins.push({path:[end,[best.x,best.y]],length:distance});}
+  }
+  const addEdge=(path,lengthKm,x,y)=>{
+    const a=node(...path[0]),b=node(...path.at(-1));
+    if(a===b)return;
+    const circle=groundCircleAt(x,y),section=(groundTerritory?.sections||[]).find(v=>groundDistance(x,y,v.path)<1e-6);
+    const e={a,b,path,lengthKm,x,y,circle,owner:circle?circle.owner:section?.site.owner??null,contested:false,progress:[0,0],rates:[0,0]};
+    nodes[a].edges.push(edges.length);nodes[b].edges.push(edges.length);edges.push(e);
+  };
   for(const road of roads){
     const at=t=>{for(let i=1;i<road.points.length;i++)if(t<=road.lengths[i]+1e-8){const k=(t-road.lengths[i-1])/(road.lengths[i]-road.lengths[i-1]);return [road.points[i-1][0]+(road.points[i][0]-road.points[i-1][0])*k,road.points[i-1][1]+(road.points[i][1]-road.points[i-1][1])*k];}return road.points.at(-1);};
     const mandatory=road.cuts.sort((a,b)=>a-b).filter((v,i,all)=>!i||v-all[i-1]>1e-7),cuts=[mandatory[0]];
@@ -66,14 +88,56 @@ function groundSupplyBuild(){
       cuts.push(to);
     }
     for(let i=1;i<cuts.length;i++){
-      const from=cuts[i-1],to=cuts[i],path=[at(from),...road.points.filter((p,j)=>road.lengths[j]>from+1e-7&&road.lengths[j]<to-1e-7),at(to)],a=path[0],b=path.at(-1),[x,y]=at((from+to)/2),circle=groundCircleAt(x,y),section=(groundTerritory?.sections||[]).find(v=>groundDistance(x,y,v.path)<1e-6);
-      const e={a:node(...a),b:node(...b),path,lengthKm:to-from,x,y,circle,owner:circle?circle.owner:section?.site.owner??null,contested:false,progress:[0,0],rates:[0,0]};
-      nodes[e.a].edges.push(edges.length);nodes[e.b].edges.push(edges.length);edges.push(e);
+      const from=cuts[i-1],to=cuts[i],path=[at(from),...road.points.filter((p,j)=>road.lengths[j]>from+1e-7&&road.lengths[j]<to-1e-7),at(to)];
+      addEdge(path,to-from,...at((from+to)/2));
     }
+  }
+  for(const {path,length} of joins){
+    const [a,b]=path;
+    addEdge(path,length,(a[0]+b[0])/2,(a[1]+b[1])/2);
   }
   // 円の境界のノードへ載せる。拠点中心だけの追加の切れ目は作らない。
   const sites=new Map();for(const [site,p] of projections){let best=null;nodes.forEach((n,i)=>{if(!n.edges.some(e=>edges[e].circle===site))return;const dist=Math.hypot(n.x-p.x,n.y-p.y);if(!best||dist<best.dist)best={i,dist};});if(best)sites.set(site,best.i);}
-  groundSupplyNet={nodes,edges,sites,key:null,revision:0};groundSupplyRefresh();
+  groundSupplyNet={nodes,edges,sites,key:null,revision:0};groundSupplyRefresh(true);
+}
+// 本営から各初期拠点への最短路だけを開戦時の支配に加える。
+function groundSupplySeedRoads(net){
+  const claims=new Map();
+  for(const team of [0,1]){
+    const hq=groundSites.find(s=>s.id===op.groundHQ?.[team]&&s.owner===team);
+    const start=net.sites.get(hq);
+    if(start===undefined)continue;
+    const enemy=groundSites.filter(s=>s.owner===1-team);
+    const blocked=new Set(net.edges.filter(e=>!e.open||enemy.some(s=>groundSiteRatio(s,e.x,e.y)<=1)));
+    const distance=new Map([[start,0]]),previous=new Map(),queue=[[start,0]];
+    while(queue.length){
+      queue.sort((a,b)=>b[1]-a[1]);
+      const [i,d]=queue.pop();
+      if(d!==distance.get(i))continue;
+      for(const ei of net.nodes[i].edges){
+        const e=net.edges[ei];
+        if(blocked.has(e))continue;
+        const j=e.a===i?e.b:e.a,next=d+groundSupplyEdgeLength(e);
+        if(next>=(distance.get(j)??Infinity))continue;
+        distance.set(j,next);previous.set(j,{i,e});queue.push([j,next]);
+      }
+    }
+    for(const [site,node] of net.sites){
+      if(site.owner!==team)continue;
+      for(let j=node;previous.has(j);){
+        const {i,e}=previous.get(j),d=distance.get(i),claim=claims.get(e);
+        // 共用区間は本営から近い側、同距離なら既存の支配を優先する。
+        if(e.circle?.owner==null&&(!claim||d<claim.distance||d===claim.distance&&e.owner===team)){
+          claims.set(e,{team,distance:d});
+        }
+        j=i;
+      }
+    }
+  }
+  for(const [e,{team}] of claims){
+    e.owner=team;
+    if(e.circle)e.initialTransit=true;
+  }
 }
 function groundSupplyEdgeLength(e){
   if(Number.isFinite(e.lengthKm))return e.lengthKm;
@@ -109,7 +173,8 @@ function groundSupplyRoadCapture(dt){
   const troops=fleets.filter(groundCanCaptureRoad).map(f=>({team:f.team,x:groundMapX(f.pos.x),y:groundMapY(f.pos.z)}));
   const width=groundRuleSet().capture.roadWidthKm/2+1e-8;
   for(const e of groundSupplyNet.edges){
-    if(e.circle){e.owner=e.circle.owner;e.contested=!!e.circle.supplyContested;continue;}   // 補給の競合は拠点の supplyContested（両軍とも1点以上）
+    // 中立拠点を経由する初期道路は、拠点が占領されるまでは道路として扱う。
+    if(e.circle&&(!e.initialTransit||e.circle.owner!==null)){e.owner=e.circle.owner;e.contested=!!e.circle.supplyContested;continue;}
     const {minX,minY,maxX,maxY}=groundRoadBoundsOf(e.path);
     const present=[false,false];
     for(const {x,y,team} of troops){
@@ -134,11 +199,15 @@ function groundSupplyRoadOpen(e){
     }
   }return true;
 }
-function groundSupplyRefresh(){
+function groundSupplyRefresh(seed=false){
   const net=groundSupplyNet;if(!net)return;
+  if(seed){
+    for(const e of net.edges)e.open=groundSupplyRoadOpen(e);
+    groundSupplySeedRoads(net);
+  }
   const key=groundSites.map(s=>s.owner+':'+!!s.supplyContested).join('|')+'/'+net.edges.map(e=>e.owner+':'+e.contested).join('|')+'/'+groundBridgeRevision;
   if(net.key===key)return;net.key=key;
-  net.nodes.forEach(n=>n.rates=[0,0]);net.edges.forEach(e=>{e.rates=[0,0];e.open=groundSupplyRoadOpen(e);});
+  net.nodes.forEach(n=>n.rates=[0,0]);net.edges.forEach(e=>{e.rates=[0,0];if(!seed)e.open=groundSupplyRoadOpen(e);});
   for(const team of [0,1]){
     const hq=groundSites.find(s=>s.id===op.groundHQ?.[team]);if(!hq||hq.owner!==team)continue;
     const start=net.sites.get(hq);if(start===undefined)continue;

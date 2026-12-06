@@ -1852,7 +1852,7 @@ WOS_DATA.operations.push((()=>{
     view:{targetKm:[58,38],dist:235,dir:[0,1,.75],max:650},
     npc:{
       0:{side:'ally',doctrine:'earth',level:'standard',fixedHold:true,intent:{type:'hold',zones:['F','D','E','C','A']}},
-      1:{doctrine:'mars',level:'hard',intent:{type:'seize',zones:['F','D','C','A']}}
+      1:{doctrine:'mars',level:'hard',intent:{type:'seize',zones:['F','E','D']}}
     },
     quick:[
       unit('第1 強化歩兵中隊','infantry',60.5,49.5),
@@ -1905,9 +1905,6 @@ WOS_DATA.operations.push((()=>{
       win:{hold:{site:'A',team:0,until:holdUntil,label:'接岸期限 09.09 06:00'}},
       lose:{any:[{lost:'A',team:0},{playerWiped:true}]},
       events:[
-        {id:'enemyFormUp',when:{all:[{at:60},{not:{at:240}},{site:'F',owner:0}]},do:[
-          {intent:{team:1,type:'hold',style:'firm',zones:['G','H']}}
-        ]},
         {id:'wave1',when:{at:75},do:[
           {spawn:{team:1,approach:coastApproach,units:[
             enemy('第2梯団 歩兵中隊','infantry',86,-12),
@@ -1915,9 +1912,6 @@ WOS_DATA.operations.push((()=>{
             enemy('第2梯団 重歩兵中隊','heavyInfantry',86.3,-14.1)
           ]}},
           {say:['リコ軍曹','南の国境外に機械化部隊の反応。ズールへ向かう後続みたいです。']}
-        ]},
-        {id:'enemyBreakthrough',when:{all:[{at:240},{not:{at:720}},{site:'F',owner:0}]},do:[
-          {intent:{team:1,type:'seize',zones:['F','D']}}
         ]},
         {id:'flank',when:{at:255},do:[
           {spawn:{team:1,approach:flankApproach,units:[
@@ -1953,10 +1947,6 @@ WOS_DATA.operations.push((()=>{
           {intent:{team:0,type:'hold',zones:['D','E','C','A'],posts:{F:'C'}}},
           {say:['中東方面司令部','アッ・ズールを放棄する。守備隊はミナー・アブドラへ後退せよ。大隊前衛はアリー・サバーフ市街、機動予備はアハマディ丘陵を確保せよ。']}
         ]},
-        {id:'enemyRally',when:{all:[{lost:'F',team:0},{not:{at:720}}]},do:[
-          // ズール突破後は後続を集結させ、次の攻勢に備える。
-          {intent:{team:1,type:'hold',style:'firm',zones:['F','G','H','E']}}
-        ]},
         {id:'wasClimax',when:{at:780},do:[
           {spawn:{team:1,approach:coastApproach,units:[
             enemy('第1 陸戦W.A.S.中隊','was',86,-12),
@@ -1968,7 +1958,10 @@ WOS_DATA.operations.push((()=>{
           {say:['リコ軍曹','識別、照合しました。……少佐、第二線への到達が早まりそうです。港湾外周への後退に備えてください。']}
         ]},
         {id:'enemyAdvance',when:{at:720},do:[
-          {intent:{team:1,type:'seize',zones:['C','A']}}
+          {intent:{team:1,type:'seize',zones:['F','E','D','C','B']}}
+        ]},
+        {id:'enemyPortAssault',when:{at:1020},do:[
+          {intent:{team:1,type:'seize',zones:['F','E','D','C','B','A']}}
         ]},
         {id:'outerDefense',when:{all:[{at:720},{inside:{team:1,at:[58.4,56.1],radiusKm:6,land:true}}]},do:[
           {flag:'outerDefense'},
@@ -1977,12 +1970,6 @@ WOS_DATA.operations.push((()=>{
         ]},
         {id:'portGarrison',when:{all:[{flag:'outerDefense'},{lost:'C',team:0}]},do:[
           {intent:{team:0,type:'hold',zones:['A','B'],posts:{F:'A',C:'A',D:'B',E:'B'}}}
-        ]},
-        {id:'enemyPortRally',when:{all:[{at:720},{lost:'C',team:0},{not:{at:1260}}]},do:[
-          {intent:{team:1,type:'hold',style:'firm',zones:['C','B','F','E','G','H']}}
-        ]},
-        {id:'enemyPortAssault',when:{all:[{at:1260},{after:{event:'enemyPortRally',sec:120}}]},do:[
-          {intent:{team:1,type:'seize',zones:['A']}}
         ]},
         {id:'convoyNear',when:{at:1380},do:[
           {say:['中東方面司令部','撤退船団は外港へ進入中。06:00の接岸完了までシュアイバ港を確保せよ。']}

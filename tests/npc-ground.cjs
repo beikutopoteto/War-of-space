@@ -735,6 +735,50 @@ function counterCombatCases(){
   ({groundHeight,groundBuildings,groundForests}=saved);
  }
 }
+function brainCases(){
+ const rows=[],check=(name,ok)=>rows.push({name,ok:!!ok});
+ const site=(id,x,y,owner)=>({id,x,y,pos:groundPoint(x,y),radiusKm:2,captureRadius:.3*GROUND_SCALE,owner,contested:false});
+ op={...op,groundHQ:{0:'A',1:'H'},npc:{1:{doctrine:'mars',level:'standard',intent:{type:'seize',zones:['E','F','A']}}}};
+ groundHeight=()=>0;groundHeightCacheReset();groundForests=[];groundBuildings=[];groundPass=()=>true;
+ groundSites=[site('H',40,10,1),site('G',30,15,1),site('F',25,25,0),site('E',15,15,0),site('A',10,30,0)];
+ const nodes=groundSites.map(s=>({x:s.x,y:s.y,edges:[],rates:[0,0]}));
+ const pairs=[[0,1],[1,2],[1,3],[2,4],[3,4]];
+ const edges=pairs.map(([a,b])=>({a,b,path:[[nodes[a].x,nodes[a].y],[nodes[b].x,nodes[b].y]],x:(nodes[a].x+nodes[b].x)/2,y:(nodes[a].y+nodes[b].y)/2,open:true,owner:a===0&&b===1?1:null,progress:[0,0],rates:[0,a===0&&b===1?1:0]}));
+ edges.forEach((e,i)=>{nodes[e.a].edges.push(i);nodes[e.b].edges.push(i);});
+ groundSupplyNet={nodes,edges,sites:new Map(groundSites.map((s,i)=>[s,i])),revision:0,key:'brain-test'};
+ const mk=(team,kind,x,y)=>{
+  const f=makeFleet(team,{...groundUnitSpec(op.quick[0]),groundKind:kind,n:1,band:'ground',name:kind});
+  f.pos.copy(groundPoint(x,y));f.pos.y=groundUnitHeight(f);f.groundVisible=[true,true];f.groundContacts=[];f.groundMorale=f.groundSupply=100;return f;
+ };
+ // 1. 8隊以下は1戦闘団で親指揮官のまま
+ fleets=[mk(1,'infantry',31,15),mk(1,'vehicle',32,15),mk(1,'artillery',33,15),mk(0,'infantry',10,30)];
+ npcGroundInit();const small=npcGroundState.commanders.get(1);npcGroundSyncGroups(small);
+ check('8隊以下の小規模軍は1戦闘団で親指揮官のまま動く',small.groups.length===1&&small.groups[0].commander===small);
+ // 2. 12隊は2戦闘団に分かれ、各戦闘団に第1・2・3層が混ざる
+ const east=[mk(1,'infantry',31,18),mk(1,'heavyInfantry',31.5,18),mk(1,'vehicle',32,17),mk(1,'vehicle',32.5,17),mk(1,'artillery',33,16),mk(1,'scout',33.5,16)];
+ const west=[mk(1,'infantry',24,14),mk(1,'heavyInfantry',24.5,14),mk(1,'vehicle',25,13),mk(1,'vehicle',25.5,13),mk(1,'artillery',26,12),mk(1,'scout',26.5,12)];
+ fleets=[...east,...west,mk(0,'infantry',10,30)];
+ npcGroundInit();const c=npcGroundState.commanders.get(1);c.nextThink=0;npcGroundGroupStep(c);
+ const hasAllLayers=bg=>[1,2,3].every(l=>[...bg.unitIds].some(id=>npcGroundGroupLayer(c,fleets.find(f=>f.id===id))===l));
+ check('12隊は4〜8隊ずつの2戦闘団に分かれ各戦闘団に1〜3層が混ざる',c.groups.length===2&&c.groups.every(bg=>bg.unitIds.size>=4&&bg.unitIds.size<=8&&hasAllLayers(bg)));
+ // 3. 主攻と助攻が別々の拠点を同時に狙う
+ const atkGroups=c.groups.filter(bg=>bg.role==='main'||bg.role==='sub');
+ check('攻めるときは主攻と助攻が別々の拠点を同時に狙う',atkGroups.length===2&&new Set(atkGroups.map(bg=>bg.target)).size===2);
+ // 4. 増援4隊が盤内に入ると新戦闘団になり、予備に入る
+ const wave=[mk(1,'infantry',40,10),mk(1,'heavyInfantry',40.5,10),mk(1,'vehicle',41,10),mk(1,'artillery',41.5,10)];
+ fleets.push(...wave);gameSec+=30;npcGroundGroupStep(c);
+ check('増援4隊が盤内に入ると新しい戦闘団になり3戦闘団以上で予備を残す',c.groups.length===3&&c.groups.some(bg=>bg.role==='reserve'));
+ // 5. 消耗で波が切り替わり予備が次の波として出る
+ const mainBg=c.groups.find(bg=>bg.role==='main'),resBg=c.groups.find(bg=>bg.role==='reserve'),wavesBefore=c.brain.waves;
+ for(const id of mainBg.unitIds){const f=fleets.find(u=>u.id===id);if(f)f.groundSupply=10;}
+ gameSec+=c.D.commit+1;npcGroundGroupStep(c);
+ check('攻め戦闘団の補給低下で波が切り替わり予備が次の波として出撃する',c.brain.waves>wavesBefore&&mainBg.role==='reserve'&&(resBg.role==='main'||resBg.role==='sub'));
+ // 6. notBefore より前には攻めない
+ op.npc[1].intent={type:'seize',zones:['E','F'],notBefore:gameSec+100};
+ npcGroundGroupStep(c);
+ check('台本のnotBeforeより前の時刻には攻め戦闘団を出さない',c.groups.every(bg=>bg.role!=='main'&&bg.role!=='sub'));
+ return rows;
+}
 function nodeChecks(){
  const {run}=require('./ground-drill.cjs').createDrillContext(false);
  const movement=run(`(()=>{
@@ -748,11 +792,12 @@ function nodeChecks(){
  const bridge=run('('+bridgeCases.toString()+')()');
  const retire=require('./ground-drill.cjs').createDrillContext(false).run('('+retireCases.toString()+')()');
  const logistics=require('./ground-drill.cjs').createDrillContext(false).run('('+logisticsCases.toString()+')()');
+ const brain=require('./ground-drill.cjs').createDrillContext(false).run('('+brainCases.toString()+')()');
  const tactics=require('./ground-drill.cjs').createDrillContext(false);
  // 実ゲームのspeedOfを読み、同期を無視する土台のstubから差し替える。
  const sim=require('node:fs').readFileSync(require('node:path').join(__dirname,'../battle/sim.js'),'utf8');
  tactics.run(sim.slice(sim.indexOf('function speedOf('),sim.indexOf('function speedOf(')+sim.slice(sim.indexOf('function speedOf(')).indexOf('\n')));
- return [...require('./npc-lift.cjs').nodeChecks(),movement,...auto.run('('+autoCases.toString()+')()'),...bridge,...retire,...logistics,...tactics.run('('+tacticsCases.toString()+')()')];
+ return [...require('./npc-lift.cjs').nodeChecks(),movement,...auto.run('('+autoCases.toString()+')()'),...bridge,...retire,...logistics,...brain,...tactics.run('('+tacticsCases.toString()+')()')];
 }
 function npcWasFlightCase(){
   const operation=OPS.find(o=>o.id==='baikonur');
