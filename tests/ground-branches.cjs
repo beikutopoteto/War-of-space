@@ -143,6 +143,17 @@ async function checkGroundBranches(page,check){
     await page.waitForSelector('[data-ground-kind]');
     const first=await page.getAttribute('[data-ground-kind]','data-ground-kind'),sel=`[data-ground-kind="${first}"]`;
     check(await page.locator(sel+' option').count()===16,'残り兵科: 編成画面に16兵科');
+    // 研究で解放する3兵科は各系統の最初の段を1つ終えると編成で選べるようになる（2026-12-06）
+    const lockedBefore=await page.evaluate(s=>['commando','guidedRocket','mechanicalAssault'].every(k=>document.querySelector(`${s} option[value="${k}"]`)?.disabled),sel);
+    check(lockedBefore,'残り兵科: 研究前はコマンド・ロケット・機械化突撃兵を選べない');
+    // 先に初期解放の mobileAA を選んで保存データを確定させたうえで3系統の初段を研究済みにする
+    await page.selectOption(sel,'mobileAA');
+    await page.evaluate(()=>{
+      const s=JSON.parse(localStorage.getItem('wos.save.v1'));
+      s.prog=s.prog||{};s.prog.groundTech={...(s.prog.groundTech||{}),'ground-infantry':['pow1'],'ground-heavy-infantry':['hp1'],'ground-artillery':['pow1']};
+      localStorage.setItem('wos.save.v1',JSON.stringify(s));
+    });
+    await page.reload();await page.evaluate(()=>{WOS.openMenu();document.getElementById('forcesOrg').click();});await page.click('[data-org-force="ground"]');await page.waitForSelector(sel);
     for(const kind of NEW_KINDS){
       await page.selectOption(sel,kind);
       check(await page.inputValue(sel)===kind&&await page.evaluate(([id,kind])=>JSON.parse(localStorage.getItem('wos.save.v1')).groundOrg.companies.find(c=>c.id===id).kind===kind,[first,kind]),'残り兵科: 編成選択・保存 '+kind);

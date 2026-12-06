@@ -340,6 +340,16 @@ function planCases(){
   check(title+'の統合を一度のUndoで元の前線と計画・命令に戻す',groundFronts.length===2&&
    from.plan===fromPlan&&groundPlanSectionColors(from).every(color=>color===pink)&&to.mergedColor===null&&
    moved.every(f=>f.groundFrontOf===from&&(!advancing||f.order?.groundAdvance===from.advance.group)));
+  // 前線に入っていない隊を選んで統合を押して前線をクリックすると、その前線に入る（2026-12-06）
+  const freeUnit=unit(11,22);freeUnit.companyId='c_free';
+  setSel([freeUnit]);groundPlanToggle('edit');groundEditSetMode('merge');
+  lineClick('front',to);
+  check(title+'の統合で前線未所属の選択隊を前線へ加え、Undoで元に戻す',
+   freeUnit.groundFrontOf===to&&to.members.includes(freeUnit)&&to.members.length===3&&!groundEditMergeFrom&&
+   (advancing?freeUnit.order?.groundAdvance===to.advance.group:freeUnit.order?.groundDeploy));
+  undo();
+  check(title+'の未所属隊加入を一度のUndoで戻す',!freeUnit.groundFrontOf&&!to.members.includes(freeUnit)&&to.members.length===2);
+  setSel([]);
   groundPlanToggle('edit');groundEditSetMode('delete');
   const project=groundEditProject;
   groundEditProject=q=>({x:q.x*100,z:q.z*100});

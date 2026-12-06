@@ -67,7 +67,7 @@ function formationCases(){
  formationTick(20,true);
  check('防衛は見本の位置',units.every(f=>{const form=f.groundModel.userData.formation,lay=groundLayouts(f,form.spec).defend,tol=Math.max(.15,groundBodyDims(form.spec).len*.6),used=new Set();
    return lay.every(t=>{let best=-1,bd=Infinity;form.bodies.forEach((p,i)=>{if(used.has(i))return;const d=Math.hypot(p.position.x-t.x,p.position.z-t.z);if(d<bd){bd=d;best=i;}});used.add(best);return bd<tol;});}));
- document.getElementById('groundHold').click();
+ groundHoldCommand();
  for(const f of units)order(f,{type:'move',dest:f.pos.clone().add(new THREE.Vector3(0,0,4))});
  const moving=new Set();
  // 前列との間隔を取る隊は発進が遅れるので、各隊が実際に動いたフレームで見る。
@@ -78,7 +78,7 @@ function formationCases(){
  check('通常移動は移動隊形',units.every(f=>moving.has(f)));
  formationTick(2);check('通常移動到着後は待機',units.every(f=>!f.order&&groundFormationState(f)==='idle'));
  check('歩く形と立つ形の座標一致',units.filter(f=>f.groundModel.userData.pose).every(f=>{const p=f.groundModel.userData.pose;return p.move.every((m,i)=>m.every(b=>b.position.equals(p.stand[i].position)&&b.rotation.equals(p.stand[i].rotation)));}));
- document.getElementById('groundHold').click();formationTick(.5);check('停止・防衛は防衛',units.every(f=>groundFormationState(f)==='defend'));
+ groundHoldCommand();formationTick(.5);check('停止・防衛は防衛',units.every(f=>groundFormationState(f)==='defend'));
  groundPlanToggle('plan');groundPlanTap(groundPoint(8,30));groundPlanTap(groundPoint(14,30));groundPlanTap(groundPoint(11,31));groundPlanExecute();formationTick(.15,true);
  check('計画実行で侵攻',units.every(f=>f.order?.groundAdvance&&groundFormationState(f)==='advance'));
  for(let i=0;i<2000&&units.some(f=>f.order);i++)formationTick(.05,true);formationTick(.5);

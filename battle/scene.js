@@ -34,6 +34,7 @@ const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.target.set(0,0,24);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
 controls.minDistance = 35; controls.maxDistance = 330;
+controls.minPolarAngle = THREE.MathUtils.degToRad(2);
 controls.maxPolarAngle = Math.PI-0.12;
 controls.screenSpacePanning = false;
 

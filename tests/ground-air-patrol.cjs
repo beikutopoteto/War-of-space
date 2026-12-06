@@ -268,17 +268,23 @@ async function checkGroundAirPatrol(page,check){
   if(!point)throw new Error('巡回のクリック先が隠れている '+name);
   await page.mouse.click(point.x,point.y);
  };
+ const noApplyBtn=await page.locator('#groundAirPatrolApply').count()===0;
  await page.locator('#groundAirPatrol').click();
  await cell('B2');
+ const startedImmediately=await page.evaluate(()=>window.__patrolUnits.fighter.groundAirPatrol?.keys.size===1);
  await cell('A1');
  const rejected=(await page.locator('#groundAirPatrolStatus').textContent()).includes('辺でつながる');
  await cell('B1');
- await page.locator('#groundAirPatrolApply').click();
+ const addedImmediately=await page.evaluate(()=>window.__patrolUnits.fighter.groundAirPatrol?.keys.size===2);
+ await cell('B1');
+ const removedImmediately=await page.evaluate(()=>window.__patrolUnits.fighter.groundAirPatrol?.keys.size===1);
+ await cell('B1');
+ await page.keyboard.press('Escape');
  await frame();
  const marked=await grid.locator('.patrol-map-own[data-sector="B2"]').count()===1&&
   await grid.locator('.patrol-map-own[data-sector="B1"]').count()===1;
  const assigned=await page.evaluate(()=>window.__patrolUnits.fighter.groundAirPatrol?.keys.size===2&&!groundWorkAiming);
- check(rejected&&marked&&assigned,'航空巡回の実画面: 巡回ボタンで辺続きの区画を指定して確定');
+ check(noApplyBtn&&startedImmediately&&rejected&&addedImmediately&&removedImmediately&&marked&&assigned,'航空巡回の実画面: 確定ボタンなしでマスを押すだけで即座に巡回を開始・追加・解除');
 
  await page.locator('#groundEdit').click();
  await page.locator('[data-edit-mode="merge"]').click();
