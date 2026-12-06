@@ -115,7 +115,7 @@ function groundBuildRoster(mk){
     /* 旅団・大隊の全隊の自動交戦/命令優先（宇宙の戦区軍の「全自動／全命令」と同じ。ユーザーの指示 2026-11-21） */
     const stance=document.createElement('button');stance.className='st rgStance';stance.title=item.name+'の全隊の自動交戦/命令優先をまとめて切り替える';
     stance.onclick=()=>{const m=groundStanceMembers(level,item.id);if(m.length)applyStance(m,m.every(f=>f.stance==='evade')?'engage':'evade',item.name+' 全隊');};
-    head.append(fold,pick,meters,disband,stance,groundPlanRosterSwatch(level,item));node.append(head);parent.append(node);groundRosterNodes.push({level,item,pick,meters,stance});
+    const swatch=groundPlanRosterSwatch(level,item);head.append(fold,pick,meters,disband,stance,swatch);node.append(head);parent.append(node);groundRosterNodes.push({level,item,pick,meters,stance,swatch});
     head.addEventListener('pointerenter',()=>showGroundSummaryTip(level,item,head));head.addEventListener('pointerleave',hideTip);
     if(item.open===false)return;
     const body=document.createElement('div');body.className='ground-rbody';node.append(body);
@@ -148,7 +148,7 @@ function groundOpenSelected(list){
 /* 方針を変えられる隊だけ（許可制の隊や、方針の命令を受け付けない隊は数えない） */
 function groundStanceMembers(level,id){return groundMembers(level,id).filter(f=>!groundPermissionOnly(f)&&groundCommandAllowed(f,'stance'));}
 function groundUpdateRoster(targets){
-  for(const {level,item,pick,meters,stance} of groundRosterNodes){const m=groundMembers(level,item.id);groundSupplyUpdateMeters(meters,m);pick.disabled=!m.length;pick.setAttribute('aria-pressed',String(!!m.length&&m.length===targets.length&&m.every(f=>targets.includes(f))));
+  for(const {level,item,pick,meters,stance,swatch} of groundRosterNodes){const m=groundMembers(level,item.id);groundPlanPaintSwatch(swatch,level,item,targets);groundSupplyUpdateMeters(meters,m);pick.disabled=!m.length;pick.setAttribute('aria-pressed',String(!!m.length&&m.length===targets.length&&m.every(f=>targets.includes(f))));
     const s=groundStanceMembers(level,item.id),ev=s.filter(f=>f.stance==='evade').length;
     stance.textContent='全'+(!s.length?'—':ev===s.length?'命令':ev?'混在':'自動');stance.dataset.st=s.length&&ev===s.length?'evade':ev?'mixed':'engage';stance.disabled=!s.length;}
   const [battalion,brigade,count]=rosterEl.querySelector('.gnew').children;

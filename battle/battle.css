@@ -618,6 +618,11 @@ body.nolabels .ground-site{display:none}
 #roster .gnew button:disabled{background:rgba(8,14,26,.7);color:var(--ink-dim);opacity:.6;cursor:default}
 #roster .gnew span{font-size:10.5px;color:var(--brass)}
 #roster.ground-roster.drop,#roster .ground-rnode.drop,#roster .ground-rfree.drop,#roster .gnew.drop{outline:1px dashed var(--brass);outline-offset:-1px;background:rgba(226,197,138,.12)}
+/* 色見本が2色以上のとき: 黒地に赤の対角線（ユーザーの指示 2026-12-07） */
+#roster .ground-rhead .ground-plan-swatch.mixed{background:linear-gradient(to top right,transparent calc(50% - 1.2px),#e5484d calc(50% - 1.2px),#e5484d calc(50% + 1.2px),transparent calc(50% + 1.2px)),#000}
+/* 前線に入っている隊のマス: 左端 4px の帯＋外枠 1.5px を前線の色で（案B、ユーザー決定 2026-12-07） */
+#roster button[id^="fl"].in-front{box-shadow:inset 4px 0 0 var(--front),inset 0 0 0 1.5px var(--front)}
+#roster button[id^="fl"].in-front[aria-pressed="true"]{box-shadow:inset 4px 0 0 var(--front),inset 0 0 0 1.5px var(--front),inset 0 0 0 2.5px var(--blue)}
 .ground-plan-swatch.own::after{content:'';display:block;width:6px;height:6px;margin:auto;background:rgba(8,14,26,.85);border-radius:50%}
 .ground-plan-palette{position:fixed;z-index:9;background:var(--panel);border:1px solid var(--line);padding:8px 9px;backdrop-filter:blur(6px);font:600 11px var(--f-ui);color:var(--ink)}
 .ground-plan-palette b{display:block;margin-bottom:6px;color:var(--brass)}
