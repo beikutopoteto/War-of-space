@@ -59,6 +59,7 @@ CLAUDE.md の「ファイルと動かし方」の詳しい版。コードを触�
 - `npcGroundBrainThink` は作戦の脳として盤全体・補給・消耗・台本（`intent`・`notBefore`）を数十秒ごとに見直し、各組へ主攻・助攻・予備・守備と目標拠点、波の交代を割り当てる。
 - `npcGroundMergePlans` は各組の計画と隊ごとの任務記録を親指揮官の `plan`・`unit` に統合する。
 - `npcGroundGroupStep` は 1 組なら従来どおり親指揮官、2 組以上なら作戦の脳と各組の `npcThink`・`npcGroundApply` を順に回す。
+- `npcGroundPatrolGroups` は戦術組（固定守備では持ち場ごとの組）と航空隊を対応づける。戦闘機・支援機は組の地上部隊の中心、攻撃機は組の目標を優先して、プレイヤーと同じ `ground-air-patrol.js` の区画と周回経路を使う。ドローンは母隊の偵察任務と発進範囲に従い、偵察先がない場合は組の中心を使う。
 - `npcGroundLayers` は兵科と戦車の隊数・IDから任務内の層を割り当てる。
 - `npcGroundLayerContact` は射撃目標、被弾、交戦時刻、可視敵の射程入りから接敵を判定する。
 - `npcGroundFighting` は射撃目標と射程から、第一層が交戦している相手を判定する。

@@ -2,7 +2,7 @@
 const assert=require('assert/strict');
 const {createGroundContext}=require('./ground-landing.cjs');
 function supplyCases(){
-  const saved={op,fleets,groundSites,groundTerritory,groundSupplyNet,over,end,groundForests,groundBuildings,groundOrg,groundSupplyPenalty,gameSec},d=WOS_TERRAIN.exercise2,oldRoads=d.objects.roads,oldBridges=d.objects.bridges,oldBuilt=groundBridges,oldBridgeRevision=groundBridgeRevision,results=[];
+  const saved={op,fleets,groundSites,groundTerritory,groundSupplyNet,over,end,groundForests,groundBuildings,groundOrg,groundSupplyPenalty,gameSec,groundVisuals},d=WOS_TERRAIN.exercise2,oldRoads=d.objects.roads,oldBridges=d.objects.bridges,oldBuilt=groundBridges,oldBridgeRevision=groundBridgeRevision,results=[];
   const check=(name,ok,detail)=>results.push({name,ok:!!ok,detail}),near=(a,b)=>Math.abs(a-b)<1e-6;
   const unit=(team,kind,x,y=29)=>{
     const p=groundPoint(x,y),f=makeFleet(team,{name:kind+team+x,groundKind:kind,type:'cv',n:1,scale:.3,pos:[p.x,p.z],stance:'evade'});f.band=groundBands(f)[0];f.groundMaxHp=f.hpPool;f.pos.y=groundUnitHeight(f);groundSupplyInitUnit(f);return f;
@@ -68,6 +68,33 @@ function supplyCases(){
     // 同じ命令・距離・実経路で物資と士気を独立して分配する。
     f.groundSupply=40;f.groundMorale=50;truck.groundSupply=20;groundSupplyGive(2,new Map());
     check('2秒で補給8と士気8を同時に渡し補給を8+4消費',near(f.groundSupply,48)&&near(f.groundMorale,58)&&near(truck.groundSupply,8)&&groundSupplyStatus(truck)==='集中補給：'+f.name);
+    {
+      const r=groundSupplyRules(),apc=unit(0,'apc',15,27),carrier=unit(0,'supply',15.6,27);
+      groundVisuals=new THREE.Group();groundInitUnit(apc);
+      const capacity=groundMissileCapacity(apc),body=apc.bodies[0];
+      body.missilesLeft=capacity-1;carrier.groundSupply=20;fleets=[apc,carrier];
+      check('物資・士気が満タンでも残弾が1発減ると分配の対象',capacity>1&&groundSupplyNeeds(apc,r,false));
+      groundSupplyCommand([carrier],apc);groundSupplyGive(1,new Map());
+      check('補給車は残弾を満たし足した1発分だけ消費',body.missilesLeft===capacity&&
+        near(carrier.groundSupply,20-r.missileRefillCost)&&near(apc.groundSupplyReceived,r.missileRefillCost),
+        [body.missilesLeft,carrier.groundSupply]);
+      fleets=[f,truck];
+    }
+    {
+      const r=groundSupplyRules(),aa=unit(0,'mobileAA',12),site=groundSites.find(s=>s.id==='B');
+      groundInitUnit(aa);
+      const capacity=groundMissileCapacity(aa),body=aa.bodies[0];
+      body.missilesLeft=capacity-1;fleets=[aa];
+      groundSupplyAfter(r.refillWait);
+      check('接続した自軍拠点でも補充開始まで待つ',capacity>1&&body.missilesLeft===capacity-1);
+      groundSupplyAfter(.1);
+      check('接続した自軍拠点は補給車なしで残弾を満たす',body.missilesLeft===capacity&&aa.groundSupplySource?.site===site);
+      body.missilesLeft=capacity-1;
+      for(const edge of groundSupplyNet.edges)if(!edge.circle)edge.owner=1;
+      groundSupplyRefresh();groundSupplyAfter(r.refillWait+1);
+      check('補給網から切れた自軍拠点では補充しない',site.owner===0&&groundSupplyAt(aa).rate===0&&body.missilesLeft===capacity-1);
+      setup();fleets=[f,truck];
+    }
     const was=unit(0,'was',15,27);
     check('W.A.S. の補給と士気は100から始まる',was.groundSupply===100&&was.groundMorale===100);
     truck.groundSupply=30;
@@ -275,7 +302,7 @@ function supplyCases(){
     groundSites[0].owner=1;groundSupplyRefresh();stock.groundSupply=0;groundSupplyAfter(1);
     check('接続拠点がなければその場で待つ',!stock.order&&stock.groundSupplyTrip?.phase==='out');
     }
-  }finally{setMoraleMax(moraleMax);op=saved.op;fleets=saved.fleets;groundSites=saved.groundSites;groundTerritory=saved.groundTerritory;groundSupplyNet=saved.groundSupplyNet;over=saved.over;end=saved.end;groundForests=saved.groundForests;groundBuildings=saved.groundBuildings;groundOrg=saved.groundOrg;groundSupplyPenalty=saved.groundSupplyPenalty;gameSec=saved.gameSec;d.objects.roads=oldRoads;d.objects.bridges=oldBridges;groundBridges=oldBuilt;groundBridgeRevision=oldBridgeRevision;}
+  }finally{setMoraleMax(moraleMax);op=saved.op;fleets=saved.fleets;groundSites=saved.groundSites;groundTerritory=saved.groundTerritory;groundSupplyNet=saved.groundSupplyNet;over=saved.over;end=saved.end;groundForests=saved.groundForests;groundBuildings=saved.groundBuildings;groundOrg=saved.groundOrg;groundSupplyPenalty=saved.groundSupplyPenalty;gameSec=saved.gameSec;groundVisuals=saved.groundVisuals;d.objects.roads=oldRoads;d.objects.bridges=oldBridges;groundBridges=oldBuilt;groundBridgeRevision=oldBridgeRevision;}
   return results;
 }
 function retreatCases(){

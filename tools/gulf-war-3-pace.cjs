@@ -1,5 +1,5 @@
 /* 計測: node tools/gulf-war-3-pace.cjs [seed] [idle|auto]
-   JSON Lines: 初期補給、60秒ごとの全敵隊、占領、目標からの後退と敗北時刻。
+   JSON Lines: 初期補給、60秒ごとの全敵隊、占領、後退、航空機、敗北時刻。
    WOS_PACE_SOURCE は battle/ と data/ の差し替え元。 */
 const {openGame}=require('./browser.cjs');
 
@@ -95,8 +95,61 @@ const {openGame}=require('./browser.cjs');
             rate:groundSupplyAt(f).rate,yielding:!!f.groundYielding,rout:f.groundRout??undefined,retreat:!!f.groundSupplyRetreat};
         };
         const live=f=>f.alive&&f.hpPool>0&&!groundAbsent(f)&&!f.embarked;
+        const airStats={ally:{nearSec:0,airSec:0,groupSec:0,kills:0,losses:0},enemy:{nearSec:0,airSec:0,groupSec:0,kills:0,losses:0}};
+        const airSide=f=>f.team===1?'enemy':f.ally?'ally':null;
+        const aircraft=f=>groundFlyingAircraft(f)||!!f.groundDrone;
+        const airHits=new Map(),restocks=new Map(),missileLaunches=new Map();
+        const originalDamage=window.damage,originalRestock=window.groundSiteRestockMissiles;
+        const originalLaunch=window.groundVisualInfraredLaunch;
+        window.groundVisualInfraredLaunch=(flight,...args)=>{
+          const name=flight.f.name;
+          missileLaunches.set(name,(missileLaunches.get(name)??0)+1);
+          return originalLaunch(flight,...args);
+        };
+        window.groundSiteRestockMissiles=(f,...args)=>{
+          const rounds=()=>f.bodies.reduce((n,b)=>n+(b.alive?b.missilesLeft??0:0),0);
+          const before=rounds(),result=originalRestock(f,...args);
+          if(result)restocks.set(f.name,(restocks.get(f.name)??0)+rounds()-before);
+          return result;
+        };
+        window.damage=(target,amount,src,...args)=>{
+          const attacker=src&&aircraft(src)?airSide(src):null;
+          const targetAircraft=aircraft(target);
+          const before=targetAircraft||groundWasFlying(target)?groundAliveBodies(target):0;
+          const hp=target.hpPool,result=originalDamage(target,amount,src,...args);
+          const lost=before?before-groundAliveBodies(target):0;
+          if(lost&&targetAircraft&&airSide(target))airStats[airSide(target)].losses+=lost;
+          if(lost&&targetAircraft&&attacker&&src.team!==target.team)airStats[attacker].kills+=lost;
+          if(src&&(aircraft(src)||before||groundWasFlying(src)||groundWasFlying(target))&&(target.hpPool<hp||lost)){
+            const hit=args[2],weapon=hit?.name??hit?.key??hit?.fx;
+            const key=JSON.stringify([src.name,target.name,weapon??null]);
+            const hits=airHits.get(key)??{source:src.name,target:target.name,weapon,
+              hits:0,lost:0,first:rounded(gameSec),firstAt:coordinate(target.pos)};
+            hits.hits++;hits.lost+=lost;hits.last=rounded(gameSec);
+            if(lost)hits.lastLossAt=coordinate(target.pos);
+            airHits.set(key,hits);
+          }
+          return result;
+        };
+        const trackAir=dt=>{
+          for(const f of fleets){
+            const side=airSide(f);
+            if(!side||!aircraft(f)||!live(f)||f.groundAirState)continue;
+            const stats=airStats[side],member=f.groundDrone?.scout??f;
+            const c=npcGroundState?.commanders.get(side==='enemy'?1:'0:ally');
+            // 変更前は既存の組の所属を使う。所属がない時間も飛行時間に含める。
+            const ids=c?.airGroups?.get(member.id)?.unitIds??c?.groups?.find(g=>g.unitIds.has(member.id))?.unitIds;
+            const land=fleets.filter(u=>ids?.has(u.id)&&live(u)&&groundSupplyLand(u)&&!groundWasFlying(u));
+            stats.airSec+=dt;
+            if(!land.length)continue;
+            stats.groupSec+=dt;
+            const {x,z}=npcGroundGroupCenter(land);
+            if(Math.hypot(x-groundMapX(f.pos.x),z-groundMapY(f.pos.z))<=10)stats.nearSec+=dt;
+          }
+        };
         const track=()=>{
           const dtSec=gameSec-last;
+          trackAir(dtSec);
           const nearUnits=fleets.filter(f=>f.team===1&&live(f)&&groundSupplyLand(f)&&mainNames.test(f.name)&&
             groundDistanceTo(f,fSite)<=5*GROUND_SCALE);
           const near=nearUnits.length>=2;
@@ -159,14 +212,27 @@ const {openGame}=require('./browser.cjs');
             if(gameSec>=next-1e-8)track();
           }
           return {t:rounded(gameSec),clock:clockStr(),over,outcome:over?outcome:null,intent:groundScriptState.intents[1],
+            owners:Object.fromEntries(owners),alliesAir:fleets.filter(f=>f.ally&&groundFlyingAircraft(f)).map(f=>({
+              name:f.name,pos:coordinate(f.pos),bodies:groundAliveBodies(f),target:f.groundAirSquad?.target?.name,
+              sectors:[...(f.groundAirPatrol?.keys??[])],post:npcGroundState?.commanders.get('0:ally')?.airGroups?.get(f.id)?.id
+            })),
             enemies:fleets.filter(f=>f.team===1).map(f=>({name:f.name,pos:coordinate(f.pos),
               hp:rounded(f.hpPool),live:live(f),approach:!!f.groundApproach,...state(f)}))};
         };
         window.paceSummary=()=>{
           if(nearSince!==null)nearSpans.push([rounded(nearSince),rounded(gameSec)]);
           window.npcLog=originalLog;
+          window.damage=originalDamage;
+          window.groundSiteRestockMissiles=originalRestock;
+          window.groundVisualInfraredLaunch=originalLaunch;
+          const air=Object.fromEntries(Object.entries(airStats).map(([side,s])=>[side,{
+            ...s,nearSec:rounded(s.nearSec),groupSec:rounded(s.groupSec),airSec:rounded(s.airSec),
+            nearPercent:s.airSec?rounded(100*s.nearSec/s.airSec):null
+          }]));
           const brain=npcGroundState?.commanders?.get(1)?.brain;
-          return {t:rounded(gameSec),clock:clockStr(),over,outcome,captures,nearSec:rounded(nearSec),nearSpans,
+          return {t:rounded(gameSec),clock:clockStr(),over,outcome,captures,air,
+            airHits:[...airHits.values()],restocks:Object.fromEntries(restocks),
+            missileLaunches:Object.fromEntries(missileLaunches),nearSec:rounded(nearSec),nearSpans,
             fIdleSec:rounded(fIdleSec),multiAttackSec:rounded(multiAttackSec),
             waves:brain?.waves??(waveEvents.filter(e=>e.what==='brain:wave').length||1),waveEvents,
             retreats:[...units.values()].map(({name,retreats})=>({name,retreats})),log};
