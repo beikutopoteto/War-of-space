@@ -27,6 +27,7 @@ const {nodeChecks:npcSimChecks}=require('./npc-sim.cjs');
 const {nodeChecks:npcGroundChecks,checkNpcGround,checkNpcAuto}=require('./npc-ground.cjs');
 const { checkGroundDrill } = require('./ground-drill.cjs');
 const { checkCommandIcons } = require('./command-icons.cjs');
+const { checkGroundTerrainMap } = require('./ground-terrain-map.cjs');
 const { checkGroundFixes } = require('./ground-fixes.cjs');
 const { crossingCases } = require('./ground-path.cjs');
 const {nodeChecks:groundControlChecks}=require('./ground-controls.cjs');
@@ -376,6 +377,7 @@ function check(ok, label, detail = '') {
     await checkGroundSea(page, check);
     await checkGroundLanding(page, check);
     await checkGroundSupply(page, check);
+    await checkGroundTerrainMap(page, check);
     }
     if (on('npc')) {
     await groundPage();
