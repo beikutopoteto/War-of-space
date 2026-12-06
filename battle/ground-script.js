@@ -152,7 +152,6 @@ function groundScriptSpawn(spec){
     r.spawned.push(f.id);
     if(spec.team===0&&!spec.ally){f.companyId='unit'+f.id;groundOrg.companies.push({id:f.companyId,name:f.name,kind:f.groundKind});}
   }
-  if(spec.units.length)groundSpeedAttention=true;
   groundScriptSnapshot();groundUpdateSight();buildRoster();updateRoster();
 }
 function groundScriptAddMark(spec){
@@ -168,7 +167,7 @@ function groundScriptApply(a){
       r.pending.push({spec,due,marks});
     }else groundScriptSpawn(a.spawn);
   }
-  if(a.say){groundSpeedAttention=true;logEvent(...a.say);}
+  if(a.say){logEvent(...a.say);}
   if(a.objective!==undefined)r.objective=a.objective;
   if(a.setWin!==undefined)r.overrides.win=a.setWin;
   if(a.setLose!==undefined)r.overrides.lose=a.setLose;

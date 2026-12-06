@@ -158,7 +158,7 @@ let groundStepRemainder=0,groundSampleReal=0,groundSampleSim=0,groundSampleLimit
 function resetGroundSpeed(){
   groundStepRemainder=groundSampleReal=groundSampleSim=0;
   groundDrawStepEnd=-Infinity;
-  groundSampleLimited=groundSpeedAttention=false;
+  groundSampleLimited=false;
   speedActualEl.hidden=true;
 }
 function advanceGroundFrame(elapsed,deadline=performance.now()+GROUND_FRAME_BUDGET_MS){
@@ -174,10 +174,6 @@ function advanceGroundFrame(elapsed,deadline=performance.now()+GROUND_FRAME_BUDG
     step(GROUND_STEP_SEC);
     groundDrawStepEnd=gameSec;
     advanced+=GROUND_STEP_SEC;
-    if(groundSpeedAttention){
-      groundSpeedAttention=false;
-      groundSlowToNormal();
-    }
     if(speed!==frameSpeed||over||talking){ resetGroundSpeed(); return advanced; }
   }
   groundSampleReal+=elapsed;

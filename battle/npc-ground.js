@@ -76,7 +76,6 @@ function npcAllyCommunicate(state,c,sit,plan){
   const say=text=>{
     if(gameSec-(state.radio.get(text)??-Infinity)<30)return;
     state.radio.set(text,gameSec);
-    if(op.ground)groundSpeedAttention=true;
     logEvent(text,'');
   };
   if(plan.lead?.mode!==c.radioMode){
