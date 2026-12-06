@@ -250,13 +250,18 @@ if(process.argv[4]){
 }
 for(const s of ovSlides){if(s.regions)s.regions=s.regions.map(OL);if(s.line)s.line=OL(s.line);if(s.regions&&s.regions.some(r=>!r))throw new Error('region '+s.code);}
 function offset(pts,dd){return pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [+(p[0]-dy/L*dd).toFixed(2),+(p[1]+dx/L*dd).toFixed(2)];});}
+// ▲の大きさは部隊の規模（ユーザー 2026-12-06「規模によって三角の大きさを変える」）。半径 km: 大隊・旅団・師団。名前の「（…）」付きは本隊から分けた大隊
+const UNIT_R={'大隊':1.5,'旅団':2.1,'師団':2.8};
+const UNIT_SIZE={'中央アジア新兵大隊':'大隊','第1打撃群':'旅団','第2打撃群':'旅団','第3打撃群':'旅団','バグダッド守備隊':'旅団','東岸砲兵群':'大隊',
+  '敵主力（市街）':'師団','敵の機甲予備':'旅団','タージの守備隊':'大隊','マフムーディーヤの守備隊':'大隊','西の救援（ファルージャ方面）':'旅団','南の救援（ヒッラ方面）':'大隊'};
+const unitR=n=>n?UNIT_R[UNIT_SIZE[n]||(/（/.test(n)&&!/方面|市街/.test(n)?'大隊':'旅団')]:UNIT_R['旅団'];
 // 作戦の枚を JSON で渡す（第4引数）。座標は経度・緯度、area の rx・ry は km
 if(process.argv[5]){
   const OJ=JSON.parse(fs.readFileSync(path.resolve(process.argv[5]),'utf8'));OP_GROUPS=OJ.groups||null;
   opSlides.length=0;
   for(const s of OJ.slides){
     // 敵の部隊の矢印（team e）は、退却（back）でも敵の矢印（点線・先の三角つき）で描く
-    const items=(s.items||[]).map(it=>it.type==='arrow'?{...it,kind:it.team==='e'?'enemy':it.kind,back:it.kind==='back',pts:LL(it.pts)}:it.at?{...it,at:L(...it.at)}:it);
+    const items=(s.items||[]).map(it=>it.type==='arrow'?{...it,kind:it.team==='e'?'enemy':it.kind,back:it.kind==='back',pts:LL(it.pts),r:unitR(it.name)}:it.at?{...it,at:L(...it.at),...(it.type==='unit'?{r:unitR(it.name)}:{})}:it);
     opSlides.push({...s,items});
   }
 }
@@ -307,7 +312,7 @@ function placeRing(s){
   placeRing.moved={};
   for(const [n,,a] of add)if(!moving.has(n))placeRing.last[n]=a;
   for(const it of s.items||[])if(it.type==='arrow'&&it.name&&it.kind!=='enemy'){placeRing.last[it.name]=it.pts[it.pts.length-1];if(!it.toPost&&!it.push)placeRing.moved[it.name]=it.pts[it.pts.length-1];}
-  s.items=[...keep,...add.filter(([n])=>!moving.has(n)).map(([name,team,at,dir])=>({type:'unit',name,team,kind:'tank',at,...(dir?{dir}:{})}))];
+  s.items=[...keep,...add.filter(([n])=>!moving.has(n)).map(([name,team,at,dir])=>({type:'unit',name,team,kind:'tank',at,r:unitR(name),...(dir?{dir}:{})}))];
 }
 placeRing.last={};placeRing.moved={};
 for(const s of opSlides){s.frontLine=LL(s.front||FRONT0);
@@ -475,7 +480,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
               p.removeAttribute('marker-end');p.setAttribute('d',dd(pts));p.setAttribute('stroke-width',w);p.setAttribute('stroke-linecap','butt');
               if(!cur) p.setAttribute('stroke-dasharray',(1.2*Math.max(1,w))+' '+(.8*Math.max(1,w)));
 
-              if(cur&&it.kind!=='enemy'){p.setAttribute('d',dd(it.pts));arrowEnds.push({team:it.team==='g'?'g':'f',at:B,dir:[ux,uy]});return;}
+              if(cur&&it.kind!=='enemy'){p.setAttribute('d',dd(it.pts));arrowEnds.push({team:it.team==='g'?'g':'f',at:B,dir:[ux,uy],r:it.r||2.1});return;}
               const hd=document.createElementNS(NS2,'path');hd.setAttribute('d',dd([B,[base[0]-uy*hw,base[1]+ux*hw],[base[0]+uy*hw,base[1]-ux*hw]])+'Z');
               hd.setAttribute('fill',col);
               p.after(hd);
@@ -489,18 +494,18 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
             const raw=items.filter(it=>it.type==='unit'&&!(it.name&&moving.has(it.name))),units=[],used=new Set();
             raw.forEach((u,a)=>{if(used.has(a))return;const grp=[u];used.add(a);
               for(let q=0;q<grp.length;q++)raw.forEach((v,b)=>{if(used.has(b)||(v.team!==grp[q].team))return;if(u.name||v.name){if(v.name===u.name){used.add(b);grp.push(v);}return;}if(Math.hypot(v.at[0]-grp[q].at[0],v.at[1]-grp[q].at[1])<5){used.add(b);grp.push(v);}});
-              units.push({team:u.team,n:grp.length,dir:grp.find(v=>v.dir)?.dir,at:[grp.reduce((m,v)=>m+v.at[0],0)/grp.length,grp.reduce((m,v)=>m+v.at[1],0)/grp.length]});});
+              units.push({team:u.team,n:grp.length,r:Math.max(...grp.map(v=>v.r||2.1)),dir:grp.find(v=>v.dir)?.dir,at:[grp.reduce((m,v)=>m+v.at[0],0)/grp.length,grp.reduce((m,v)=>m+v.at[1],0)/grp.length]});});
             const segDir=(u)=>{let best=null,bd=6;for(const a of arrs){for(let q=1;q<a.pts.length;q++){const A=a.pts[q-1],B=a.pts[q],dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy||1;
                 let t=((u.at[0]-A[0])*dx+(u.at[1]-A[1])*dy)/L2;t=Math.max(0,Math.min(1,t));const dd=Math.hypot(A[0]+dx*t-u.at[0],A[1]+dy*t-u.at[1]);
                 if(dd<bd&&!a.back&&(a.kind==='enemy')===(u.team==='e')){bd=dd;best=[dx,dy];}}}return best;};
-            const tri=(team,x,y,ux,uy)=>{const nx=-uy,ny=ux,r=2.1,c=team==='e'?'#ff8f7e':team==='g'?'#8fe8c0':'#8bdfff';
+            const tri=(team,x,y,ux,uy,r=2.1)=>{const nx=-uy,ny=ux,c=team==='e'?'#ff8f7e':team==='g'?'#8fe8c0':'#8bdfff';
               const P=[[x+ux*r*1.25,y+uy*r*1.25],[x-ux*r*.75+nx*r,y-uy*r*.75+ny*r],[x-ux*r*.75-nx*r,y-uy*r*.75-ny*r]],dd=q=>'M'+q.map(([a,b])=>a+','+(-b)).join('L');
               const pth=document.createElementNS(NS2,'path');pth.setAttribute('d',dd(P)+'Z');
               pth.setAttribute('fill',team==='e'?'rgba(120,30,24,.92)':team==='g'?'rgba(18,64,50,.95)':'rgba(10,60,92,.95)');pth.setAttribute('stroke',c);pth.setAttribute('stroke-width','.55');pth.setAttribute('stroke-linejoin','round');g.appendChild(pth);
               // 底辺を太線に（向きをわかりやすく。ユーザー 2026-12-05）
-              const t=1.15/(2*r),q1=[P[1][0]+(P[0][0]-P[1][0])*t,P[1][1]+(P[0][1]-P[1][1])*t],q2=[P[2][0]+(P[0][0]-P[2][0])*t,P[2][1]+(P[0][1]-P[2][1])*t];
+              const t=.275,q1=[P[1][0]+(P[0][0]-P[1][0])*t,P[1][1]+(P[0][1]-P[1][1])*t],q2=[P[2][0]+(P[0][0]-P[2][0])*t,P[2][1]+(P[0][1]-P[2][1])*t];
               const bs=document.createElementNS(NS2,'path');bs.setAttribute('d',dd([P[1],P[2],q2,q1])+'Z');bs.setAttribute('fill',c);bs.setAttribute('stroke',c);bs.setAttribute('stroke-width','.55');bs.setAttribute('stroke-linejoin','round');g.appendChild(bs);};
-            for(const e of arrowEnds) tri(e.team,e.at[0]-e.dir[0]*1.2,e.at[1]-e.dir[1]*1.2,e.dir[0],e.dir[1]);
+            for(const e of arrowEnds) tri(e.team,e.at[0]-e.dir[0]*e.r*.57,e.at[1]-e.dir[1]*e.r*.57,e.dir[0],e.dir[1],e.r);
             for(const u of units){
               // 決まった向き（包囲の持ち場は道に沿う）が先。退却の矢印では向きを決めない（外の敵はこちらを向く。ユーザー 2026-12-06）
               let dir=u.dir||segDir(u);
@@ -510,7 +515,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
                 if(bn) dir=u.team==='e'?[-bn[0],-bn[1]]:bn;}
               if(!dir){let bd=1e9;for(const v of units){if((v.team==='e')===(u.team==='e'))continue;const dd=Math.hypot(v.at[0]-u.at[0],v.at[1]-u.at[1]);if(dd<bd){bd=dd;dir=[v.at[0]-u.at[0],v.at[1]-u.at[1]];}}}
               if(!dir) dir=[0,1];
-              const L=Math.hypot(dir[0],dir[1])||1;tri(u.team,u.at[0],u.at[1],dir[0]/L,dir[1]/L);
+              const L=Math.hypot(dir[0],dir[1])||1;tri(u.team,u.at[0],u.at[1],dir[0]/L,dir[1]/L,u.r);
             }
           });
         }
@@ -535,7 +540,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
         if(which!=='ov'){const lg=document.querySelector('#briefingView .br-legend');const sv=(x)=>'<svg viewBox="0 0 26 10" aria-hidden="true">'+x+'</svg>';
           if(lg) lg.innerHTML=['<span>'+sv('<line x1="0" y1="5" x2="16" y2="5" stroke="#8bdfff" stroke-width="2.4"/><path d="M14 1L25 5L14 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff"/>')+'計画進路（先の▲が動く部隊）</span>',
             '<span>'+sv('<line x1="0" y1="5" x2="18" y2="5" stroke="#ff8f7e" stroke-width="2" stroke-dasharray="3 2"/><path d="M18 1L25 5L18 9Z" fill="#ff8f7e"/>')+'敵の推定進路</span>',
-            '<span>'+sv('<path d="M2 9L8 1L14 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff"/><line x1="2" y1="9" x2="14" y2="9" stroke="#8bdfff" stroke-width="2"/><path d="M14 9L20 1L26 9Z" fill="rgba(120,30,24,.92)" stroke="#ff8f7e"/><line x1="14" y1="9" x2="26" y2="9" stroke="#ff8f7e" stroke-width="2"/>')+'部隊（集団。尖った方へ進む）</span>','<span>'+sv('<path d="M1 9L5 1L9 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff" stroke-width="1.4"/><path d="M10 9L14 1L18 9Z" fill="rgba(18,64,50,.95)" stroke="#8fe8c0" stroke-width="1.4"/><path d="M19 9L23 1L27 9Z" fill="rgba(120,30,24,.92)" stroke="#ff8f7e" stroke-width="1.4"/>')+'プレイヤー／友軍／敵</span>',
+            '<span>'+sv('<path d="M2 9L8 1L14 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff"/><line x1="2" y1="9" x2="14" y2="9" stroke="#8bdfff" stroke-width="2"/><path d="M14 9L20 1L26 9Z" fill="rgba(120,30,24,.92)" stroke="#ff8f7e"/><line x1="14" y1="9" x2="26" y2="9" stroke="#ff8f7e" stroke-width="2"/>')+'部隊（集団。尖った方へ進む）</span>','<span>'+sv('<path d="M1 9L3.5 5L6 9Z" fill="none" stroke="#c9d6e2"/><path d="M8 9L11.5 3L15 9Z" fill="none" stroke="#c9d6e2"/><path d="M17 9L21 1.5L25 9Z" fill="none" stroke="#c9d6e2"/>')+'大きさ＝規模（大隊・旅団・師団）</span>','<span>'+sv('<path d="M1 9L5 1L9 9Z" fill="rgba(10,60,92,.95)" stroke="#8bdfff" stroke-width="1.4"/><path d="M10 9L14 1L18 9Z" fill="rgba(18,64,50,.95)" stroke="#8fe8c0" stroke-width="1.4"/><path d="M19 9L23 1L27 9Z" fill="rgba(120,30,24,.92)" stroke="#ff8f7e" stroke-width="1.4"/>')+'プレイヤー／友軍／敵</span>',
             '<span>'+sv('<line x1="0" y1="3" x2="26" y2="3" stroke="#a9e4ff" stroke-width="2"/><path d="M4 4h4v4h-4zM12 4h4v4h-4zM20 4h4v4h-4z" fill="#a9e4ff"/>')+'前線（歯が敵の方）</span>',
             '<span>'+sv('<rect x="1" y="1" width="11" height="8" fill="rgba(255,100,80,.45)"/><rect x="14" y="1" width="11" height="8" fill="rgba(80,165,255,.45)"/>')+'敵の地域／味方の地域</span>',
             '<span>'+sv('<rect x="1" y="1" width="24" height="8" fill="rgba(255,90,70,.3)"/><path d="M1 9L9 1M7 9L15 1M13 9L21 1M19 9L25 3" stroke="#ff8f7e" stroke-width="1"/>')+'戦闘が予想される所</span>'].join('');}
@@ -597,7 +602,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
   await shoot('op','__op',opSlides,'b-');
   await browser.close();
   // 動く枚（俯瞰の2・3枚目）を GIF に。1段階2.2秒、最後は4秒止める。Python の Pillow で組む
-  const PY="import glob,sys\nfrom PIL import Image\nout,fr=sys.argv[1],sys.argv[2]\ngroups={}\nfor f in sorted(glob.glob(fr+'/[ab]-*-*.png')):\n    groups.setdefault(f.split('/')[-1].rsplit('-',1)[0],[]).append(f)\nfor name,fs in groups.items():\n    ims=[Image.open(f).convert('RGB').resize((1280,720),Image.LANCZOS).quantize(colors=160,method=0) for f in fs]\n    d=[2200]*len(ims);d[-1]=4000\n    ims[0].save(out+'/'+name+'.gif',save_all=True,append_images=ims[1:],duration=d,loop=0,optimize=True)";
+  const PY="import glob,sys\nfrom PIL import Image\nout,fr=sys.argv[1],sys.argv[2]\ngroups={}\nfor f in sorted(glob.glob(fr+'/[ab]-*-*.png')):\n    groups.setdefault(f.split('/')[-1].rsplit('-',1)[0],[]).append(f)\nfor name,fs in groups.items():\n    rgb=[Image.open(f).convert('RGB').resize((1280,720),Image.LANCZOS) for f in fs]\n    sheet=Image.new('RGB',(1280,720*len(rgb)))\n    for i,im in enumerate(rgb): sheet.paste(im,(0,720*i))\n    pal=sheet.quantize(colors=255,method=1)\n    ims=[im.quantize(palette=pal,dither=0) for im in rgb]\n    d=[2200]*len(ims);d[-1]=4000\n    ims[0].save(out+'/'+name+'.gif',save_all=True,append_images=ims[1:],duration=d,loop=0,optimize=True)";
   require('child_process').execFileSync('python3',['-c',PY,OUT,path.join(OUT,'frames')]);
   console.log('ok');
 })().catch(e=>{console.error(e);process.exit(1);});
