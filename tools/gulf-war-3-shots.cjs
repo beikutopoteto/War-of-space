@@ -1,13 +1,13 @@
 /* 第二章 第1節「ホルムズ撤退」（gulfWar3）の 1600×900 確認写真 4枚を撮影する。
    出力: .shots/gulf-war-3/{01-overview,02-convoy-port,03-frontline,04-was-climax}.png
-   実行: node tools/gulf-war-3-shots.cjs。港は --port、地形の俯瞰は --terrain、北部市街は --town。 */
+   実行: node tools/gulf-war-3-shots.cjs。港は --port、地形の俯瞰は --terrain、北部市街は --town、沖合船団は --sea-traffic。 */
 const fs=require('fs'),path=require('path');
 const {openGame,ROOT}=require('./browser.cjs');
 
 (async()=>{
   const outDir=path.join(ROOT,'.shots','gulf-war-3');
   fs.mkdirSync(outDir,{recursive:true});
-  const {browser,page,errors}=await openGame({width:1600,height:900});
+  const {browser,page,errors}=await openGame({width:1600,height:900},{gpu:process.argv.includes('--gpu')});
   try{
     await page.evaluate(()=>{
       let rng=1;
@@ -41,6 +41,30 @@ const {openGame,ROOT}=require('./browser.cjs');
     const shoot=async name=>{
       await page.screenshot({path:path.join(outDir,name)});
     };
+
+    if(process.argv.includes('--sea-traffic')){
+      const at=async(sec,expected)=>{
+        const counts=await page.evaluate(sec=>{
+          // 撮影時刻の船団だけを描く。戦闘の早送りや勝敗の変更は行わない。
+          gameSec=sec;
+          groundConvoyStep();
+          groundDraw();
+          return groundVisuals.userData.seaTraffic.map(({model})=>model.visible?model.children.length:0);
+        },sec);
+        if(counts.join(',')!==expected)throw new Error('沖合船団の隻数: '+counts.join(','));
+      };
+      // 07:30、東の沖を北上する先発。岸と沖合の間隔が見える斜め俯瞰。
+      await at(90,'4,0');
+      await cameraAt(86,38,180,[.24,1,.60]);
+      await shoot('30-hormuz-offshore-northbound.png');
+      // 翌04:05、航路が重なる時間。シュアイバ港行きは岸寄り、沖合2船団は北東。
+      await at(1325,'4,5');
+      await page.addStyleTag({content:'.fleet-label{display:none!important}'});
+      await cameraAt(83,54,250,[.08,1,.20]);
+      await shoot('31-hormuz-offshore-and-shuaiba.png');
+      if(errors.length)throw new Error(errors.join('\n'));
+      return;
+    }
 
     if(process.argv.includes('--town')){
       await page.addStyleTag({content:'.fleet-label{display:none!important}'});
