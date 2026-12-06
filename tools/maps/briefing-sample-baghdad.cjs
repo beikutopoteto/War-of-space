@@ -334,7 +334,12 @@ for(const s of opSlides){s.frontLine=LL(s.front||FRONT0);
 {// 輪は 2.5 km おきに点を取り直してから丸める（点が細かいと角が丸まらない。ユーザー 2026-12-06「鋭い角を取って」）
  const rs=(P,st)=>{const o=[P[0]];let acc=0;for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],L=Math.hypot(b[0]-a[0],b[1]-a[1]);let t=st-acc;while(t<=L){o.push([a[0]+(b[0]-a[0])*t/L,a[1]+(b[1]-a[1])*t/L]);t+=st;}acc=L-(t-st);}const f=o[0],l=o[o.length-1];if(Math.hypot(f[0]-l[0],f[1]-l[1])<st*.5)o.pop();return o;};
  const ch=(P,closed)=>{let Q=P;for(let n=0;n<3;n++){const R=closed?[]:[Q[0]],m=closed?Q.length:Q.length-1;for(let i=0;i<m;i++){const a=Q[i],b=Q[(i+1)%Q.length];R.push([a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25],[a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75]);}if(!closed)R.push(Q[Q.length-1]);Q=R;}return Q;};
- for(const s of opSlides){s.frontLine=ch(s.frontLine,false);if(s.pocketLine){const r=ch(rs(s.pocketLine,2.5),true);s.pocketLine=[...r,r[0]];}}}
+ // 輪の中の敵の▲が輪の外（味方の地域）にかからないよう、▲のまわりだけ輪を外へ押し出す（ユーザー 2026-12-06）
+ const inR=(q,r)=>{let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const A=r[i],B=r[j];if((A[1]>q[1])!==(B[1]>q[1])&&q[0]<(B[0]-A[0])*(q[1]-A[1])/(B[1]-A[1])+A[0])c=!c;}return c;};
+ for(const s of opSlides){s.frontLine=ch(s.frontLine,false);if(s.pocketLine){let r=rs(s.pocketLine,2.5);
+   for(const it of s.items||[])if(it.type==='unit'&&it.team==='e'&&inR(it.at,r)){const R=(it.r||2.1)*1.4+.8,d=[];for(const p of rs([...r,r[0]],.5))d.push(p);
+     r=d.map(p=>{const dx=p[0]-it.at[0],dy=p[1]-it.at[1],L=Math.hypot(dx,dy);return L&&L<R?[it.at[0]+dx/L*R,it.at[1]+dy/L*R]:p;});r=rs([...r,r[0]],2.5);}
+   r=ch(r,true);s.pocketLine=[...r,r[0]];}}}
 {const ps=opSlides.filter(s=>s.pocketLine);ps.slice(1).forEach(placeRing);}
 // 名前のある地球側の部隊の矢印は、前の枚でその部隊がいた所から始める（▲が飛ばないように。敵は推定の動きなので JSON のまま）
 {const last={};for(const s of opSlides){for(const it of s.items||[])if(it.type==='arrow'&&it.name&&it.kind!=='enemy'&&!it.fromUnit&&last[it.name])it.pts=[last[it.name],...it.pts.slice(1)];
