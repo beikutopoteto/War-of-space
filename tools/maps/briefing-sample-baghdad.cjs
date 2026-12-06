@@ -13,7 +13,7 @@ fs.mkdirSync(path.join(OUT,'frames'),{recursive:true});
 {let p=fs.readFileSync(path.join(ROOT,'prep.js'),'utf8');const i=p.lastIndexOf('})();');
  p=p.slice(0,i)+"window.__p={OPS,brForceMarkup,open:id=>{sortieOp=id;briefingSlide=0;briefingStage=0;briefingPinned=false;briefingOpId=null;show('briefing');},slide:i=>{briefingSlide=i;updateBriefingSlide();}};\n"+p.slice(i);
  fs.writeFileSync(path.join(OUT,'prep-x.js'),p);
- const h='<meta charset="utf-8"><base href="file://'+ROOT+'/">'+fs.readFileSync(path.join(ROOT,'index.html'),'utf8').replace('<script src="prep.js"></script>','<script src="file://'+path.join(OUT,'prep-x.js')+'"></script>');
+ const h='<meta charset="utf-8"><base href="file://'+ROOT+'/">'+fs.readFileSync(path.join(ROOT,'index.html'),'utf8').replace('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js','node_modules/three/build/three.min.js').replaceAll('https://cdn.jsdelivr.net/npm/three@0.128.0/','node_modules/three/').replace('<script src="prep.js"></script>','<script src="file://'+path.join(OUT,'prep-x.js')+'"></script>');
  fs.writeFileSync(path.join(OUT,'index-x.html'),h);}
 
 const ov={lon0:25,lat0:14,kx:Math.cos(30*Math.PI/180)*111.32/30,ky:110.57/30,w:118.9,h:103.2};

@@ -1841,9 +1841,9 @@ WOS_DATA.operations.push((()=>{
     id:'gulfWar3',chapter:'第二章 第1節',chapterTitle:'重力',requires:'tutorial2',
     forces:'fixed',stage:0,ground:'kuwaitSouth',
     name:'ホルムズ撤退',place:{body:'地球'},date:'A.E. 45.09.08',start:'06:00',scale:'M',phase:'遅滞防御',reward:450,
-    summary:'ホルムズ海峡・シナイ半島への第2回降下を受け、ドバイ港から海路撤退する湾岸守備隊がクウェート港へ入る時刻まで、崩れかけたクウェート南部前線で遅滞戦を行う。',
+    summary:'ホルムズ海峡・シナイ半島への第2回降下を受け、ドバイから海路撤退する湾岸守備隊の船団最後尾が翌06:00にシュアイバ沖通過点（仮）を通過するまで、崩れかけたクウェート南部前線で遅滞戦を行う。',
     threat:'敵情推定は、40号線を北上する主攻と、サバ・アル・アハマド南東道路を進む助攻。国境外から後続梯団進出のおそれ（規模・時期不明）。',
-    brief:'40号線と30号線の分岐に集結した8個中隊をもって、アッ・ズール前面にて敵主攻を遅滞せよ。南西からの迂回には機動予備で対処し、前線喪失時は第二線へ後退せよ。翌06:00の撤退船団接岸完了までシュアイバ港（A）を確保せよ。',
+    brief:'40号線と30号線の分岐に集結した8個中隊をもって、アッ・ズール前面にて敵主攻を遅滞せよ。南西からの迂回には機動予備で対処し、前線喪失時は第二線へ後退せよ。翌06:00に撤退船団の最後尾がシュアイバ沖通過点（仮）を通過するまで敵を遅滞せよ。突破されても部隊は港 A・北方道路より逃げ切れる。',
     groundHQ:{0:'A',1:'H'},groundSupportSites:['A','B','C'],
     groundSites:[
       {site:'A',owner:0,captureSec:20},{site:'B',owner:0,captureSec:20},{site:'C',owner:0,captureSec:20},{site:'D',owner:0,captureSec:20},
@@ -1875,14 +1875,14 @@ WOS_DATA.operations.push((()=>{
       unit('守備第8 港湾防衛中隊','heavyInfantry',56.0,63.4,'ground',{platoons:3,groundHoldSite:'A'})
     ],
     groundConvoy:{
-      startSec:convoyStart,durationSec:holdUntil-convoyStart,
-      route:[[93.2,4],[91.0,12],[87.2,24],[80.6,35],[75.6,45],[67.8,55],[61.8,63.4]],
+      startSec:convoyStart,durationSec:273,
+      route:[[106.0,-2.0],[102.0,12.0],[97.5,28.0],[92.5,46.0],[88.5,62.0],[87.8,65.0],[85.0,76.5]],
       ships:[
-        {type:'cl',name:'護衛軽巡 アル・アハマディ',offsetKm:[-0.8,1.8]},
-        {type:'tr',name:'ドバイ輸送船 第1番船',offsetKm:[0,0.6]},
-        {type:'tr',name:'ドバイ輸送船 第2番船',offsetKm:[0.7,-0.5]},
-        {type:'tr',name:'ドバイ輸送船 第3番船',offsetKm:[1.4,-1.6]},
-        {type:'ff',name:'護衛フリゲート ジュベル・アリ',offsetKm:[2.0,-2.6]}
+        {type:'cl',name:'護衛軽巡 アル・アハマディ',offsetKm:[-0.5,2.0]},
+        {type:'tr',name:'ドバイ輸送船 第1番船',offsetKm:[-0.25,1.0]},
+        {type:'tr',name:'ドバイ輸送船 第2番船',offsetKm:[0,0]},
+        {type:'tr',name:'ドバイ輸送船 第3番船',offsetKm:[0.25,-1.0]},
+        {type:'ff',name:'護衛フリゲート ジュベル・アリ',offsetKm:[0.5,-2.0]}
       ]
     },
     enemies:[
@@ -1900,9 +1900,9 @@ WOS_DATA.operations.push((()=>{
       enemy('湾岸第1 戦闘航空隊','fighter',82.5,5.0,'low')
     ],
     groundScript:{
-      objective:'撤退船団接岸完了までシュアイバ港（A）を確保せよ',
+      objective:'翌06:00に撤退船団の最後尾がシュアイバ沖通過点（仮）を通過するまで敵を遅滞せよ。突破されても部隊は港 A・北方道路より逃げ切れる',
       loseText:'港（A）陥落 または 自軍全滅で敗北',
-      win:{hold:{site:'A',team:0,until:holdUntil,label:'接岸期限 09.09 06:00'}},
+      win:{hold:{site:'A',team:0,until:holdUntil,label:'通過期限 09.09 06:00'}},
       lose:{any:[{lost:'A',team:0},{playerWiped:true}]},
       events:[
         {id:'wave1',when:{at:75},do:[
@@ -1972,174 +1972,30 @@ WOS_DATA.operations.push((()=>{
           {intent:{team:0,type:'hold',zones:['A','B'],posts:{F:'A',C:'A',D:'B',E:'B'}}}
         ]},
         {id:'convoyNear',when:{at:1380},do:[
-          {say:['中東方面司令部','撤退船団は外港へ進入中。06:00の接岸完了までシュアイバ港を確保せよ。']}
+          {say:['中東方面司令部','撤退船団はシュアイバ沖を北上中。06:00の最後尾通過まで敵を遅滞せよ。']}
         ]}
       ]
     },
     result:{
-      win:'撤退船団はシュアイバ港へ入り切った。クウェート南部での遅滞戦に成功し、部隊は防衛線構築のため北上を開始する。',
-      lose:'シュアイバ港の防衛線が崩れた。ドバイからの撤退船団は湾口で足止めされている。',
-      winLog:['撤退船団到着','シュアイバ港（A）を守り切り、湾岸守備隊の海路撤退を見届けた。'],
+      win:'撤退船団の最後尾はシュアイバ沖通過点（仮）を抜け、北のクウェートの港へ向かった。クウェート南部での遅滞戦に成功し、部隊は防衛線構築のため北上を開始する。',
+      lose:'シュアイバ港の防衛線が崩れた。敵に沿岸を押さえられ、沖を北上する撤退船団の安全が脅かされている。',
+      winLog:['撤退船団通過','翌06:00まで敵を遅滞し、湾岸守備隊の船団がシュアイバ沖を抜け切るのを見届けた。'],
       loseLog:['防衛失敗','シュアイバ港（A）が敵手に落ちたか、自軍大隊が全滅した。']
     },
-    briefing:{
-      en:'HORMUZ WITHDRAWAL',
-      command:'EARTH FEDERATION / MIDDLE EAST COMMAND',
-      file:'OP-2-01',
-      theater:'KUWAIT SOUTH',
-      duration:holdUntil,
-      map:{
-        viewBox:[27,-72,70,84],
-        roads:[
-          '40号線','95号線（サウジ側）','30号線（ファハヒール高速道路）','306号線','ワフラ道路','309号線',
-          '西部幹線','サバ・アル・アハマド南東道路','シュアイバ港アクセス道路',
-          'サバ・アル・アハマド東道路','304号線（ミナー・アハマディ道路）','ブルガン油田道路',
-          'マグワ連絡道路','ズール連絡路','キラン連絡路','国境道路'
-        ],
-        labels:[
-          {text:'40号線',at:[66.4,43],color:'#c9bc9a',size:1.15},
-          {text:'30号線',at:[61.7,53.3],color:'#c9bc9a',size:1.15},
-          {text:'306号線',at:[43.2,30],color:'#c9bc9a',size:1.15},
-          {text:'95号線（サウジへ）',at:[83.2,-3],color:'#c9bc9a',size:1.15,offboard:true},
-          {text:'国境道路',at:[56,9.3],color:'#c9bc9a',size:1.15},
-          {text:'ペルシャ湾',at:[80,58],color:'#5f8fae'},
-          {text:'サウジアラビア（盤の外）',at:[74,-8],color:'#8a96a3',size:1.2,offboard:true}
-        ]
-      },
-      slides:[
-        {code:'P-00',num:'状況',title:'戦線状況',from:0,to:0,
-          aim:'撤退船団の入港完了（翌06:00 予定）まで、シュアイバ港（A）を確保。',
-          units:[
-            {k:'gar',name:'クウェート南部守備隊 8隊',task:'F・D・E・C・A に展開。連戦により損耗',team:'g'},
-            {k:'inf',name:'中央アジア新兵大隊 8個中隊',task:'攻撃航空隊1を含む。集結地へ前進',team:'f'}
-          ],
-          est:['主攻：G から40号線を北上、港湾へ直進','助攻：サバ南東道路より D を圧迫'],
-          trg:['作戦開始'],
-          say:['中東方面司令部','南部守備隊はズール・サバ・ワフラの線を保持中。ただし損耗は大きく、長くはもたん。'],
-          items:[
-            {type:'unit',at:[70.5,31.5],kind:'gar',team:'g'},
-            {type:'unit',at:[47.3,40.2],kind:'gar',team:'g'},
-            {type:'unit',at:[42.9,17.6],kind:'gar',team:'g'},
-            {type:'unit',at:[58.4,57.6],kind:'gar',team:'g'},
-            {type:'label',at:[62.2,33.2],text:'南部守備隊（前線）',team:'g'},
-            {type:'unit',at:[72.5,22],kind:'tank',team:'e'},
-            {type:'unit',at:[74.5,22.5],kind:'inf',team:'e'},
-            {type:'label',at:[74.8,20],text:'先遣部隊',team:'e'},
-            {type:'arrow',pts:[[72.3,24],[70,33],[67,42],[63,49.5],[59.5,54.5]],kind:'enemy'},
-            {type:'arrow',pts:[[66,26],[58,29.5],[50,36]],kind:'enemy'},
-            {type:'arrow',pts:[[95,2],[90,14],[84,28],[76,44],[67,56],[61,63]],kind:'convoy'},
-            {type:'label',at:[84,16],text:'撤退船団（ドバイから）',team:'gold'}
-          ]},
-        {code:'P-01',num:'第1段階',title:'前線支援',from:0,to:360,
-          aim:'ズール前面にて敵主攻を遅滞。守備隊の戦線維持を支援。',
-          units:[
-            {k:'tank',name:'前衛　第4 主力戦車・第3 重強化歩兵・第5 装甲車',task:'40号線を南下、ズール前面に展開',team:'f'},
-            {k:'art',name:'第7 自走砲',task:'ブルガン油田東方に陣地占領。F・D を射界に収める',team:'f'},
-            {k:'air',name:'第1 支援攻撃航空隊',task:'40号線上の敵縦隊を阻止攻撃',team:'f'},
-            {k:'scout',name:'第6 斥候',task:'サバ南東道路にて敵助攻を監視',team:'f'}
-          ],
-          est:['敵先遣部隊、40号線よりズールへ'],
-          trg:['南西国境に敵出現'],
-          say:['中東方面司令部','大隊は40号線と30号線の分岐に集結。前衛はただちに南下し、ズールの守備隊を支えよ。'],
-          items:[
-            {type:'unit',at:[61.5,49],kind:'inf',team:'f'},
-            {type:'label',at:[62.8,48.2],text:'大隊集結地',team:'f'},
-            {type:'arrow',pts:[[62.5,48],[65.5,42],[67.5,37.5]],kind:'plan'},
-            {type:'unit',at:[67.3,36.2],kind:'tank',team:'f'},
-            {type:'unit',at:[69.6,36.6],kind:'hinf',team:'f'},
-            {type:'label',at:[71,37.4],text:'前衛',team:'f'},
-            {type:'unit',at:[59.6,46.2],kind:'art',team:'f'},
-            {type:'area',at:[62,40],rx:15,ry:15,kind:'fire'},
-            {type:'label',at:[51.5,46.5],text:'砲兵射界',team:'gold'},
-            {type:'arrow',pts:[[60,47],[57.5,36],[56,33]],kind:'plan'},
-            {type:'unit',at:[55.6,32],kind:'scout',team:'f'},
-            {type:'arrow',pts:[[58,52],[66,40],[70.8,29]],kind:'plan'},
-            {type:'unit',at:[71.5,27.6],kind:'air',team:'f'},
-            {type:'label',at:[73.4,27.2],text:'攻撃航空隊',team:'f'}
-          ]},
-        {code:'P-02',num:'第2段階',title:'迂回阻止',from:270,to:600,
-          aim:'ワフラ・サバ・アル・アハマドにて敵迂回部隊を阻止。B 後方への進出を拒止。',
-          units:[
-            {k:'inf',name:'機動予備　第1・第2 強化歩兵',task:'D に進出、306号線を閉塞',team:'f'},
-            {k:'gar',name:'ワフラの守備隊',task:'農園の林を利用し遅滞',team:'g'}
-          ],
-          est:['南西国境外より出現、E から306号線を北上'],
-          trg:['F 喪失'],
-          say:['中東方面司令部','南西国境に敵影。ワフラを抜かれれば306号線から背後を突かれる。機動予備はサバ・アル・アハマドへ進出せよ。'],
-          items:[
-            {type:'arrow',pts:[[40,-8],[41.5,4],[43,13.5]],kind:'enemy',offboard:true},
-            {type:'label',at:[30.6,-2],text:'迂回部隊（推定）',team:'e',offboard:true},
-            {type:'arrow',pts:[[43.6,19],[45.5,28],[47,35.5]],kind:'enemy'},
-            {type:'area',at:[48,13],rx:6,ry:3.5,kind:'own'},
-            {type:'label',at:[49.5,9.2],text:'農園にて遅滞',team:'f'},
-            {type:'arrow',pts:[[60.5,48.5],[55,43],[49.5,40.5]],kind:'plan'},
-            {type:'unit',at:[48.4,42],kind:'inf',team:'f'},
-            {type:'unit',at:[50.8,42.2],kind:'inf',team:'f'},
-            {type:'label',at:[52.2,43.6],text:'機動予備',team:'f'}
-          ]},
-        {code:'P-03',num:'第3段階',title:'第二線後退',from:600,to:900,
-          aim:'前線を放棄し、第二線（C・アリー・サバーフ市街）にて遅滞。',
-          units:[
-            {k:'tank',name:'前衛',task:'40号線を後退、アリー・サバーフ市街に拠り遅滞',team:'f'},
-            {k:'inf',name:'機動予備',task:'306号線を後退、B を確保',team:'f'},
-            {k:'gar',name:'守備隊',task:'C に集結',team:'g'}
-          ],
-          est:['国境外より後続梯団の来援のおそれ（規模・時期不明）'],
-          trg:['C への敵接近'],
-          say:['中東方面司令部','ズールを放棄する。前衛はアリー・サバーフ市街まで後退し、遅滞を継続せよ。'],
-          items:[
-            {type:'arrow',pts:[[66.8,38.5],[63.5,46],[60.6,51.4]],kind:'back'},
-            {type:'label',at:[62.2,51.8],text:'市街にて遅滞',team:'f'},
-            {type:'arrow',pts:[[48.5,43.5],[52,52],[52.3,58.6]],kind:'back'},
-            {type:'unit',at:[51.2,62],kind:'inf',team:'f'},
-            {type:'arrow',pts:[[86,-12],[83,2]],kind:'enemy',offboard:true},
-            {type:'label',at:[86.5,-6],text:'後続梯団（推定）',team:'e',offboard:true}
-          ]},
-        {code:'P-04',num:'第4段階',title:'外周防御',from:900,to:1260,
-          aim:'港湾外周（工業地区・北市街）にて敵を拘束。',
-          units:[
-            {k:'inf',name:'全隊',task:'港湾外周へ後退、防御陣地を占領',team:'f'},
-            {k:'art',name:'第7 自走砲',task:'港湾西方へ陣地変換、接近する敵を制圧',team:'f'},
-            {k:'air',name:'第1 支援攻撃航空隊',task:'港湾へ向かう敵縦隊を阻止攻撃',team:'f'}
-          ],
-          est:['敵、40号線・30号線より港湾へ'],
-          trg:['船団、外港に進入'],
-          say:['中東方面司令部','第二線も長くはもたん。港湾外周で敵を拘束し、船団の入港まで持ちこたえよ。'],
-          items:[
-            {type:'arrow',pts:[[60,52.5],[57.5,58],[56,61.5]],kind:'back'},
-            {type:'arrow',pts:[[58.5,46.5],[55,56],[53.6,62.3]],kind:'back'},
-            {type:'unit',at:[53.5,63.6],kind:'art',team:'f'},
-            {type:'area',at:[56,63],rx:4.2,ry:3,kind:'own'},
-            {type:'label',at:[47.2,66.4],text:'港湾外周',team:'f'}
-          ]},
-        {code:'P-05',num:'第5段階',title:'港湾確保',from:1260,to:1440,
-          aim:'船団の接岸完了まで港（A）を確保。前線で約6時間、第二線で約5時間の遅滞により、敵の港湾到達前に入港完了の見込み。',
-          units:[
-            {k:'inf',name:'全隊',task:'港湾市街にて防御',team:'f'},
-            {k:'gar',name:'第8 港湾防衛（守備隊）',task:'岸壁を確保',team:'g'}
-          ],
-          est:['危険：前衛の早期損耗により第二線が維持不能','危険：迂回部隊の放置により B が後方より奪取され、港湾西翼が開放'],
-          trg:['06:00 船団接岸完了'],
-          say:['中東方面司令部','遅滞が計画どおり進めば、敵が港に届くころには船団はもう岸壁の内側だ。'],
-          items:[
-            {type:'area',at:[57.5,64],rx:2.6,ry:2,kind:'fire'},
-            {type:'label',at:[60.5,66.2],text:'船団入港',team:'gold'}
-          ]}
-      ]
-    },
+    briefing:(typeof window!=='undefined'&&window.WOS_BRIEFING_DATA&&window.WOS_BRIEFING_DATA.gulfWar3)||null,
     talk:{
       before:[
         [null,'A.E.45年9月――惑星共和国軍が地球への第2回大規模降下を強行。ホルムズ海峡の両岸とシナイ半島を抑え、西からの増援と湾の出口を封じた。'],
         [null,'アラビア半島各地の湾岸守備隊はドバイ港へ集結し、輸送船団でクウェートへの海路撤退を開始。バイコヌールで訓練を終えた{player}少佐の中央アジア新兵大隊は、南から迫る敵を遅らせるためクウェート南部へ急派された。'],
-        ['中東方面司令部','大隊前衛はアッ・ズール前面にて敵主攻を遅滞せよ。翌06:00の撤退船団接岸完了までシュアイバ港を確保せよ。'],
+        ['中東方面司令部','大隊前衛はアッ・ズール前面にて敵主攻を遅滞せよ。翌06:00に撤退船団の最後尾がシュアイバ沖通過点（仮）を通過するまで敵を遅滞せよ。突破されても部隊は港 A・北方道路より逃げ切れる。'],
         ['リコ軍曹','少佐、40号線と30号線の分岐に集結しました。砲兵はブルガン油田の東、斥候はサバ・アル・アハマド南東道路へ。支援攻撃航空隊は40号線の敵縦隊に向けられます。']
       ],
       win:[
-        ['南部守備隊','輸送船団、全船がシュアイバ港内へ接岸完了！ 湾岸守備隊は無事だ！'],
-        ['リコ軍曹','接岸を確認しました、少佐。守備隊とともに北へ後退してください。クウェート方面で次の防衛線を構築します。']
+        ['南部守備隊','撤退船団の最後尾、シュアイバ沖通過点（仮）を通過！ 北の港へ向かっている、湾岸守備隊は無事だ！'],
+        ['リコ軍曹','最後尾の通過を確認しました、少佐。港 A と北の道から撤収できます。守備隊とともに北へ後退し、クウェート方面で次の防衛線を構築しましょう。']
       ],
       lose:[
-        ['リコ軍曹','少佐、港湾確保は困難です……。撤退船団に進入中止を伝えます。']
+        ['リコ軍曹','少佐、これ以上の遅滞は困難です……。撤退船団に警戒態勢への移行を伝えます。']
       ]
     }
   };
