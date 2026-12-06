@@ -321,7 +321,11 @@ function placeRing(s){
   // 前の枚で矢印で動いた部隊は、動いた先にいる
   // 最後の枚は、救援を退けて元の持ち場に戻った形（外周の要所3か所がそろう）
   // 元の持ち場へ戻すのは returnPosts の枚（作戦の予定の最後）だけ
-  if(!s.returnPosts)for(const r of add)if(placeRing.moved[r[0]]&&!moving.has(r[0])){r[2]=placeRing.moved[r[0]];r[3]=null;}  // 動いた先では持ち場の向きを使わない（近い前線の敵の側を向く）
+  if(!s.returnPosts)for(const r of add)if(placeRing.moved[r[0]]&&!moving.has(r[0])){r[2]=placeRing.moved[r[0]];r[3]=null;}
+  // 内周の部隊は、動いた枚も矢印の先も、いつも輪の中心（中の敵）を向く（ユーザー 2026-12-06「北と東の包囲部隊の向きが変わる」）
+  const INNER=new Set(['中央アジア新兵師団','第3打撃群','第2打撃群（内周・南）','バグダッド守備隊']);
+  for(const r of add)if(INNER.has(r[0]))r[3]=[cx-r[2][0],cy-r[2][1]];
+  for(const it of s.items||[])if(it.type==='arrow'&&INNER.has(it.name)&&it.kind!=='enemy'){const e=it.pts[it.pts.length-1];it.face=[cx-e[0],cy-e[1]];}  // 動いた先では持ち場の向きを使わない（近い前線の敵の側を向く）
   placeRing.moved={};
   for(const [n,,a] of add)if(!moving.has(n))placeRing.last[n]=a;
   for(const it of s.items||[])if(it.type==='arrow'&&it.name&&it.kind!=='enemy'){placeRing.last[it.name]=it.pts[it.pts.length-1];if(!it.toPost&&!it.push)placeRing.moved[it.name]=it.pts[it.pts.length-1];}
@@ -527,7 +531,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
               p.removeAttribute('marker-end');p.setAttribute('d',dd(pts));p.setAttribute('stroke-width',w);p.setAttribute('stroke-linecap','butt');
               if(!cur) p.setAttribute('stroke-dasharray',(1.2*Math.max(1,w))+' '+(.8*Math.max(1,w)));
 
-              if(cur&&it.kind!=='enemy'){p.setAttribute('d',dd(it.pts));arrowEnds.push({team:it.team==='g'?'g':'f',at:B,dir:[ux,uy],r:it.r||2.1});return;}
+              if(cur&&it.kind!=='enemy'){p.setAttribute('d',dd(it.pts));{let dr=[ux,uy];if(it.face){const an=Math.round(Math.atan2(it.face[1],it.face[0])/(Math.PI/4))*(Math.PI/4);dr=[Math.cos(an),Math.sin(an)];}arrowEnds.push({team:it.team==='g'?'g':'f',at:B,dir:dr,r:it.r||2.1});}return;}
               const hd=document.createElementNS(NS2,'path');hd.setAttribute('d',dd([B,[base[0]-uy*hw,base[1]+ux*hw],[base[0]+uy*hw,base[1]-ux*hw]])+'Z');
               hd.setAttribute('fill',col);
               p.after(hd);
