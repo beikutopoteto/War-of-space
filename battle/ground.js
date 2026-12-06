@@ -284,9 +284,11 @@ function groundWasLand(f){
   groundBeginBand(f,f.band==='low'?'cruise':'ground');
 }
 function groundWasAutoLand(f){
-  if(!groundWasFlying(f)||(f.groundSupply!==0&&!f.groundWasForcedLanding))return;
-  f.groundWasForcedLanding=true;
-  if(!f.bandTo&&groundLandable(f))groundWasLand(f);
+  if(!groundWasFlying(f))return;
+  if(f.groundSupply===0)f.groundWasForcedLanding=true;
+  // 敗走先への移動を終えた機は、通常の操作が禁止されている間も自動で降りる。
+  const regrouping=f.groundRout&&!f.order;
+  if((f.groundWasForcedLanding||regrouping)&&!f.bandTo&&groundLandable(f))groundWasLand(f);
 }
 function groundWasToggle(f){
   if(!groundWasCanToggle(f))return false;
@@ -674,12 +676,27 @@ function groundTrackSync(f,T,dt){
   for(let i=0;i<n;i++){if(jump){T.ax[i]+=jx;T.az[i]+=jz;T.v[i]=0;T.vx[i]=0;T.vz[i]=0;}
     T.off[i].x=T.ax[i]-f.pos.x;T.off[i].z=T.az[i]-f.pos.z;}
 }
+// 水際に掛かった体の行き先だけを陸側に寄せる。向きと旋回は各体の処理で更新する。
+function groundBodyShorePoint(f,x,z){
+  let dry=0,wet=1;
+  for(let i=0;i<12;i++){
+    const t=(dry+wet)/2;
+    if(groundStandingWater(groundMapX(f.pos.x+(x-f.pos.x)*t),groundMapY(f.pos.z+(z-f.pos.z)*t)))wet=t;
+    else dry=t;
+  }
+  return {x:f.pos.x+(x-f.pos.x)*dry,z:f.pos.z+(z-f.pos.z)*dry};
+}
 function groundBodyMove(f,T,tgt,dt){
   const spec=f.groundBodySpec,kind=groundDriveKind(spec),M=GROUND_MOVE[kind],GAIN=GROUND_MOVE.gain,n=tgt.length,{len,wid}=groundBodyDims(spec);
   const vU=Math.max(.5,(f.groundApproach?.speed??f.speed)||1),L=Math.max(len,.05),sepR=wid*1.6;   // よける距離: 体の幅の1.6倍（並びの横の間隔より狭く）
+  const shore=!f.embarked&&!f.groundApproach&&!groundStandingWater(groundMapX(f.pos.x),groundMapY(f.pos.z));
   for(let i=0;i<n;i++){
     // 行き先の名札（並びの種類・位置の番号・並びの鍵）。文字列を毎回作らず、3つの値をそのまま比べる
-    const p=tgt[i],Px=f.pos.x+p.x,Pz=f.pos.z+p.z,mode=T.mode[i],slot=mode==='s'?T.arrSlot[i]:T.slot[i],psM=T.psM??=[],psS=T.psS??=[],psK=T.psK??=[];
+    const p=tgt[i],mode=T.mode[i],slot=mode==='s'?T.arrSlot[i]:T.slot[i],psM=T.psM??=[],psS=T.psS??=[],psK=T.psK??=[];
+    let Px=f.pos.x+p.x,Pz=f.pos.z+p.z;
+    if(shore&&groundStandingWater(groundMapX(Px),groundMapY(Pz))){
+      const dry=groundBodyShorePoint(f,Px,Pz);Px=dry.x;Pz=dry.z;
+    }
     const same=psM[i]===mode&&psS[i]===slot&&psK[i]===T.key;
     // 行き先の動き（並びの位置が中隊と一緒に動いていれば、その速さで先回りする）
     let vtx=0,vtz=0;const prev=T.pp[i];
@@ -693,7 +710,7 @@ function groundBodyMove(f,T,tgt,dt){
       if(e>1e-6){const back=(px*ex+pz*ez)/e;if(back<0){px-=back*ex/e;pz-=back*ez/e;}}dx+=px;dz+=pz;}
     let dm=Math.hypot(dx,dz);if(dm>vmax){dx*=vmax/dm;dz*=vmax/dm;dm=vmax;}
     if(still&&e<arrive){dx=dz=0;dm=0;}
-    const yaw=T.yaw[i];let moved=false,turned=0,aiming=false;
+    const yaw=T.yaw[i],oldX=T.ax[i],oldZ=T.az[i];let moved=false,turned=0,aiming=false;
     if(kind==='foot'){
       // 遠くへ進む（中隊について行く）ときは進む向きを向く。止まった並びの近くの動き直しは、並びの向きのまま横・後ろへ歩く。
       // 歩兵系は撃った相手の体の向きへ速く向き直り、保持が切れたら並びの向きへ戻る。
@@ -734,6 +751,13 @@ function groundBodyMove(f,T,tgt,dt){
       T.ax[i]+=Math.sin(T.yaw[i])*T.v[i]*dt;T.az[i]+=Math.cos(T.yaw[i])*T.v[i]*dt;
       moved=Math.abs(T.v[i])>.05*vU;
     }
+    if(shore&&groundStandingWater(groundMapX(T.ax[i]),groundMapY(T.az[i]))){
+      const dry=groundStandingWater(groundMapX(oldX),groundMapY(oldZ))?groundBodyShorePoint(f,oldX,oldZ):null;
+      T.ax[i]=dry?.x??oldX;T.az[i]=dry?.z??oldZ;
+      T.vx[i]=T.vz[i]=0;
+      if(kind!=='wheel')T.v[i]=0;
+      moved=false;
+    }
     T.moving[i]=moved||!aiming&&turned>.5*dt;
     T.off[i].x=T.ax[i]-f.pos.x;T.off[i].z=T.az[i]-f.pos.z;
   }
@@ -749,6 +773,14 @@ function groundBodyTrack(f,advance=false){
   let T=f.groundTrack;
   if(!T||T.spec!==spec||T.off.length!==n){
     const tg=groundFormationTargets(f,L,state),z=()=>tg.map(()=>0);
+    if(!f.embarked&&!f.groundApproach&&!groundStandingWater(groundMapX(f.pos.x),groundMapY(f.pos.z))){
+      for(const p of tg){
+        const x=f.pos.x+p.x,y=f.pos.z+p.z;
+        if(groundStandingWater(groundMapX(x),groundMapY(y))){
+          const dry=groundBodyShorePoint(f,x,y);p.x=dry.x-f.pos.x;p.z=dry.z-f.pos.z;
+        }
+      }
+    }
     return f.groundTrack={spec,key,t:gameSec,px:f.pos.x,pz:f.pos.z,slot:tg.map((_,i)=>i),off:tg.map(p=>({x:p.x,z:p.z})),yaw:tg.map(p=>p.yaw),moving:tg.map(()=>false),mode:tg.map(()=>'f'),arrSlot:tg.map(()=>-1),arr:null,
       ax:tg.map(p=>f.pos.x+p.x),az:tg.map(p=>f.pos.z+p.z),v:z(),vx:z(),vz:z(),gear:tg.map(()=>1),pp:[],ps:[]};
   }
@@ -2738,8 +2770,26 @@ function groundDirectTarget(f){
   return f.stance==='evade'||groundStaticTarget(f)?null:groundSelectEnemy(f,t=>t.team!==f.team&&groundSeenBy(f.team,t)&&canFire(t));
 }
 let groundFirstContact=false;
+function groundRecoverWater(f){
+  if(!f.alive||f.embarked||groundAbsent(f)||groundScriptDescending(f)||f.groundDrone||groundFlyingAircraft(f))return;
+  const kind=groundMoveKind(f);
+  if(kind==='sea'||kind==='air'||!groundStandingWater(groundMapX(f.pos.x),groundMapY(f.pos.z)))return;
+  const land=groundNearestLand(f.pos,kind);
+  if(!land)return;
+  f.pos.copy(land);f.pos.y=groundUnitHeight(f);
+  // 古い水上経路と足跡を捨てる。移動命令の経由地と体ごとの向きは保つ。
+  f.groundTrail=null;
+  const o=f.order;
+  if(o?.type==='move'&&o.path)groundRepathForMoveKind(f);
+  else if(o?.type==='attack'){o.path=null;f.groundChaseT=0;}
+  else if(o?.path){
+    if(!groundRebuildMovePath(f,o.path,kind))o.path=null;
+    o.repath=0;
+  }
+}
 function groundStep(dt){
   if(over) return;
+  for(const f of fleets)groundRecoverWater(f);
   groundSupplyBefore(dt);
   groundConvoyStep();
   // 案内をとばした後も、残った命令・追撃・射撃目標を毎回消す。

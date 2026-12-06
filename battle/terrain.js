@@ -252,7 +252,23 @@ function groundRiverFactor(x,y,kind,includeBuilt=true){
 }
 // 町に実際に建てる数。地図のデータの count の0.8倍（建物が重なって見えたため。ユーザー 2026-11-16）
 const GROUND_TOWN_DENSITY=.8;function groundTownCount(spec){return Math.round(spec.count*GROUND_TOWN_DENSITY);}
-function groundPass(x,y,kind='vehicle',includeBuilt=true){ const d=groundData(),sea=groundInside(x,y,d.water.sea); return x>=0&&x<d.meta.widthKm&&y>=0&&y<d.meta.heightKm&&groundInside(x,y,d.display.board)&&(kind==='air'||(kind==='sea'?sea:!sea&&!d.water.ponds.some(p=>groundInside(x,y,p))&&groundRiverFactor(x,y,kind,includeBuilt)>0)); }
+function groundStandingWater(x,y,d=groundData()){
+  return groundInside(x,y,d.water.sea)||d.water.ponds.some(p=>groundInside(x,y,p));
+}
+function groundPass(x,y,kind='vehicle',includeBuilt=true){
+  const d=groundData();
+  return x>=0&&x<d.meta.widthKm&&y>=0&&y<d.meta.heightKm&&groundInside(x,y,d.display.board)&&
+    (kind==='air'||(kind==='sea'?groundInside(x,y,d.water.sea):!groundStandingWater(x,y,d)&&groundRiverFactor(x,y,kind,includeBuilt)>0));
+}
+function groundNearestLand(pos,kind){
+  const d=groundData(),cell=d.meta.cellKm,x=groundMapX(pos.x),y=groundMapY(pos.z);
+  let best=null,distance=Infinity;
+  for(let row=0;row<d.terrain.rows;row++)for(let col=0;col<d.terrain.cols;col++){
+    const xx=(col+.5)*cell,yy=(row+.5)*cell,dist=(xx-x)**2+(yy-y)**2;
+    if(dist<distance&&groundPass(xx,yy,kind)){best=groundPoint(xx,yy);distance=dist;}
+  }
+  return best;
+}
 // 道路帯は所有・補給の状態から独立した幾何。探索中の各サンプルで全道路を走査しない。
 const groundRoadGeometry=new WeakMap();
 function groundRoadQuery(d=groundData()){
@@ -284,6 +300,7 @@ function groundRoadFactor(kind){const m=groundRuleSet().movement;return m.road?.
 function groundFactor(x,z,kind){
   if(kind==='air'||kind==='sea')return 1;
   const d=groundData(),gx=groundMapX(x),gy=groundMapY(z),river=groundRiverFactor(gx,gy,kind);
+  if(groundStandingWater(gx,gy,d))return 0;
   // 道路でも通行不能な川は渡れない。橋はriver=1なので道路加速を受ける。
   if(groundRoadQuery(d)(gx,gy))return groundRoadFactor(kind)*river;
   const c=Math.floor(gx/d.meta.cellKm),r=Math.floor(gy/d.meta.cellKm),marsh=d.terrain.cells[r*d.terrain.cols+c]==='沼地'?(groundRuleSet().movement.marsh[kind]??1):1;
@@ -1600,6 +1617,27 @@ function groundSeaLeg(a,b){
   if(!groundPass(x,y,'sea')||!groundPass(x+dx,y+dy,'sea'))return false;
   return cuts.slice(1).every((t,i)=>groundPass(x+dx*(t+cuts[i])/2,y+dy*(t+cuts[i])/2,'sea'));
 }
+// 水際の細い入り江は経路探索の等間隔サンプルの間にも入る。
+function groundDryLeg(ax,az,bx,bz){
+  const d=groundData(),x=groundMapX(ax),y=groundMapY(az),ex=groundMapX(bx),ey=groundMapY(bz);
+  const dx=ex-x,dy=ey-y;
+  for(const poly of [d.water.sea,...d.water.ponds]){
+    if(!poly.length)continue;
+    const box=groundInsideGrid(poly);
+    if(Math.max(x,ex)<box.minX||Math.min(x,ex)>box.maxX||Math.max(y,ey)<box.minY||Math.min(y,ey)>box.maxY)continue;
+    if(groundInside(x,y,poly)||groundInside(ex,ey,poly))return false;
+    const cuts=[0,1];
+    for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+      const a=poly[j],b=poly[i],sx=b[0]-a[0],sy=b[1]-a[1],den=dx*sy-dy*sx;
+      if(Math.abs(den)<1e-10)continue;
+      const t=((a[0]-x)*sy-(a[1]-y)*sx)/den,u=((a[0]-x)*dy-(a[1]-y)*dx)/den;
+      if(t>0&&t<1&&u>=0&&u<=1)cuts.push(t);
+    }
+    cuts.sort((a,b)=>a-b);
+    if(cuts.slice(1).some((t,i)=>groundInside(x+dx*(t+cuts[i])/2,y+dy*(t+cuts[i])/2,poly)))return false;
+  }
+  return true;
+}
 const groundPathGrids=new WeakMap();
 function groundPathRiverBlocked(x,y,river,d,cell,bridgesOnly){
   const r=groundRiverAt(x,y,river);
@@ -1713,6 +1751,7 @@ function groundPath(from,to,kind='vehicle',dryOnly=false,straight=false,{bridges
       const factor=shortest?1:(kind!=='sea'&&onRoad(gx,gy)?roadFactor:marsh)*water;if(factor<=0)return Infinity;
       sum+=(k===0||k===n?.5:1)/factor;
     }
+    if(kind!=='sea'&&!groundDryLeg(p.x,p.z,q.x,q.z))return Infinity;
     return length/(cell*GROUND_SCALE)*sum/n;
   }
   // 全区間が最大速度なら直線はコスト下限そのもの。巨大な盤でもA*を起動しない。
@@ -1791,7 +1830,7 @@ function groundPath(from,to,kind='vehicle',dryOnly=false,straight=false,{bridges
   const L=curve.getLength();
   // 近道・角丸で橋への迂回時間も縮む。格子上では渡河が速かった場合も、
   // 同じ兵科で橋・浅瀬だけを使う候補を整形し、最終的な移動時間で比べる。
-  if(shortest&&!Number.isFinite(cost))return null;
+  if(!Number.isFinite(cost))return null;
   if(!shortest&&!dryOnly&&kind!=='sea'&&rules.movement.river[kind]>0&&points.some(p=>riverFactor(groundMapX(p.x),groundMapY(p.z))<1)){
     const detour=groundPath(from,to,kind,true,straight);
     if(detour&&detour.cost<cost)return detour;
@@ -1801,7 +1840,12 @@ function groundPath(from,to,kind='vehicle',dryOnly=false,straight=false,{bridges
 // 地形の迂回点とユーザーの経由地を分け、矢印と実移動には同じ経路を使う。straight は groundPath と同じ（橋が変わって引き直すときも保つ）
 function groundMovePath(from,waypoints,kind,straight=false){
   const points=[from.clone()],pts=[],at=[],curve=new THREE.CurvePath();let cost=0,length=0;
-  for(const dest of waypoints){
+  for(let dest of waypoints){
+    const x=groundMapX(dest.x),y=groundMapY(dest.z);
+    if(kind!=='air'&&kind!=='sea'&&groundInside(x,y,groundData().display.board)&&groundStandingWater(x,y)){
+      dest=groundNearestLand(dest,kind);
+      if(!dest)return null;
+    }
     const leg=groundPath(points[points.length-1],dest,kind,false,straight);if(!leg)return null;
     for(const p of leg.points.slice(1)){
       const prev=points[points.length-1];length+=Math.hypot(p.x-prev.x,p.z-prev.z);
@@ -1818,13 +1862,21 @@ function groundAdvanceSpeed(f){
   let slowest=own;for(const u of g.units)if(u!==f&&u.alive&&u.order?.groundAdvance===g&&groundMoveKind(u)!=='air')slowest=Math.min(slowest,speedOf(u));
   return slowest*(f.order.groundAdvancePace??1); // 前線が向きを変える進撃は、内側の隊ほど遅い（ground-plan.js groundFrontRoutes）
 }
+function groundRebuildMovePath(f,p,kind){
+  const remaining=p.pts?.filter((_,i)=>p.at[i]>p.s+1e-8);
+  const updated=groundMovePath(f.pos,remaining?.length?remaining:[p.points.at(-1)],kind,p.straight);
+  if(updated){
+    f.order.path=updated;
+    if(f.order.type==='move')f.order.dest=updated.points.at(-1).clone();
+  }
+  return updated;
+}
 function groundFollow(f,dt,front){
   if(f.groundYielding&&groundSupplyActive())return false;
   let p=f.order.path;
   if(p&&p.bridgeRevision!==undefined&&groundMoveKind(f)!=='air'&&p.bridgeRevision!==groundBridgeRevision){
     if(p.blockedRevision===groundBridgeRevision)return false;
-    const remaining=p.pts.filter((_,i)=>p.at[i]>p.s+1e-8);
-    const updated=groundMovePath(f.pos,remaining.length?remaining:[p.points.at(-1)],groundMoveKind(f),p.straight);
+    const updated=groundRebuildMovePath(f,p,groundMoveKind(f));
     if(!updated){p.blockedRevision=groundBridgeRevision;return false;}
     f.order.path=p=updated;
   }
@@ -1846,12 +1898,20 @@ function groundFollow(f,dt,front){
     if(factor<=0&&kind!=='sea')factor=groundFactor(target.x,target.z,kind);
     if(factor<=0)return false;
     let amount=Math.min(limit,remaining*factor);
+    if(kind!=='air'&&kind!=='sea'&&dist>1e-8&&
+       !groundDryLeg(f.pos.x,f.pos.z,f.pos.x+dx/dist*amount,f.pos.z+dz/dist*amount)){
+      // 後退などで経路の線から外れた場合は、現在地から陸の経路を引き直す。
+      if(p.waterBlockedX!==f.pos.x||p.waterBlockedZ!==f.pos.z){
+        if(!groundRebuildMovePath(f,p,kind)){p.waterBlockedX=f.pos.x;p.waterBlockedZ=f.pos.z;}
+      }
+      return false;
+    }
     if(kind!=='sea'&&dist>1e-8&&amount<dist){
       const wet=a=>groundFactor(f.pos.x+dx/dist*a,f.pos.z+dz/dist*a,kind)<=0;
       if(wet(amount)){
         let through=amount;
         while(through<limit&&through<amount+gap&&wet(through))through=Math.min(limit,through+gap/8);
-        if(!wet(through))amount=through;
+        if(!wet(through)&&groundDryLeg(f.pos.x,f.pos.z,f.pos.x+dx/dist*through,f.pos.z+dz/dist*through))amount=through;
         else{
           let back=amount;
           while(back>0&&wet(back))back=Math.max(0,back-gap/8);
