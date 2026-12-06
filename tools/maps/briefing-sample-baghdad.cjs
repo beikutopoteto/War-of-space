@@ -337,8 +337,11 @@ for(const s of opSlides){s.frontLine=LL(s.front||FRONT0);
  // 輪の中の敵の▲が輪の外（味方の地域）にかからないよう、▲のまわりだけ輪を外へ押し出す（ユーザー 2026-12-06）
  const inR=(q,r)=>{let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const A=r[i],B=r[j];if((A[1]>q[1])!==(B[1]>q[1])&&q[0]<(B[0]-A[0])*(q[1]-A[1])/(B[1]-A[1])+A[0])c=!c;}return c;};
  for(const s of opSlides){s.frontLine=ch(s.frontLine,false);if(s.pocketLine){let r=rs(s.pocketLine,2.5);
-   for(const it of s.items||[])if(it.type==='unit'&&it.team==='e'&&inR(it.at,r)){const R=(it.r||2.1)*1.4+.8,d=[];for(const p of rs([...r,r[0]],.5))d.push(p);
-     r=d.map(p=>{const dx=p[0]-it.at[0],dy=p[1]-it.at[1],L=Math.hypot(dx,dy);return L&&L<R?[it.at[0]+dx/L*R,it.at[1]+dy/L*R]:p;});r=rs([...r,r[0]],2.5);}
+   // ▲の方向だけ、輪を中心から外へなだらかにふくらませる（角度 ±70 度で cos² に減る。でこぼこにしない。ユーザー 2026-12-06「滑らかな曲線」）
+   for(const it of s.items||[])if(it.type==='unit'&&it.team==='e'&&inR(it.at,r)){const cx=r.reduce((m,p)=>m+p[0],0)/r.length,cy=r.reduce((m,p)=>m+p[1],0)/r.length;
+     const R=(it.r||2.1)*1.3+.8,tu=Math.atan2(it.at[1]-cy,it.at[0]-cx);let need=0;
+     for(const p of r){const L=Math.hypot(p[0]-it.at[0],p[1]-it.at[1]);if(L<R)need=Math.max(need,R-L);}
+     if(need>0){const W=70*Math.PI/180,k=need*1.3;r=r.map(p=>{const dx=p[0]-cx,dy=p[1]-cy,L=Math.hypot(dx,dy)||1;let da=Math.atan2(dy,dx)-tu;da=Math.atan2(Math.sin(da),Math.cos(da));if(Math.abs(da)>=W)return p;const w=Math.cos(da/W*Math.PI/2)**2;return [cx+dx/L*(L+k*w),cy+dy/L*(L+k*w)];});}}
    r=ch(r,true);s.pocketLine=[...r,r[0]];}}}
 {const ps=opSlides.filter(s=>s.pocketLine);ps.slice(1).forEach(placeRing);}
 // 名前のある地球側の部隊の矢印は、前の枚でその部隊がいた所から始める（▲が飛ばないように。敵は推定の動きなので JSON のまま）
