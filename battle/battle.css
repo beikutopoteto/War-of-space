@@ -526,6 +526,59 @@ body.nolabels .fleet-label .nm{display:none}
 #alt.ground-alt #stance button{flex:1;width:auto;font-size:10px}
 #alt.ground-alt ~ #camSticks{left:258px}
 
+/* 地上戦の地形マップタブ（C案）。既存パネルの幅・枠・配色に合わせる。 */
+#groundAltTabs{display:flex;gap:4px;margin:2px 0 4px}
+#alt #groundAltTabs button{flex:1;width:auto;height:24px;padding:0 8px;text-align:left;font:500 11px var(--f-ui);color:var(--ink-dim);background:#132131;border-top:2px solid var(--line);clip-path:polygon(0 0,calc(100% - 10px) 0,100% 100%,0 100%)}
+#alt #groundAltTabs button[aria-selected="true"]{color:var(--ink);background:#1e3445;border-top-color:var(--blue)}
+#alt.ground-terrain-open #groundAlt{display:none}
+#groundTerrainTab{display:grid;gap:4px;font-size:10px;line-height:1.35;color:var(--ink);max-height:calc(100vh - 150px);overflow-y:auto;scrollbar-width:thin}
+#groundTerrainTab[hidden]{display:none}
+.gt-head{display:flex;justify-content:space-between;align-items:baseline;margin-top:1px}
+.gt-title{font-size:11px;font-weight:700;color:var(--blue)}
+.gt-sub{font-size:10px;color:var(--brass)}
+#groundTerrainMapWrap{position:relative;width:210px;border:1px solid var(--line);box-sizing:border-box;background:#101c26;overflow:hidden}
+#groundTerrainBase,#groundTerrainOverlay{display:block;width:100%;height:100%}
+#groundTerrainOverlay{position:absolute;inset:0;cursor:crosshair}
+.gt-key{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:9.5px;color:var(--ink-dim)}
+.gt-key span{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.gt-k-cam{display:inline-block;width:9px;height:6px;border:1px solid var(--brass);box-sizing:border-box}
+.gt-k-ally,.gt-k-enemy{display:inline-block;width:6px;height:6px;border-radius:50%;border:1px solid #111920;box-sizing:border-box}
+.gt-k-ally{background:var(--blue)}
+.gt-k-enemy{background:var(--red)}
+.gt-k-site{font-style:normal;font-family:var(--f-num);font-weight:600;color:var(--ink);font-size:10px}
+.gt-contour-note{font-size:9.5px;color:var(--ink-dim);margin-top:-2px}
+.gt-info{min-height:48px;padding:4px 7px;background:#182835;border:1px solid var(--line);border-left:2px solid var(--brass);border-radius:3px;box-sizing:border-box;display:grid;gap:2px;align-content:center}
+.gt-info-idle{color:var(--ink-dim);font-size:9.5px}
+.gt-info-top{display:flex;justify-content:space-between;align-items:center;gap:4px}
+.gt-info-kind{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;color:var(--ink)}
+.gt-info-elev{font-family:var(--f-num);font-size:10.5px;color:var(--brass);white-space:nowrap}
+.gt-info-move{display:flex;gap:8px;font-size:10.5px;color:var(--ink);font-variant-numeric:tabular-nums}
+.gt-info-move b{font-family:var(--f-num);font-weight:600;margin-left:2px}
+.gt-info-note{font-size:9.5px;color:var(--ink-dim)}
+.gt-legend{border-top:1px solid var(--line);padding-top:4px;display:grid;gap:3px}
+.gt-legend-head{display:flex;justify-content:space-between;align-items:baseline;gap:4px}
+.gt-legend-head b{font-size:11px;color:var(--blue)}
+.gt-legend-head span{font-size:9.5px;color:var(--ink-dim)}
+.gt-table{width:100%;border-collapse:collapse;font-size:9.5px;table-layout:fixed}
+.gt-table th{font-weight:400;font-size:9px;color:var(--ink-dim);border-bottom:1px solid var(--line);padding:1px 0 2px;text-align:center;white-space:nowrap}
+.gt-table th:first-child{text-align:left;width:40px}
+.gt-table th:nth-child(2),.gt-table th:nth-child(3),.gt-table th:nth-child(4){width:25px}
+.gt-table th:nth-child(5){width:44px}
+.gt-table td{padding:1px 0;text-align:center;white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}
+.gt-table td:first-child{text-align:left;color:var(--ink)}
+.gt-table tbody tr:nth-child(odd){background:#142130}
+.gt-table tbody tr:last-child td{border-bottom:1px solid var(--line);padding-bottom:2px}
+.gt-num{font-family:var(--f-num)}
+.gt-slow{color:var(--brass)}
+.gt-fast{color:var(--blue)}
+.gt-dim{color:var(--ink-dim)}
+.gt-swatch{display:inline-block;width:10px;height:6px;margin-right:3px;vertical-align:middle;box-sizing:border-box}
+.gt-swatch.line{height:2px;margin-bottom:1px}
+.gt-swatch.bridge{background:linear-gradient(90deg,#f4ece1 0 42%,#0b1521 42% 58%,#f4ece1 58% 100%);height:4px}
+.gt-swatch.ford{width:6px;height:6px;margin-left:2px;margin-right:5px;transform:rotate(45deg)}
+.gt-swatch.forest{border:1px solid #a1a996}
+.gt-notes{font-size:9.5px;color:var(--ink-dim);line-height:1.38;display:grid;gap:1px}
+
 /* 地上拠点の札。見本案Cの小さな半透明札と占拠ゲージ。Lで隠す。 */
 /* 2026-11-14: 札を小さく（ユーザー「拠点のラベルが大きく、場所が低い」）。置き場所は ground.js の groundCaptureDraw で占拠の円より上 */
 .ground-site{position:absolute;left:0;top:0;min-width:64px;padding:2px 6px 3px;background:rgba(5,17,27,.62);border:1px solid currentColor;border-radius:3px;font:10px var(--f-ui);line-height:1.3;text-align:center;pointer-events:none}
