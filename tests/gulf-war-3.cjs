@@ -253,6 +253,34 @@ function nodeChecks(){
       convoy.every((f,i)=>Math.hypot(f.pos.x-oldX[i],f.pos.z-oldZ[i])>5);
   })()`);
 
+  check('沖合の船団は全12便・最大14隻で、景観の海を岸から15km以上離れて通る',`(()=>{
+    setupGulfWar3();
+    const d=groundData(), lanes=groundVisuals.userData.seaTraffic;
+    const farCoasts=d.scenery.farLand.map(poly=>[...poly,poly[0]]);
+    const coasts=[d.water.coast,d.scenery.coast,...farCoasts];
+    const fleetCount=fleets.length, counts=lanes.map(()=>0), visible=lanes.map(()=>false);
+    let peak=0;
+    for(let now=0;now<=1440;now++){
+      groundSeaTrafficDraw(now);
+      let ships=now>=1200?5:0;
+      for(const [i,{traffic,model}] of lanes.entries()){
+        if(model.visible&&!visible[i])counts[i]++;
+        visible[i]=model.visible;
+        if(!model.visible)continue;
+        ships+=model.children.length;
+        // 同じ航路を繰り返すので、海上かどうかは各方向の最初の便で確かめる。
+        if(now>=traffic.startSec+traffic.everySec)continue;
+        for(const {position} of model.children){
+          const x=groundMapX(model.position.x+position.x),y=groundMapY(model.position.z+position.z);
+          if(!groundInside(x,y,d.scenery.sea)||d.scenery.farLand.some(poly=>groundInside(x,y,poly))||
+            coasts.some(poly=>groundDistance(x,y,poly)<15))return false;
+        }
+      }
+      peak=Math.max(peak,ships);
+    }
+    return lanes.length===2&&counts.every(n=>n===6)&&peak===14&&visible.every(v=>!v)&&fleets.length===fleetCount;
+  })()`);
+
   check('友軍NPCは0:allyで動き、プレイヤー自走砲の間接自動砲撃を止めない',`(()=>{
     setupGulfWar3();
     const c=npcGroundState.commanders.get('0:ally');

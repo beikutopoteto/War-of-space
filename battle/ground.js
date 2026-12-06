@@ -2590,6 +2590,7 @@ function groundInit(){
   groundFirstContact=false;
   groundFxReset();
   groundVisuals=new THREE.Group(); groundVisuals.scale.setScalar(1/GROUND_SCALE); groundBoard.add(groundVisuals);
+  groundSeaTrafficInit();
   for(const f of fleets)groundInitUnit(f);
   // 見本と同じ薄い格子。地表の起伏と同じ高さを足し、盤の輪郭内だけに置く。
   const dims=groundDimensions(),span=Math.max(dims.widthWorld,dims.heightWorld),gap=Math.max(groundRules().gridStep,span/48),segment=Math.max(1.6,span/192);
@@ -2647,6 +2648,7 @@ function groundDraw(realDt,mix=1){
   if(groundRealtimeVisuals)groundVisualTick(realDt??0);
   groundDrawMix=mix;
   const now=mix===1?gameSec:groundDrawStepStart+(gameSec-groundDrawStepStart)*mix;
+  groundSeaTrafficDraw(now);
   const picked=orderTargets(),plumes=[];
   const animationTime=groundRealtimeVisuals?groundVisualSec:now;
   groundFxPlumesUsed=0;

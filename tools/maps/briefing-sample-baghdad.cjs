@@ -1,4 +1,4 @@
-// 第二章第2節「バグダッド反攻」の作戦説明の見本（案、2026-12-05）。ゲームの作戦説明画面に、仮の作戦を2つ（俯瞰・作戦）入れて写す。
+// 第二章第2節「オペレーション・メソポタミア」（前の仮の名前は「バグダッド反攻」）の作戦説明の見本（案、2026-12-05）。ゲームの作戦説明画面に、仮の作戦を2つ（俯瞰・作戦）入れて写す。
 // 使い方: node tools/maps/briefing-sample-baghdad.cjs <Natural Earth の geojson のフォルダ> <写真を書き出すフォルダ> [俯瞰の JSON] [作戦の JSON]
 //   作戦の JSON（任意）: {slides:[{code,num,title,from,to,aim,units,est,trg,say,items:[{type:unit|label|arrow|area,…}],ring,fronts}]}。from・to は 05:00 からの分
 //   俯瞰の JSON（任意）: {slides:[{code,num,title,date,span:[開始日,日数],aim,units,est,trg,say,regions:[[[経度,緯度]…]],line,elines,arrows:[{pts,kind}],labels:[{at,text,team}],drops,mapUnits}],groups:[{subs:[枚の番号…],code,num,title,date,span,aim,steps,trg}]}。日は 09.03 を 0 とする
@@ -142,7 +142,7 @@ const ovSlides=[
     aim:'敵主力、バグダッドに集中。市街の8割を喪失。陥落すればチグリスの線は南北に分断、テヘランへの道が開く。',
     units:[{k:'gar',name:'バグダッド守備隊',task:'市街東部を保持。損耗大',team:'g'}],
     est:['西（ラマーディ）・南（ヒッラ）より敵主力が市街へ集中','敵主力の両翼は手薄'],
-    trg:['本作戦：バグダッド反攻'],
+    trg:['本作戦：オペレーション・メソポタミア'],
     say:['中東方面司令部','バグダッドが落ちれば、線は二つに割れる。敵が市街に食い込んでいる今が好機だ。'],
     regions:[occBig],line:frontLine,
     items:[{type:'arrow',pts:OL([[40.5,34.2],[42.3,33.7],[43.8,33.4]]),kind:'enemy'},{type:'arrow',pts:OL([[45.2,31.0],[44.8,32.2],[44.45,33.05]]),kind:'enemy'},
@@ -386,7 +386,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
     window.WOS_TERRAIN.__ov=board(O.w,O.h);
     window.WOS_TERRAIN.__op={...board(lcSize.w,lcSize.h),sites:sites.map(([id,name,x,y])=>({id,name,x,y}))};
     __p.OPS.push({id:'__ov',name:'中東戦線の推移（案）',ground:'__ov',date:'A.E. 45.09.24',start:'05:00',briefing:{en:'MIDDLE EAST FRONT',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OV-2-02',theater:'EGYPT — IRAN',duration:1440,map:{viewBox:[0,-O.h,O.w,O.h],labels:[]},slides:ovSlides.map(s=>({...s,from:0,to:0}))}});
-    __p.OPS.push({id:'__op',name:'バグダッド反攻（案）',ground:'__op',date:'A.E. 45.09.24',start:'05:00',briefing:{en:'BAGHDAD COUNTEROFFENSIVE',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OP-2-02',theater:'BAGHDAD',mapStyle:'front',groups:opGroups,map:{viewBox:[-2,-lcSize.h,lcSize.w+2,lcSize.h],roads:[],labels:[
+    __p.OPS.push({id:'__op',name:'オペレーション・メソポタミア（案）',ground:'__op',date:'A.E. 45.09.24',start:'05:00',briefing:{en:'BAGHDAD COUNTEROFFENSIVE',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OP-2-02',theater:'BAGHDAD',mapStyle:'front',groups:opGroups,map:{viewBox:[-2,-lcSize.h,lcSize.w+2,lcSize.h],roads:[],labels:[
       {text:'チグリス川',at:[47.5,52],color:'#5f8fae'},{text:'ユーフラテス川',at:[3,14],color:'#5f8fae'},{text:'ファルージャへ',at:[-1,42.5],color:'#8a96a3',size:1.2},
       {text:'ヒッラへ',at:[42,1.5],color:'#8a96a3',size:1.2},{text:'クートへ',at:[70,5],color:'#8a96a3',size:1.2},{text:'バアクーバへ',at:[70,78],color:'#8a96a3',size:1.2}]},slides:opSlides}});
   },{geo,ovSlides,opSlides,opGroups:OP_GROUPS,cities:cities.map(([n,a,b])=>[n,...O(a,b)]),mountains:mountains.map(([n,pts,at])=>[n,OL(pts),O(...at)]),

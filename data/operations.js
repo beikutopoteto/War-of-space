@@ -1865,14 +1865,14 @@ WOS_DATA.operations.push((()=>{
       unit('第1 支援攻撃航空隊','attack',63.4,49.5,'low',{groundAirborneAtStart:true})
     ],
     groundAllies:[
-      unit('守備第1 強化歩兵中隊','infantry',70.2,29.2,'ground',{platoons:2,groundHoldSite:'F'}),
-      unit('守備第2 重強化歩兵中隊','heavyInfantry',71.2,30.6,'ground',{platoons:2,groundHoldSite:'F'}),
-      unit('守備第3 強化歩兵中隊','infantry',47.0,38.0,'ground',{platoons:1,groundHoldSite:'D'}),
-      unit('守備第4 主力戦車中隊','vehicle',48.2,37.4,'ground',{platoons:1,groundHoldSite:'D'}),
-      unit('守備第5 強化歩兵中隊','infantry',43.4,16.8,'ground',{platoons:1,groundHoldSite:'E'}),
-      unit('守備第6 自走砲中隊','artillery',57.0,56.6,'ground',{platoons:2,groundHoldSite:'C'}),
-      unit('守備第7 強化歩兵中隊','infantry',58.9,55.4,'ground',{platoons:3,groundHoldSite:'C'}),
-      unit('守備第8 港湾防衛中隊','heavyInfantry',56.0,63.4,'ground',{platoons:3,groundHoldSite:'A'})
+      unit('守備第1 強化歩兵中隊','infantry',70.2,29.2,'ground',{platoons:3,groundHoldSite:'F'}),
+      unit('守備第2 重強化歩兵中隊','heavyInfantry',71.2,30.6,'ground',{platoons:3,groundHoldSite:'F'}),
+      unit('守備第3 強化歩兵中隊','infantry',47.0,38.0,'ground',{platoons:2,groundHoldSite:'D'}),
+      unit('守備第4 主力戦車中隊','vehicle',48.2,37.4,'ground',{platoons:2,groundHoldSite:'D'}),
+      unit('守備第5 強化歩兵中隊','infantry',43.4,16.8,'ground',{platoons:2,groundHoldSite:'E'}),
+      unit('守備第6 自走砲中隊','artillery',57.0,56.6,'ground',{platoons:3,groundHoldSite:'C'}),
+      unit('守備第7 強化歩兵中隊','infantry',58.9,55.4,'ground',{platoons:4,groundHoldSite:'C'}),
+      unit('守備第8 港湾防衛中隊','heavyInfantry',56.0,63.4,'ground',{platoons:4,groundHoldSite:'A'})
     ],
     groundConvoy:{
       startSec:convoyStart,durationSec:273,
@@ -1885,6 +1885,26 @@ WOS_DATA.operations.push((()=>{
         {type:'ff',name:'護衛フリゲート ジュベル・アリ',offsetKm:[0.5,-2.0]}
       ]
     },
+    // 仮。北は盤外のクウェート市・シュワイフ港方面。時刻は作戦開始からの秒数。
+    groundSeaTraffic:[
+      {name:'クウェート撤退 北上船団',startSec:20,everySec:240,untilSec:holdUntil,durationSec:130,
+        route:[[124,-18],[110,10],[101,31],[93,56],[86,80],[92,85]],
+        ships:[
+          {type:'cl',name:'護衛軽巡',offsetKm:[0,4]},
+          {type:'tr',name:'輸送船 第1番船',offsetKm:[-1.4,1.5]},
+          {type:'tr',name:'輸送船 第2番船',offsetKm:[1.1,-.9]},
+          {type:'tr',name:'輸送船 第3番船',offsetKm:[0,-3.6]}
+        ]},
+      {name:'クウェート撤退 南下船団',startSec:105,everySec:240,untilSec:holdUntil,durationSec:130,
+        route:[[98,85],[92,80],[99,56],[107,31],[116,10],[130,-18]],
+        ships:[
+          {type:'ff',name:'護衛フリゲート',offsetKm:[1,-5.5]},
+          {type:'tr',name:'輸送船 第1番船',offsetKm:[0,-3.6]},
+          {type:'tr',name:'輸送船 第2番船',offsetKm:[1.1,-.9]},
+          {type:'tr',name:'輸送船 第3番船',offsetKm:[-1.4,1.5]},
+          {type:'tr',name:'輸送船 第4番船',offsetKm:[0,4]}
+        ]}
+    ],
     enemies:[
       enemy('先遣第1 歩兵中隊','infantry',72.6,22.4),
       enemy('先遣第2 戦車中隊','vehicle',73.4,21.4),
