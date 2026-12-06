@@ -222,7 +222,7 @@ function nodeChecks(){
     return fleets.every(okUnit)&&fleets.filter(f=>f.team===1).every(f=>f.groundKind!=='was');
   })()`);
 
-  check('撤退船団5隻は02:00に現れ、海上を進んで06:00に接岸し、交戦・索敵・霧解除から外れる',`(()=>{
+  check('撤退船団5隻は02:00に南東沖に現れ、岸から15km以上東の沖を北上して06:00に最後尾がシュアイバ沖通過点を過ぎ、交戦・索敵・霧解除から外れる',`(()=>{
     setupGulfWar3();
     gameSec=1199.95;groundConvoyStep();
     if(fleets.some(f=>f.groundConvoy))return false;
@@ -237,14 +237,20 @@ function nodeChecks(){
     enemyAir.pos.copy(escort.pos);enemyAir.groundVisible=[true,true];escort.groundVisible=[true,true];
     const noCombat=!groundFireSolution(enemy,tr)&&!groundFireSolution(escort,enemy)&&
       !groundAASolution(escort,enemyAir)&&groundSightRange(tr)===0&&groundSightRange(escort)===0;
+    const d=groundData(), {heightKm}=groundDimensions();
+    const isSea=(x,y)=>groundPass(x,y,'sea')||groundInside(x,y,d.scenery.sea);
     const oldX=convoy.map(f=>f.pos.x),oldZ=convoy.map(f=>f.pos.z);
     for(gameSec=1200;gameSec<=1440;gameSec+=5){
       groundConvoyStep();
-      if(!convoy.every(f=>groundPass(groundMapX(f.pos.x),groundMapY(f.pos.z),'sea')))return false;
-      if(gameSec<1440&&convoy.some(f=>f.pos.distanceTo(f.groundConvoyRoute.at(-1))<1e-8))return false;
+      if(!convoy.every(f=>{
+        const x=groundMapX(f.pos.x), y=groundMapY(f.pos.z);
+        return isSea(x,y)&&x>=84&&!groundCaptureIncludes(groundSites.find(s=>s.id==='A'),x,y);
+      }))return false;
     }
-    return noCombat&&convoy.every((f,i)=>Math.hypot(f.pos.x-oldX[i],f.pos.z-oldZ[i])>5&&
-      f.pos.distanceTo(f.groundConvoyRoute.at(-1))<1e-8);
+    const rear=convoy.at(-1), rx=groundMapX(rear.pos.x), ry=groundMapY(rear.pos.z);
+    const endNorth=convoy.every(f=>groundMapY(f.groundConvoyRoute.at(-1).z)>heightKm);
+    return noCombat&&endNorth&&Math.abs(rx-87.8)<1.5&&Math.abs(ry-65.0)<1.0&&
+      convoy.every((f,i)=>Math.hypot(f.pos.x-oldX[i],f.pos.z-oldZ[i])>5);
   })()`);
 
   check('沖合の船団は全12便・最大14隻で、景観の海を岸から15km以上離れて通る',`(()=>{
@@ -322,7 +328,7 @@ function nodeChecks(){
       port?.zones.join(',')==='A,B'&&port.posts.C==='A'&&beforePortAssault&&portAssault;
   })()`);
 
-  check('迂回隊・第3梯団・第4梯団は指定時刻に盤外へ出現し、外港進入の通信は05:00',`(()=>{
+  check('迂回隊・第3梯団・第4梯団は指定時刻に盤外へ出現し、シュアイバ沖通過前の通信は05:00',`(()=>{
     setupGulfWar3();
     for(const [id,at,start,count] of [['flank',255,[40,-8],4],['wave2',450,[86,-12],4],['wave3',600,[86,-12],4]]){
       gameSec=at-.5;groundScriptStep(.05);
@@ -334,9 +340,9 @@ function nodeChecks(){
         groundDistanceTo(added[0],{pos:groundPoint(...start)})>1e-8)return false;
     }
     gameSec=1379.5;groundScriptStep(.05);
-    if(radio.some(line=>line[1].includes('外港')))return false;
+    if(radio.some(line=>line[1].includes('シュアイバ沖')))return false;
     gameSec=1380;groundScriptStep(.05);
-    return clockStr()==='05:00'&&radio.some(line=>line[1].includes('外港')&&line[1].includes('06:00'));
+    return clockStr()==='05:00'&&radio.some(line=>line[1].includes('シュアイバ沖')&&line[1].includes('06:00'));
   })()`);
 
   check('増援は盤外に出現し、境界から通常の移動・交戦・占領・索敵に戻る',`(()=>{
@@ -381,27 +387,25 @@ function nodeChecks(){
     return loseBySite&&loseByPlayerWipe&&waiting&&winByHold;
   })()`);
 
-  check('作戦説明は作戦の長さ内に収まり、W.A.S.を含まず、地図座標が盤の範囲（進入路は盤外可）に入る',`(()=>{
-    const b=op.briefing, d=groundData(), {widthKm,heightKm}=groundDimensions();
+  check('作戦説明はfront形式（俯瞰3枚＋作戦5枚）で作戦の長さ内に収まり、W.A.S.を含まず、座標がviewBoxに入る',`(()=>{
+    const b=op.briefing, d=groundData();
     const limit=op.groundScript.win.hold.until;
-    if(!b||!Array.isArray(b.slides)||b.slides.length!==6||b.duration!==limit)return false;
+    if(!b||b.mapStyle!=='front'||!Array.isArray(b.slides)||b.slides.length!==10||!Array.isArray(b.groups)||b.groups.length!==5||b.duration!==limit)return false;
+    const ov=b.overview, ovMap=ov?.mapId&&window.WOS_BRIEFING_MAPS?.[ov.mapId];
+    if(!ov||!Array.isArray(ov.slides)||ov.slides.length!==5||!Array.isArray(ov.groups)||ov.groups.length!==3||!ovMap?.land?.length)return false;
+    if(ov.groups.flatMap(g=>g.subs).join(',')!=='0,1,2,3,4'||b.groups.flatMap(g=>g.subs).join(',')!=='0,1,2,3,4,5,6,7,8,9')return false;
     const raw=JSON.stringify(b);
     if(/W\.?A\.?S\.?/i.test(raw))return false;
-    const timesOk=b.slides.every(s=>Number.isFinite(s.from)&&Number.isFinite(s.to)&&s.from>=0&&s.from<=s.to&&s.to<=limit);
+    const timesOk=b.slides.every(s=>Number.isFinite(s.from)&&Number.isFinite(s.to)&&s.from>=0&&s.from<=s.to&&s.to<=limit&&Array.isArray(s.frontLine)&&s.frontLine.length>=2&&!!s.force);
     const roadIds=new Set(d.objects.roads.map(r=>r.id));
     const roadsOk=Array.isArray(b.map?.roads)&&b.map.roads.length>0&&b.map.roads.every(id=>roadIds.has(id));
     const [vx,vy,vw,vh]=b.map.viewBox;
-    const inBoard=([x,y])=>x>=0&&x<=widthKm&&y>=0&&y<=heightKm;
     const inView=([x,y])=>x>=vx&&x<=vx+vw&&-y>=vy&&-y<=vy+vh;
-    const labelsOk=(b.map.labels||[]).every(l=>l.offboard?inView(l.at):inBoard(l.at));
+    const labelsOk=(b.map.labels||[]).every(l=>inView(l.at));
     const itemsOk=b.slides.every(s=>Array.isArray(s.items)&&s.items.every(item=>{
-      if(item.type==='arrow'){
-        if(!Array.isArray(item.pts)||item.pts.length<2)return false;
-        return item.offboard?item.pts.every(inView)&&inBoard(item.pts.at(-1)):item.pts.every(inBoard);
-      }
-      if(!Array.isArray(item.at)||item.at.length!==2)return false;
-      return item.offboard?inView(item.at):inBoard(item.at);
-    }));
+      if(item.type==='arrow') return Array.isArray(item.pts)&&item.pts.length>=2&&item.pts.every(inView);
+      return Array.isArray(item.at)&&item.at.length===2&&inView(item.at);
+    })&&(!s.convoy?.checkpoint||inView(s.convoy.checkpoint.at)));
     return timesOk&&roadsOk&&labelsOk&&itemsOk;
   })()`);
 
