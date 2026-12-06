@@ -501,7 +501,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
             const raw=items.filter(it=>it.type==='unit'&&!(it.name&&moving.has(it.name))),units=[],used=new Set();
             raw.forEach((u,a)=>{if(used.has(a))return;const grp=[u];used.add(a);
               for(let q=0;q<grp.length;q++)raw.forEach((v,b)=>{if(used.has(b)||(v.team!==grp[q].team))return;if(u.name||v.name){if(v.name===u.name){used.add(b);grp.push(v);}return;}if(Math.hypot(v.at[0]-grp[q].at[0],v.at[1]-grp[q].at[1])<5){used.add(b);grp.push(v);}});
-              units.push({team:u.team,n:grp.length,r:Math.max(...grp.map(v=>v.r||2.1)),dir:grp.find(v=>v.dir)?.dir,at:[grp.reduce((m,v)=>m+v.at[0],0)/grp.length,grp.reduce((m,v)=>m+v.at[1],0)/grp.length]});});
+              units.push({team:u.team,n:grp.length,str:u.str,co:u.co,r:Math.max(...grp.map(v=>v.r||2.1)),dir:grp.find(v=>v.dir)?.dir,at:[grp.reduce((m,v)=>m+v.at[0],0)/grp.length,grp.reduce((m,v)=>m+v.at[1],0)/grp.length]});});
             const segDir=(u)=>{let best=null,bd=6;for(const a of arrs){for(let q=1;q<a.pts.length;q++){const A=a.pts[q-1],B=a.pts[q],dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy||1;
                 let t=((u.at[0]-A[0])*dx+(u.at[1]-A[1])*dy)/L2;t=Math.max(0,Math.min(1,t));const dd=Math.hypot(A[0]+dx*t-u.at[0],A[1]+dy*t-u.at[1]);
                 if(dd<bd&&!a.back&&(a.kind==='enemy')===(u.team==='e')){bd=dd;best=[dx,dy];}}}return best;};
@@ -523,6 +523,11 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
               if(!dir){let bd=1e9;for(const v of units){if((v.team==='e')===(u.team==='e'))continue;const dd=Math.hypot(v.at[0]-u.at[0],v.at[1]-u.at[1]);if(dd<bd){bd=dd;dir=[v.at[0]-u.at[0],v.at[1]-u.at[1]];}}}
               if(!dir) dir=[0,1];
               const L=Math.hypot(dir[0],dir[1])||1;tri(u.team,u.at[0],u.at[1],dir[0]/L,dir[1]/L,u.r);
+              if(u.str){const c=u.team==='e'?'#ff8f7e':u.team==='g'?'#8fe8c0':'#8bdfff',co=u.co||[1,1],cl=Math.hypot(co[0],co[1])||1,ux=co[0]/cl,uy=co[1]/cl,
+                p0=[u.at[0]+ux*(u.r+.4),u.at[1]+uy*(u.r+.4)],p1=[u.at[0]+ux*(u.r+3.2),u.at[1]+uy*(u.r+3.2)],sx=ux<0?-1:1,p2=[p1[0]+sx*2.2,p1[1]];
+                const ln=document.createElementNS(NS2,'path');ln.setAttribute('d','M'+[p0,p1,p2].map(([a,b])=>a+','+(-b)).join('L'));ln.setAttribute('fill','none');ln.setAttribute('stroke',c);ln.setAttribute('stroke-width','.32');g.appendChild(ln);
+                const tx=document.createElementNS(NS2,'text');tx.setAttribute('x',p2[0]+sx*.5);tx.setAttribute('y',-p2[1]+.8);tx.setAttribute('text-anchor',sx<0?'end':'start');tx.setAttribute('font-size','2.3');tx.setAttribute('font-weight','700');tx.setAttribute('fill',c);
+                tx.setAttribute('stroke','rgba(6,12,20,.9)');tx.setAttribute('stroke-width','.55');tx.setAttribute('paint-order','stroke');tx.textContent=u.str;g.appendChild(tx);}
             }
           });
         }
@@ -597,11 +602,10 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
           root.querySelector('.br-count').textContent=(fr.gi+1+window.__ovCount)+' / '+(window.__ovCount+window.__opN);
         }else root.querySelector('.br-count').textContent=(i+1+window.__ovCount)+' / '+(window.__ovCount+window.__opN);
         if(which!=='ov'&&!groups&&slides.length>8&&!document.getElementById('x-ph-css')){const st=document.createElement('style');st.id='x-ph-css';st.textContent='#briefingView .br-ph{font-size:13px;letter-spacing:0;padding-left:8px;padding-right:6px;white-space:nowrap}#briefingView .br-ph code{font-size:10px}';document.head.appendChild(st);}
-        if(s.balance){const B=s.balance,mx=Math.max(B.f.n,B.e.n),side=root.querySelector('.br-side'),first=side.querySelector('.br-sec');
-          const row=(c,t,o)=>`<div class="x-bal-row"><span class="x-bal-name" style="color:${c}">${esc(t)}</span><span class="x-bal-bar"><i style="width:${(o.n/mx*100).toFixed(1)}%;background:${c}"></i></span><b style="color:${c}">${esc(o.txt)}</b></div><div class="x-bal-sub">${esc(o.sub)}</div>`;
-          const d=document.createElement('div');d.className='br-sec x-bal';d.innerHTML=`<div class="br-cap"><b>BALANCE　戦力</b><span class="end">敵は推定</span></div>`+row('#8bdfff',B.f.name,B.f)+row('#ff8f7e',B.e.name,B.e);
-          first.after(d);
-          if(!document.getElementById('x-bal-css')){const st=document.createElement('style');st.id='x-bal-css';st.textContent='#briefingView .x-bal-row{display:grid;grid-template-columns:5.5em 1fr auto;align-items:center;gap:10px;margin-top:8px;font-size:14px}#briefingView .x-bal-bar{height:8px;background:#16222f;border-radius:4px;overflow:hidden}#briefingView .x-bal-bar i{display:block;height:100%;opacity:.85}#briefingView .x-bal-row b{font-size:15px;font-variant-numeric:tabular-nums}#briefingView .x-bal-sub{color:#8ea3b8;font-size:12.5px;margin:2px 0 0 calc(5.5em + 10px);line-height:1.5}';document.head.appendChild(st);}}
+        // 両軍の規模を見出しの右に（枚ごとに変わる。敵は推定。ユーザー 2026-12-06「囲った位置に両軍規模」「一枚一枚軍量を書き、変化させて」）
+        if(s.force){const t=root.querySelector('.br-side .br-title');if(t){const d=document.createElement('span');d.className='x-force';
+          d.innerHTML=`<em style="color:#8bdfff">地球 <b>${esc(s.force.f)}</b></em><em style="color:#ff8f7e">敵（推定） <b>${esc(s.force.e)}</b></em>`;t.appendChild(d);}
+          if(!document.getElementById('x-force-css')){const st=document.createElement('style');st.id='x-force-css';st.textContent='#briefingView .br-title .x-force{margin-left:auto;flex:none;white-space:nowrap;align-self:center;display:grid;justify-items:end;gap:2px;font:12.5px/1.3 var(--f-jp,sans-serif);letter-spacing:0;color:inherit}#briefingView .x-force em{font-style:normal}#briefingView .x-force b{font-size:16px;font-variant-numeric:tabular-nums;margin-left:4px}';document.head.appendChild(st);}}
         if(!document.getElementById('x-noanim')){const st=document.createElement('style');st.id='x-noanim';st.textContent='#briefingView .br-new{animation:none!important}';document.head.appendChild(st);}
         if(!document.getElementById('x-steps-css')){const st=document.createElement('style');st.id='x-steps-css';st.textContent='#briefingView .x-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}#briefingView .x-steps li{padding:6px 10px;border-left:3px solid #2a3a4e;color:#8ea3b8;font-size:14px;line-height:1.55}#briefingView .x-steps li.done{color:#b7c4d1;border-left-color:#7a5a55}#briefingView .x-steps li.on{color:#fff;border-left-color:#ff8f7e;background:rgba(255,143,126,.1)}';document.head.appendChild(st);}
       },{i,which,s:slides[i],slides,grp,fr,groups:GR});

@@ -304,7 +304,11 @@
    ],
    "ring": null,
    "ringW": null,
-   "fronts": true
+   "fronts": true,
+   "force": {
+    "f": "約11.4万",
+    "e": "約8.6万"
+   }
   },
   {
    "code": "P-11",
@@ -615,7 +619,11 @@
    ],
    "ring": null,
    "ringW": null,
-   "fronts": true
+   "fronts": true,
+   "force": {
+    "f": "約11万",
+    "e": "約8.1万"
+   }
   },
   {
    "code": "P-12",
@@ -905,7 +913,11 @@
    ],
    "ring": null,
    "ringW": null,
-   "fronts": true
+   "fronts": true,
+   "force": {
+    "f": "約10.8万",
+    "e": "約7.4万"
+   }
   }
  ],
  "group": {
