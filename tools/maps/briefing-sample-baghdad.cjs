@@ -331,8 +331,10 @@ placeRing.last={};placeRing.moved={};
 for(const s of opSlides){s.frontLine=LL(s.front||FRONT0);
   if(s.pocket){let r=LL(s.pocket);const f=r[0],l=r[r.length-1];if(Math.hypot(f[0]-l[0],f[1]-l[1])<.5)r=r.slice(0,-1);let A=0;for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];A+=a[0]*b[1]-b[0]*a[1];}if(A<0)r.reverse();s.pocketLine=[...r,r[0]];}}
 // 前線と輪をなめらかに（Chaikin 3回。前線の両端は固定。ユーザー 2026-12-06「線をなめらかに」）
-{const ch=(P,closed)=>{let Q=P;for(let n=0;n<3;n++){const R=closed?[]:[Q[0]],m=closed?Q.length:Q.length-1;for(let i=0;i<m;i++){const a=Q[i],b=Q[(i+1)%Q.length];R.push([a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25],[a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75]);}if(!closed)R.push(Q[Q.length-1]);Q=R;}return Q;};
- for(const s of opSlides){s.frontLine=ch(s.frontLine,false);if(s.pocketLine){const r=ch(s.pocketLine.slice(0,-1),true);s.pocketLine=[...r,r[0]];}}}
+{// 輪は 2.5 km おきに点を取り直してから丸める（点が細かいと角が丸まらない。ユーザー 2026-12-06「鋭い角を取って」）
+ const rs=(P,st)=>{const o=[P[0]];let acc=0;for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],L=Math.hypot(b[0]-a[0],b[1]-a[1]);let t=st-acc;while(t<=L){o.push([a[0]+(b[0]-a[0])*t/L,a[1]+(b[1]-a[1])*t/L]);t+=st;}acc=L-(t-st);}const f=o[0],l=o[o.length-1];if(Math.hypot(f[0]-l[0],f[1]-l[1])<st*.5)o.pop();return o;};
+ const ch=(P,closed)=>{let Q=P;for(let n=0;n<3;n++){const R=closed?[]:[Q[0]],m=closed?Q.length:Q.length-1;for(let i=0;i<m;i++){const a=Q[i],b=Q[(i+1)%Q.length];R.push([a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25],[a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75]);}if(!closed)R.push(Q[Q.length-1]);Q=R;}return Q;};
+ for(const s of opSlides){s.frontLine=ch(s.frontLine,false);if(s.pocketLine){const r=ch(rs(s.pocketLine,2.5),true);s.pocketLine=[...r,r[0]];}}}
 {const ps=opSlides.filter(s=>s.pocketLine);ps.slice(1).forEach(placeRing);}
 // 名前のある地球側の部隊の矢印は、前の枚でその部隊がいた所から始める（▲が飛ばないように。敵は推定の動きなので JSON のまま）
 {const last={};for(const s of opSlides){for(const it of s.items||[])if(it.type==='arrow'&&it.name&&it.kind!=='enemy'&&!it.fromUnit&&last[it.name])it.pts=[last[it.name],...it.pts.slice(1)];
