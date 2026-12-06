@@ -2540,7 +2540,6 @@ function groundInitUnit(f,approaching=false){
 }
 function groundInit(){
   groundFirstContact=false;
-  groundSpeedAttention=false;
   groundFxReset();
   groundVisuals=new THREE.Group(); groundVisuals.scale.setScalar(1/GROUND_SCALE); groundBoard.add(groundVisuals);
   for(const f of fleets)groundInitUnit(f);
@@ -2721,7 +2720,7 @@ function groundDirectTarget(f){
   }
   return f.stance==='evade'||groundStaticTarget(f)?null:groundSelectEnemy(f,t=>t.team!==f.team&&groundSeenBy(f.team,t)&&canFire(t));
 }
-let groundSpeedAttention=false,groundFirstContact=false;
+let groundFirstContact=false;
 function groundStep(dt){
   if(over) return;
   groundSupplyBefore(dt);
@@ -3068,7 +3067,6 @@ function groundCapturePoints(s,team){
 function groundCapturePresent(s,team){return groundCapturePoints(s,team)>=1-1e-9;}
 function groundCaptureSeconds(s,owner=s.owner){return owner===null?groundRuleSet().capture.neutralSeconds:s.captureSec;}
 function groundSetSiteOwner(s,team){
-  if(s.owner!==team&&(s.owner===0||team===0))groundSpeedAttention=true;
   s.owner=team;
   s.progress=[0,0];
 }
