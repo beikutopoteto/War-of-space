@@ -272,7 +272,8 @@ const FRONT0=[[44.408,33.70],[44.37,33.66],[44.33,33.672],[44.285,33.675],[44.24
   [44.42,33.43],[44.47,33.415],[44.47,33.33],[44.485,33.27],[44.52,33.25],[44.50,33.23],[44.483,33.224],[44.489,33.205],[44.46,33.195],[44.425,33.19],[44.408,33.17],[44.425,33.148],[44.46,33.145],[44.52,33.15],[44.551,33.136],[44.576,33.073],[44.605,33.082],[44.646,33.026],[44.66,32.98]];
 // 飛行場 F は新兵大隊が占領している（P-06 から）。輪の西の縁は F の東を 4.5 km 離れて回る（F のまわりだけ輪を東へ押す。ユーザー 2026-12-06）
 {const F=L(44.235,33.262),RF=4.5;const dens=P=>{const o=[];for(let i=0;i<P.length;i++){const A=L(...P[i]),B=L(...P[(i+1)%P.length]),n=Math.max(1,Math.ceil(Math.hypot(B[0]-A[0],B[1]-A[1])/.8));for(let k=0;k<n;k++)o.push([P[i][0]+(P[(i+1)%P.length][0]-P[i][0])*k/n,P[i][1]+(P[(i+1)%P.length][1]-P[i][1])*k/n]);}return o;};
- for(const s of opSlides.filter(s=>s.pocket))s.pocket=dens(s.pocket).map(p=>{const q=L(p[0],p[1]),dy=q[1]-F[1];if(Math.abs(dy)>=RF)return p;const xe=F[0]+Math.sqrt(RF*RF-dy*dy);if(q[0]>=xe)return p;return [xe/lc.kx+lc.lon0,p[1]];});}
+ // 飛行場の側の輪の西の縁は、まっすぐな線（44.275,33.305 → 44.318,33.19 を延ばした線）より西へ出さない（ユーザー 2026-12-06 の手描きの線）
+ for(const s of opSlides.filter(s=>s.pocket))s.pocket=dens(s.pocket).map(p=>{if(p[1]<33.16||p[1]>33.33)return p;const xl=44.275+(33.305-p[1])/.115*.0425;return p[0]<xl?[xl,p[1]]:p;});}
 {const ps=opSlides.filter(s=>s.pocket);if(ps.length){
   const P0=LL(ps[0].pocket),cx=P0.reduce((m,p)=>m+p[0],0)/P0.length,cy=P0.reduce((m,p)=>m+p[1],0)/P0.length,R0=Math.max(...P0.map(p=>Math.hypot(p[0]-cx,p[1]-cy))),B=5;
   ps.forEach((s,k)=>{const f=1-.08*Math.min(k,4);if(k===0)return;
