@@ -3476,10 +3476,6 @@ function groundWasCommandHud(list){
 }
 function groundCommandBarHud(list){
   if(typeof groundPlanHud==='function')groundPlanHud(list);
-  const canMove=list.some(f=>!f.locked&&!f.embarked&&groundCommandAllowed(f,'move'));
-  document.getElementById('groundMove').disabled=!canMove||over;
-  document.getElementById('groundMove').setAttribute('aria-pressed',String(groundWorkAiming==='move'));
-  document.getElementById('groundHold').disabled=!canMove||over;
   const kinds=list.map(f=>f.groundKind), carries=list.some(f=>f.embarked||f.groundPassenger||groundLandingShip(f));
   // 搭乗は、今乗れる相手がいる中隊だけ（戦車は岸の揚陸艦がいるときだけ。groundBoardTargets）。
   const flight=groundWasCommandHud(list);
@@ -3506,10 +3502,6 @@ function groundWasPlayerToggle(){
   }
   groundClearAiming();groundHud();
 }
-document.getElementById('groundMove').addEventListener('click',()=>{
-  const aiming=groundWorkAiming!=='move';
-  groundClearAiming();groundWorkAiming=aiming?'move':null;groundHud();
-});
 function groundHoldCommand(){
   const list=orderTargets().filter(f=>!f.locked&&!f.embarked&&groundCommandAllowed(f,'move'));
   if(!list.length||over)return;
@@ -3519,7 +3511,6 @@ function groundHoldCommand(){
   for(const f of list){if(f.groundDrone)f.groundDrone.npc=false;groundFrontDefend(f);}
   groundClearAiming();groundHud();updateRoster();
 }
-document.getElementById('groundHold').addEventListener('click',groundHoldCommand);
 document.getElementById('groundCommandExpand').addEventListener('click',e=>{
   const button=e.currentTarget,expanded=button.getAttribute('aria-expanded')!=='true';
   button.setAttribute('aria-expanded',String(expanded));

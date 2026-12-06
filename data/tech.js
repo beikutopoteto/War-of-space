@@ -34,6 +34,13 @@ WOS_DATA.groundBranches=[
   {id:'ground-air-combat',     name:'戦闘機・攻撃機',     gun:'航空兵装',       costMul:1.8, types:['fighter','attack']},
   {id:'ground-air-support',    name:'広域戦略支援航空機', gun:'戦略爆装',       costMul:2,   types:['supportAircraft']}
 ];
+// 研究で解放する地上兵科（仮案 2026-12-06: 該当系統の最初の段 col===0 の研究を1つ終えたら編成で選べるようになる）。
+// 固定編成の作戦・敵・友軍と、前からの保存データで編成済みの隊には効かせない。
+WOS_DATA.groundUnitUnlocks={
+  commando:'ground-infantry',
+  mechanicalAssault:'ground-heavy-infantry',
+  guidedRocket:'ground-artillery',
+};
 // add は各能力の研究段階（0〜1）の加算。同じ能力の合計が 1.0 になるように置く（数値・名前・費用は仮）。
 const GROUND_PEN_BRANCHES=['ground-infantry','ground-heavy-infantry','ground-tank','ground-apc','ground-artillery','ground-scout','ground-support','ground-was','ground-air-combat'];
 const GROUND_ARMOR_BRANCHES=['ground-infantry','ground-heavy-infantry','ground-tank','ground-apc','ground-artillery','ground-scout','ground-support','ground-was'];

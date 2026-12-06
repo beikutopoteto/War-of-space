@@ -747,6 +747,7 @@ function renderTech(){
   info.hidden=!n; if(!n) return;
   const done=nodeDone(b,n), can=nodeOpen(b,n), cost=nodeCost(b,n);
   const eff=ground?groundTechRows(b,done?groundResearchStage(b,null,n):stage,done?stage:groundResearchStage(b,n),true)
+    +(n.col===0?(()=>{const u=b.types.filter(t=>D.groundUnitUnlocks?.[t]===b.id);return u.length?`<p>編成で解放：${u.map(t=>esc(DATA_GROUND.unitTypes[t]?.name||t)).join('・')}</p>`:'';})():'')
     :n.deploy==='masc'?`強襲母艦を編成できるようになる（出撃上限 0 → 1隻。${esc(nodeName(b,nodeById('cap2')))}で2、${esc(nodeName(b,nodeById('cap3')))}で3）`:n.cap?`${esc(b.name)}の出撃上限 ${b.steps[n.cap-1].cap} → ${b.steps[n.cap].cap}隻`
     :n.add&&n.add.out?crafts(b).map(c=>{ const now=craftOut(b,c), from=done?now-1:now; return `${D.crafts[c].name} 同時に出撃できる隊　${from} → ${from+1}`; }).join('<br>')
     :n.add&&n.add.turn?crafts(b).map(c=>{ const C=D.crafts[c], from=craftTurn(b)-(done?n.add.turn:0), to=Math.min(1,from+n.add.turn);
@@ -968,6 +969,13 @@ function groundArms(list){ const by={}; list.forEach(c=>by[c.kind]=(by[c.kind]||
     const was=k==='was'?`<span class="dim small">小隊耐久 ${unit.hp}・装甲 ${dataArmorParts(unit.armor).join('/')}・地上回避 ${unit.evasion*100}%・歩行 ${dataGroundSpeedKmh(unit.speed)} km/h</span>`:'';
     return `<span class="garm">${groundMark(k)}${esc(unit.name)} <b>${n}</b>小隊</span>${was}`;
   }).join('')||'<span class="dim">なし</span>'; }
+const groundKindOpen=kind=>{
+  if(dbg.free) return true;
+  const brId=D.groundUnitUnlocks?.[kind];
+  if(!brId) return true;
+  const b=GROUND_BRANCHES.find(x=>x.id===brId);
+  return !b||nodesOf(b).some(n=>n.col===0&&nodeDone(b,n));
+};
 function renderGroundOrg(){
   const org=save.groundOrg, level=GROUND_LEVELS[groundTab]?groundTab:'battalions', label=GROUND_LEVELS[level], items=org[level];
   if(!items.some(x=>x.id===selGround)) selGround=items[0]?.id||null;
@@ -986,14 +994,17 @@ function renderGroundOrg(){
   const cs=GROUND.companiesOf(org,level,x.id), load=GROUND.sortieLoad(cs);
   const head=`<div class="dzh"><div class="tg">${esc(x.name)}</div><label class="fld">名前<input id="groundName" maxlength="40" value="${esc(x.name)}"></label>${level==='battalions'?'<button data-ground-copy>複製</button>':''}${delBtn('ground:'+x.id,'解散')}</div>`;
   if(level==='battalions'){
-    const options=k=>Object.entries(GROUND.types()).map(([id,u])=>`<option value="${id}" ${id===k?'selected':''}>${esc(u.name)}</option>`).join('');
+    const options=k=>Object.entries(GROUND.types()).map(([id,u])=>{
+      const open=groundKindOpen(id), locked=!open&&id!==k;
+      return `<option value="${id}" ${id===k?'selected':''} ${locked?'disabled':''}>${esc(u.name)}${open?'':'（研究で解放）'}</option>`;
+    }).join('');
     const rows=Array.from({length:GROUND.MAX_COMPANIES},(_,i)=>{ const c=cs[i];
       if(!c) return `<div class="tr empty"><div class="th">${i===cs.length?`<select id="groundAddCompany" aria-label="中隊を加える"><option value="">＋ 中隊を加える</option>${options(null)}</select>`:'空き'}</div></div>`;
       const max=GROUND.maxPlatoons(c.kind);
       return `<div class="tr"><div class="th"><span class="no">${esc(c.name)}</span><select data-ground-kind="${esc(c.id)}" aria-label="兵科">${options(c.kind)}</select><button class="x" data-ground-rm="${esc(c.id)}" aria-label="この中隊を消す">×</button></div><div class="cells g">${Array.from({length:max},(_,k)=>`<button class="sc ${k<c.platoons?'on':''}" data-ground-platoons="${esc(c.id)}" data-n="${k+1}" aria-label="${k+1}小隊にする">${k<c.platoons?groundMark(c.kind):'＋'}</button>`).join('')}</div><span class="ct">${c.platoons}<small>/${max}</small></span></div>`; }).join('');
     det.innerHTML=head+`<div class="dzb"><div><h4>中隊　<span class="dim">マスを押して小隊の数を変える</span></h4>${rows}</div><div class="dpanel"><h4>大隊の中身</h4><p>中隊 ${cs.length}/${GROUND.MAX_COMPANIES}　小隊 ${load.platoons}/${GROUND.MAX_COMPANIES*GROUND.MAX_PLATOONS}</p><p>補給値 ${load.supplyUsed}</p><p>所属 ${esc(groundOwner(org,x.id)?.name||'未所属')}</p><h4>兵科</h4><div class="garms">${groundArms(cs)}</div><p class="dim small">1小隊は今の地図の駒1つぶん。小隊の数は、まだ戦闘の強さに効きません（編成の作り直しの途中）。</p></div></div>`;
-    const add=det.querySelector('#groundAddCompany'); if(add) add.onchange=()=>{ if(add.value&&GROUND.addCompany(org,x.id,add.value)){persist();renderOrg();} };
-    det.querySelectorAll('[data-ground-kind]').forEach(s=>s.onchange=()=>{GROUND.setKind(org,s.dataset.groundKind,s.value);persist();renderOrg();});
+    const add=det.querySelector('#groundAddCompany'); if(add) add.onchange=()=>{ if(add.value&&groundKindOpen(add.value)&&GROUND.addCompany(org,x.id,add.value)){persist();renderOrg();} };
+    det.querySelectorAll('[data-ground-kind]').forEach(s=>s.onchange=()=>{ if(!groundKindOpen(s.value)){renderOrg();return;} GROUND.setKind(org,s.dataset.groundKind,s.value);persist();renderOrg();});
     det.querySelectorAll('[data-ground-platoons]').forEach(b=>b.onclick=()=>{GROUND.setPlatoons(org,b.dataset.groundPlatoons,+b.dataset.n);persist();renderOrg();});
     det.querySelectorAll('[data-ground-rm]').forEach(b=>b.onclick=()=>{GROUND.remove(org,'companies',b.dataset.groundRm);persist();renderOrg();});
     det.querySelector('[data-ground-copy]').onclick=()=>{ let id; do{id=newId('gb');}while(org.battalions.some(b=>b.id===id));
