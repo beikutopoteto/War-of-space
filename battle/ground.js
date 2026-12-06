@@ -2117,6 +2117,22 @@ function groundPresentBody(body,x,y,z,pitch,yaw,bank,order,dt,headingChange){
   const oldYaw=r.y-headingChange;
   r.set(r.x+groundWrap(pitch-r.x)*k,oldYaw+groundWrap(yaw-oldYaw)*k,r.z+groundWrap(bank-r.z)*k,order);
 }
+// 道路では駒が体の足回りより速い。隊列の幅を超えた分だけ描画の原点を寄せ、
+// 各車両の間隔・向きと、射撃に使う groundTrack の座標は保つ。
+function groundAlignTrackedModel(model,bodies,heading){
+  let x=0,z=0;
+  for(const body of bodies){x+=body.position.x;z+=body.position.z;}
+  // 損失で生存体の重心が片寄っても、残った体を一斉に動かさない。
+  x/=bodies.length;z/=bodies.length;
+  const distance=Math.hypot(x,z);
+  let limit=.25*GROUND_SCALE; // 仮: 隊列が小さくても残す描画上のずれ幅（km換算）
+  if(distance<=limit)return;
+  for(const {position:p} of bodies)limit=Math.max(limit,Math.hypot(p.x-x,p.z-z));
+  if(distance<=limit)return;
+  const excess=1-limit/distance,c=Math.cos(heading),s=Math.sin(heading);
+  model.position.x-=(x*c+z*s)*excess;
+  model.position.z-=(z*c-x*s)*excess;
+}
 function groundFormationDraw(f,now,realDt=0,at=groundDisplayPosition(f),heading,previous=groundPreviousDraw(f)){
   const model=f.groundModel,data=model.userData,form=data.formation;
   // Legacy drawing/capture helpers can build a model without groundInitUnit.
@@ -2172,7 +2188,7 @@ function groundFormationDraw(f,now,realDt=0,at=groundDisplayPosition(f),heading,
       groundPresentBody(body,wx*c1-wz*s1,0,wx*s1+wz*c1,0,yaw-a1,0,body.rotation.order,dt,a1-a0);
       for(const moving of data.pose?.move[i]||[]){moving.position.copy(body.position);moving.rotation.copy(body.rotation);}
     });
-    return;
+    return form.bodies;
   }
   const targets=groundLayouts(f,form.spec)[groundFormationState(f,now)],k=1-Math.exp(-4*dt);
   const da=a1-a0,cd=Math.cos(da),sd=Math.sin(da);
@@ -2617,7 +2633,8 @@ function groundDraw(realDt,mix=1){
     const at=groundDisplayPosition(f),heading=groundDisplayHeading(f),previous=groundPreviousDraw(f);
     model.position.copy(at); if(f.band==='ground'||f.groundKind==='was')model.position.y+=GROUND_BODY_LIFT; model.rotation.y=heading+(!model.userData.groundShape&&['fighter','attack','supportAircraft'].includes(f.groundKind)?Math.PI:0);
     const prevDrawnAt=model.userData.drawnAt;
-    groundFormationDraw(f,now,Math.max(0,realDt??0),at,heading,previous);
+    const trackedBodies=groundFormationDraw(f,now,Math.max(0,realDt??0),at,heading,previous);
+    if(trackedBodies)groundAlignTrackedModel(model,trackedBodies,heading);
     const aimDt=Math.min(.1,Math.max(0,groundRealtimeVisuals?(realDt??0):now-(prevDrawnAt??now)));
     if(pose){
       // Orders can wait at obstacles; actual displacement also covers pursuit and aircraft.
