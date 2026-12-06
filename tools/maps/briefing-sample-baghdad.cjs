@@ -273,9 +273,11 @@ const FRONT0=[[44.408,33.70],[44.37,33.66],[44.33,33.672],[44.285,33.675],[44.24
 {const ps=opSlides.filter(s=>s.pocket);if(ps.length){
   const P0=LL(ps[0].pocket),cx=P0.reduce((m,p)=>m+p[0],0)/P0.length,cy=P0.reduce((m,p)=>m+p[1],0)/P0.length,R0=Math.max(...P0.map(p=>Math.hypot(p[0]-cx,p[1]-cy))),B=5;
   ps.forEach((s,k)=>{const f=1-.08*Math.min(k,4);if(k===0)return;
-    // 輪の中は f 倍。輪の外は動かさない（内周の隊は placeRing が輪に合わせて置く。輪の外の前線や部隊を引き寄せない）
-    const m=([x,y])=>{const dx=x-cx,dy=y-cy,r=Math.hypot(dx,dy);if(!r)return [x,y];const nr=r<=R0?r*f:r;return [cx+dx/r*nr,cy+dy/r*nr];};
-    const mLL=p=>{const q=m(L(p[0],p[1]));return [q[0]/lc.kx+lc.lon0,q[1]/lc.ky+lc.lat0];};
+    // 最初の輪の中の点だけ f 倍に寄せる（輪が小さくなる）。輪の外は動かさない（内周の隊は placeRing が輪に合わせて置く。輪の外の前線や部隊を引き寄せない）
+    const inP=(x,y)=>{let c=false;for(let i=0,j=P0.length-1;i<P0.length;j=i++){const A=P0[i],B=P0[j];if((A[1]>y)!==(B[1]>y)&&x<(B[0]-A[0])*(y-A[1])/(B[1]-A[1])+A[0])c=!c;}return c;};
+    const m=([x,y])=>{const dx=x-cx,dy=y-cy,r=Math.hypot(dx,dy);if(!r||!inP(x,y))return [x,y];return [cx+dx*f,cy+dy*f];};
+    const mR=([x,y])=>[cx+(x-cx)*f,cy+(y-cy)*f];
+    const mLL=p=>{const q=mR(L(p[0],p[1]));return [q[0]/lc.kx+lc.lon0,q[1]/lc.ky+lc.lat0];};
     s.pocket=s.pocket.map(mLL);
     s.items=(s.items||[]).map(it=>it.type==='arrow'?{...it,pts:it.pts.map(m)}:it.at&&it.type!=='area'?{...it,at:m(it.at)}:it);if(s.lines)s.lines=s.lines.map(l=>l.map(m));});}}
 // 飛行場 F は新兵大隊が占領している（P-06 から）。輪の西の縁は F の東を 4.5 km 離れて回る（F のまわりだけ輪を東へ押す。ユーザー 2026-12-06）
