@@ -174,7 +174,7 @@ function groundAirPatrolCreate(keys,members,previous=null){
  const route=previous&&keys===previous.keys?previous.route:groundAirPatrolRoute(keys);
  if(!route)return null;
  const mission={keys:new Set(keys),members:[...members],route,slots:new Map(),elapsed:previous?.elapsed||0,
-  color:previous?.color||null,npc:previous?.npc||false};
+  color:previous?.color||null,npc:previous?.npc||false,defend:previous?.defend||false};
  // 機種ごとの最低速〜最高速に共通部分がある隊は、同じ基準速度で周回する。
  const rules=groundRuleSet().airCombat,groups=[];
  const cruiseOf=f=>groundRulesFor(f).airCombat.cruiseKmSec[f.groundKind]*GROUND_SCALE;
@@ -232,13 +232,14 @@ function groundAirPatrolReady(f){
  return f.groundAirPatrol&&!f.groundAirState&&!f.order&&!f.groundBombRun&&!f.groundAreaSalvo&&!f.groundVolley;
 }
 function groundAirPatrolInside(mission,p){return mission.keys.has(groundAirSectorAt(p)?.key);}
+function groundAirPatrolStrict(f){return f.groundAirPatrol?.defend||f.stance!=='engage';}
 function groundAirPatrolTarget(f,t,previous){
  const mission=f.groundAirPatrol,rules=groundRuleSet().airCombat;
  if(!mission||f.groundKind==='supportAircraft'||!groundSeenBy(f.team,t))return false;
  const inside=groundAirPatrolInside(mission,t.pos),air=groundUsesAirRange(f,t);
  if(!air)return f.groundKind==='attack'&&inside;
  const max=rules.patrol.chaseKm*GROUND_SCALE;
- if(f.stance==='engage'){
+ if(!groundAirPatrolStrict(f)){
   if(groundAirPatrolDistance(mission.route,t.pos)>max)return false;
  }else if(!inside)return false;
  if(t===previous)return true;
@@ -247,7 +248,7 @@ function groundAirPatrolTarget(f,t,previous){
 }
 function groundAirPatrolFightSpace(f,t,space){
  const mission=f.groundAirPatrol,rules=groundRuleSet().airCombat;
- const strict=f.stance!=='engage',max=rules.patrol.chaseKm*GROUND_SCALE;
+ const strict=groundAirPatrolStrict(f),max=rules.patrol.chaseKm*GROUND_SCALE;
  // 区画内部では外周からの距離、外部では負の距離を採る。穴のある範囲にも対応する。
  const strictEdges=strict?[...mission.keys].flatMap(key=>{
   const {corners,neighbors}=groundAirSectorGrid().cells.get(key);

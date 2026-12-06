@@ -63,6 +63,52 @@ function nodeChecks(){
 
   const rows=[],check=(name,code)=>{assert.equal(run(code),true,name);rows.push({name,ok:true});};
 
+  check('友軍の戦闘機は守備の組を分担し、組の移動で巡回区画を更新する',`(()=>{
+    const commander=npcGroundState.commanders.get('0:ally');
+    const fighters=fleets.filter(f=>f.ally&&f.groundKind==='fighter');
+    for(const f of fighters)groundAirFinishTransit(f);
+    const update=()=>npcGroundGroupStep(commander);
+    update();
+    const [f,g]=fighters,group=commander.airGroups.get(f.id),before=f.groundAirPatrol;
+    if(!before?.defend||!g.groundAirPatrol?.defend||group.id===commander.airGroups.get(g.id)?.id)return false;
+    if(!before.keys.has(groundAirSectorAt(group.center)?.key))return false;
+    const enemy=fleets.find(u=>u.team===1&&u.groundKind==='fighter');
+    groundAirFinishTransit(enemy);
+    enemy.groundVisible[0]=true;
+    enemy.pos.copy(group.center);f.pos.copy(group.center);
+    if(!groundAirPatrolTarget(f,enemy,null))return false;
+    const cell=groundAirSectorAt(group.center);
+    enemy.pos.copy(groundAirSectorGrid().cells.get(cell.neighbors[2]).center);
+    if(groundAirPatrolDistance(before.route,enemy.pos)>12*GROUND_SCALE||
+       groundAirPatrolTarget(f,enemy,enemy))return false;
+    update();
+    if(f.groundAirPatrol!==before)return false;
+    for(const u of fleets.filter(u=>group.unitIds.has(u.id)))u.pos.copy(groundPoint(30,30));
+    update();
+    const moved=f.groundAirPatrol!==before&&f.groundAirPatrol.keys.has(groundAirSectorAt(groundPoint(30,30)).key);
+    setupGulfWar3();
+    return moved;
+  })()`);
+
+  check('1組の攻撃機も目標変更で巡回を更新し、帰投中は元の飛行任務を保つ',`(()=>{
+    const c={team:0,debugAuto:true},f=fleets.find(u=>u.team===0&&u.groundKind==='attack');
+    groundAirFinishTransit(f);
+    const infantry=fleets.find(u=>u.team===0&&!u.ally&&u.groundKind==='infantry');
+    const group={id:1,unitIds:new Set([f.id,infantry.id]),target:'A',plan:{tasks:[]}};
+    const sit=npcGroundSituation(npcGroundState.commanders.get('0:ally'));
+    const update=()=>npcGroundPatrolGroups(c,sit,[group]);
+    const key=id=>groundAirSectorAt(groundSites.find(s=>s.id===id).pos).key;
+    update();
+    const before=f.groundAirPatrol;
+    if(!before?.keys.has(key('A')))return false;
+    group.target='H';f.groundAirState='out';update();
+    if(f.groundAirPatrol!==before)return false;
+    f.groundAirState=null;update();
+    const moved=f.groundAirPatrol!==before&&f.groundAirPatrol.keys.has(key('H'));
+    setupGulfWar3();
+    return moved;
+  })()`);
+
   check('作戦データとkuwaitSouthの座標・章立て',`op.id==='gulfWar3'&&op.chapter==='第二章 第1節'&&op.requires==='tutorial2'&&op.forces==='fixed'&&op.stage===0&&op.ground==='kuwaitSouth'&&op.name==='ホルムズ撤退'`);
 
   check('初回報酬450・再編資金なし',`op.reward===450&&op.aid==null`);
@@ -205,11 +251,12 @@ function nodeChecks(){
     return m?.key==='seaTR'&&!!g&&['position','normal','color'].every(k=>g.attributes[k].count===g.attributes.position.count&&[...g.attributes[k].array].every(Number.isFinite));
   })()`);
 
-  check('陸の友軍8隊（ミント色）と撤退船団5隻は編成名簿・プレイヤー集計から除外',`(()=>{
+  check('友軍11隊（地上9・戦闘機2、ミント色）と撤退船団5隻は編成名簿・プレイヤー集計から除外',`(()=>{
     gameSec=1200;groundConvoyStep();
     const allies=fleets.filter(f=>f.team===0&&f.ally&&!f.groundConvoy);
     const convoy=fleets.filter(f=>f.groundConvoy);
-    return allies.length===8&&allies.every(f=>f.ward&&f.groundModel.children[0].material.emissive.equals(TEAM_COL[2]))&&
+    return allies.length===11&&allies.filter(groundSupplyLand).length===9&&allies.filter(f=>f.groundKind==='fighter').length===2&&
+      allies.some(f=>f.groundKind==='mobileAA'&&f.groundHoldSite==='C')&&allies.every(f=>f.ward&&f.groundModel.children[0].material.emissive.equals(TEAM_COL[2]))&&
       convoy.length===5&&convoy.filter(f=>f.type==='tr').length===3&&
       convoy.filter(f=>['cl','ff'].includes(f.type)).length===2&&
       convoy.every(f=>f.ward&&f.ally&&f.dmg===0&&f.range===0&&f.stance==='evade'&&
@@ -289,7 +336,7 @@ function nodeChecks(){
     const eArt=fleets.find(f=>f.team===1&&f.groundKind==='artillery');
     const sit=npcGroundSituation(c);
     npcGroundStep();
-    const holders=fleets.filter(f=>f.ally&&!f.groundConvoy);
+    const holders=fleets.filter(f=>f.ally&&!f.groundConvoy&&f.groundHoldSite);
     const onPost=holders.every(f=>{
       const h=npcGroundState.holds.get(f.id),s=groundSites.find(s=>s.id===f.groundHoldSite);
       return h?.z.id===s.id&&groundCaptureIncludes(s,groundMapX(h.dest.x),groundMapY(h.dest.z))&&
@@ -297,7 +344,7 @@ function nodeChecks(){
     });
     return onPost&&!!c&&c.allyOnly&&!npcGroundState.commanders.has(0)&&
       !npcGroundFires(pArt)&&npcGroundFires(aArt)&&npcGroundFires(eArt)&&
-      sit.units.length===8&&sit.units.every(u=>fleets.find(f=>f.id===u.id).ally&&!fleets.find(f=>f.id===u.id).groundConvoy)&&
+      sit.units.length===11&&sit.units.every(u=>fleets.find(f=>f.id===u.id).ally&&!fleets.find(f=>f.id===u.id).groundConvoy)&&
       sit.lead.units.length===8;
   })()`);
 
@@ -318,19 +365,19 @@ function nodeChecks(){
     fleets.find(f=>f.team===1&&f.band==='ground').pos.copy(groundPoint(58.4,56.1));
     gameSec=781;groundScriptStep(.05);
     const intent=groundScriptIntent(0);
-    groundSites.find(s=>s.id==='C').owner=1;gameSec=1019.5;groundScriptStep(.05);
+    groundSites.find(s=>s.id==='C').owner=1;gameSec=899.5;groundScriptStep(.05);
     const port=groundScriptIntent(0);
     const beforePortAssault=groundScriptIntent(1)?.zones.join(',')==='F,E,D,C,B';
-    gameSec=1020;groundScriptStep(.05);
-    const portAssault=groundScriptIntent(1)?.type==='seize'&&groundScriptIntent(1)?.zones.join(',')==='F,E,D,C,B,A';
+    gameSec=900;groundScriptStep(.05);
+    const portAssault=groundScriptIntent(1)?.type==='seize'&&groundScriptIntent(1)?.zones.join(',')==='A';
     return initialEnemy&&fallback&&beforeAdvance&&outerAdvance&&!before&&was.length===2&&was.every(f=>groundMapY(f.pos.z)<0)&&
       radio.some(line=>line[1].includes('W.A.S.'))&&stillSecondLine&&intent?.type==='hold'&&intent.zones.join(',')==='A,B,C'&&
       port?.zones.join(',')==='A,B'&&port.posts.C==='A'&&beforePortAssault&&portAssault;
   })()`);
 
-  check('迂回隊・第3梯団・第4梯団は指定時刻に盤外へ出現し、シュアイバ沖通過前の通信は05:00',`(()=>{
+  check('増援は指定時刻に盤外へ出現し、シュアイバ沖通過前の通信は05:00',`(()=>{
     setupGulfWar3();
-    for(const [id,at,start,count] of [['flank',255,[40,-8],4],['wave2',450,[86,-12],4],['wave3',600,[86,-12],4]]){
+    for(const [id,at,start,count] of [['flank',255,[40,-8],4],['wave2',450,[86,-12],4],['wave3',600,[86,-12],6],['flankReserve',680,[40,-8],5]]){
       gameSec=at-.5;groundScriptStep(.05);
       if(groundScriptState.done[id]!==undefined)return false;
       const before=fleets.length;
