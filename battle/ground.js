@@ -409,6 +409,7 @@ function groundConfigure(active){
   groundSites.forEach(s=>s.el.remove()); groundSites=[]; groundTerritory=null;
   document.getElementById('alt').classList.toggle('ground-alt',active);
   document.getElementById('groundAlt').hidden=!active;
+  if(typeof groundMapConfigure==='function')groundMapConfigure(active);
   document.querySelectorAll('#groundView button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.band==='all')));
 }
 document.querySelectorAll('#groundCommand button').forEach(b=>b.addEventListener('click',()=>groundSetBand(orderTargets(),b.dataset.band)));
@@ -2748,6 +2749,7 @@ function groundDraw(realDt,mix=1){
   if(typeof groundPlanDraw==='function')groundPlanDraw();
   if(typeof groundAirPatrolDraw==='function')groundAirPatrolDraw();
   if(typeof groundAreaDraw==='function')groundAreaDraw();
+  if(typeof groundMapDraw==='function')groundMapDraw();
 }
 const GROUND_FRONTLINE_KINDS=new Set(['infantry','heavyInfantry','commando','mechanicalAssault','vehicle','apc','was']);
 const GROUND_REAR_KINDS=new Set(['supply','artillery','guidedRocket','mobileAA','engineer']);
