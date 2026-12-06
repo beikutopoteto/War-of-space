@@ -101,6 +101,48 @@ async function checkGroundOrg(page,check){
     await page.click('[data-org-force="space"]');
     const space=await page.evaluate(()=>JSON.parse(localStorage.getItem('wos.save.v1')).armies.length);
     check(await page.locator('#orgList [data-army]').count()===space,'地上編成: 宇宙軍の編集を保持');
+    // 研究で解放する兵科（commando / mechanicalAssault / guidedRocket）: 未研究では選べず、最初の段1つ研究で解放。既存保存データは消さない。
+    await page.evaluate(()=>{
+      const s=JSON.parse(localStorage.getItem('wos.save.v1'));
+      s.prog=s.prog||{};s.prog.groundTech={};
+      // 旧保存データに commando が入っている場合でも消されないことを確認するため、空き枠のある別大隊で入れる
+      s.groundOrg.companies.push({id:'gc_legacy',name:'旧コマンド中隊',kind:'commando',platoons:4});
+      s.groundOrg.battalions.push({id:'gb_legacy',name:'旧編成確認大隊',companies:['gc_legacy']});
+      localStorage.setItem('wos.save.v1',JSON.stringify(s));
+    });
+    await page.reload();await openOrg();
+    await page.click('#orgList [data-ground-unit="gb_legacy"]');
+    const lockState=await page.evaluate(()=>{
+      const add=document.getElementById('groundAddCompany');
+      const opt=(el,v)=>el?.querySelector(`option[value="${v}"]`);
+      const locked=['commando','mechanicalAssault','guidedRocket'].every(k=>opt(add,k)?.disabled&&opt(add,k)?.textContent.includes('研究で解放'));
+      const open=opt(add,'infantry')&&!opt(add,'infantry').disabled&&!opt(add,'infantry').textContent.includes('研究で解放');
+      const legacy=document.querySelector('[data-ground-kind="gc_legacy"]');
+      const kept=legacy&&legacy.value==='commando';
+      return {locked,open,kept};
+    });
+    check(lockState.locked&&lockState.open&&lockState.kept,'地上編成: 未研究の3兵科は「研究で解放」で選べず、旧保存の編成済み兵科は消えない');
+    await page.evaluate(()=>{
+      const s=JSON.parse(localStorage.getItem('wos.save.v1'));
+      s.prog.groundTech={'ground-infantry':['pow1'],'ground-heavy-infantry':['hp1'],'ground-artillery':['arm1']};
+      localStorage.setItem('wos.save.v1',JSON.stringify(s));
+    });
+    await page.reload();await openOrg();
+    await page.click('#orgList [data-ground-unit="gb_legacy"]');
+    const unlockedState=await page.evaluate(()=>{
+      const add=document.getElementById('groundAddCompany');
+      const opt=v=>add?.querySelector(`option[value="${v}"]`);
+      return ['commando','mechanicalAssault','guidedRocket'].every(k=>opt(k)&&!opt(k).disabled&&!opt(k).textContent.includes('研究で解放'));
+    });
+    check(unlockedState,'地上編成: 各系統の最初の段を1つ研究すると3兵科が選べるようになる');
+    // テスト後の状態整理（gc_legacy / gb_legacy を外し、旅団タブに戻して元の編成確認へ進む）
+    await page.evaluate(()=>{
+      const s=JSON.parse(localStorage.getItem('wos.save.v1'));
+      s.groundOrg.companies=s.groundOrg.companies.filter(c=>c.id!=='gc_legacy');
+      s.groundOrg.battalions=s.groundOrg.battalions.filter(b=>b.id!=='gb_legacy');
+      localStorage.setItem('wos.save.v1',JSON.stringify(s));
+    });
+    await page.reload();await openOrg();await page.click('[data-ground-tab="brigades"]');
     const result=await page.evaluate(()=>{
       WOS.start({op:'groundExercise2'});setSpeed(0);endDeploy();
       const b=groundOrg.battalions[0];document.querySelector(`[data-level="battalions"][data-id="${b.id}"] .grpBtn`).click();

@@ -313,7 +313,7 @@ function drawFrame(now,elapsed,rdt,dt){
   updateStalks();
 
   stepCam(rdt); rotateByKeys(rdt); panCamera(rdt);
-  controls.update(); tutorialFrame();
+  controls.update(); syncViewFromAngle(); tutorialFrame();
   if(!menuOpen){ if(cutOn) cutTick(rdt); else if(composer&&!op.ground) composer.render(); else if(op.ground&&typeof groundLodRender==='function') groundLodRender(scene,camera); else renderer.render(scene,camera); }   // a still scene behind the talk (cut.js)
 
   drawFleetLabels();

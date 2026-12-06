@@ -693,5 +693,4 @@ body.noui .ground-range-label,body.noui .ground-road-label,body.nolabels .ground
 #groundAirPatrolMap .patrol-map-draft{stroke:#c7ebff;fill:#79c2f7;fill-opacity:.3}
 #groundAirPatrolMap text{fill:#d1e3f5;stroke:#08101c;stroke-width:2;paint-order:stroke;text-anchor:middle;dominant-baseline:central;font:11px var(--f-num)}
 #groundAirPatrolControls{font-size:10px;color:var(--ink)}
-#alt #groundAirPatrolApply,#groundCommandBar #groundAirPatrol,#groundCommandBar #groundAirPatrolReturn{font:11px var(--f-ui)}
-#groundAirPatrolApply:disabled{opacity:.45}
+#groundCommandBar #groundAirPatrol,#groundCommandBar #groundAirPatrolReturn{font:11px var(--f-ui)}

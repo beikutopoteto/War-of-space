@@ -929,30 +929,34 @@ function groundFrontDeleteUnit(f){
   return true;
 }
 function groundFrontMerge(source,target){
-  if(source===target||![source,target].every(front=>groundFronts.includes(front)))return false;
-  const {advance}=target,members=groundFrontSort([...target.members,...source.members],groundPlanLine(groundFrontDisplayLine(target)));
-  const present=new Set([...groundFrontPresent(target),...source.members.filter(groundFrontAvailable)]);
+  const joining=source?.units?source.units.filter(f=>groundFrontAvailable(f)&&!f.groundFrontOf):null;
+  if(!groundFronts.includes(target))return false;
+  if(joining){if(!joining.length)return false;}
+  else if(source===target||!groundFronts.includes(source))return false;
+  const transferred=joining||source.members;
+  const {advance}=target,members=groundFrontSort([...target.members,...transferred],groundPlanLine(groundFrontDisplayLine(target)));
+  const present=new Set([...groundFrontPresent(target),...transferred.filter(groundFrontAvailable)]);
   const participants=members.filter(f=>present.has(f));
   const passed=new Map(target.passed);
   if(advance)for(const f of target.members)if(target.custom.has(f))passed.set(f,groundFrontViaIndex(target,f));
   const draft={...target,members,passed,advance:advance&&{...advance,group:{units:members},origins:new Map(advance.origins),detouring:new Set(advance.detouring)}};
-  if(advance)for(const f of source.members)draft.advance.origins.set(f,f.pos.clone());
+  if(advance)for(const f of transferred)draft.advance.origins.set(f,f.pos.clone());
   const slots=advance?groundPlanAdvanceSlots(draft,target.plan,participants):groundPlanSlots(participants,target.pts,target.side);
   const routes=groundFrontRoutes(draft,slots,!!advance);
   const blocked=routes.find(r=>!r.path);
   if(blocked){groundPlanReport(blocked.f.name+'：統合先の持ち場まで通れる経路がありません');return false;}
   const colors=groundPlanSectionColors(target);
   const mergedColor=colors[Math.floor(colors.length/2)];
-  saveUndo(members);npcAutoPlayer(source.members);
-  const transferred=source.members;
+  saveUndo(members);npcAutoPlayer(transferred);
   groundFrontRemoveMembers(transferred);
+  if(typeof groundAirPatrolRemove==='function')groundAirPatrolRemove(transferred);
   for(const f of transferred){
     f.groundFrontOf=target;
     if(present.has(f)){groundCancelWork(f);groundClearOrders(f);}
   }
   Object.assign(target,{members,passed,advance:draft.advance,slots:routes.map(({path,...slot})=>slot),retryRevision:null,mergedColor});
   for(const route of routes)groundFrontIssue(target,route);
-  groundPlanReport('前線を統合しました');
+  groundPlanReport(joining?'前線に加えました':'前線を統合しました');
   return true;
 }
 const GROUND_PLAN_ROUTE_KM=.25;
@@ -1208,7 +1212,7 @@ function groundEditStatus(){
       groundEditMode==='delete'?'外す航空小隊か、削除する巡回区画をクリック':'引き直す巡回区画をクリック';
     return text+'（Escで終了）'+(groundPlanMessage?'　'+groundPlanMessage:'');
   }
-  const text=groundEditMode==='merge'?(groundEditMergeFrom?'統合先の前線をクリック':'移す隊がいる前線をクリック'):
+  const text=groundEditMode==='merge'?(groundEditMergeFrom?'統合先の前線をクリック':groundPlanUnits().some(f=>!f.groundFrontOf)?'選択中の隊を入れる前線をクリック':'移す隊がいる前線をクリック'):
     groundEditMode==='delete'?'消す前線・侵攻線か、前線から外す部隊をクリック':
     groundEditDrag?'○を移動中（離して確定）':'線をクリックで引き直す。経路をクリックで点を追加、○をドラッグで移動';
   return text+'（Escで終了）'+(groundPlanMessage?'　'+groundPlanMessage:'');
@@ -1222,7 +1226,14 @@ function groundEditLineAction(hit){
   if(groundEditMode==='merge'){
     if(!isFront)return;
     if(!groundFronts.includes(groundEditMergeFrom))groundEditMergeFrom=null;
-    if(!groundEditMergeFrom){groundEditMergeFrom=front;groundHud();}
+    if(!groundEditMergeFrom){
+      const joining=groundPlanUnits().filter(f=>!f.groundFrontOf);
+      if(joining.length){
+        if(groundFrontMerge({units:joining},front)){groundEditMergeFrom=null;groundHud();}
+        return;
+      }
+      groundEditMergeFrom=front;groundHud();
+    }
     else if(groundFrontMerge(groundEditMergeFrom,front)){groundEditMergeFrom=null;groundHud();}
   }else if(groundEditMode==='delete'){
     if(isFront?groundFrontDelete(front):groundPlanDelete(front,index)){
