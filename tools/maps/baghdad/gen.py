@@ -13,6 +13,7 @@ from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
 from shapely.ops import linemerge, polygonize, split
 
 from geo import CELL_KM, DATA, HERE, KX, KY, LAT0, LON0, OUT, SIZE, lonlat, project
+from roads import build_roads, road_report
 
 BOARD = box(0, 0, SIZE, SIZE)
 WATER_EXTENT = BOARD.buffer(1, join_style='mitre')
@@ -362,7 +363,7 @@ def emit(data, cells):
         count = sum(1 for _ in group)
         runs.append(f'{kind}{count if count > 1 else ""}')
     header = """/* 第二章 第2節「オペレーション・メソポタミア」地形。設計図は docs/terrain/baghdad.md。
-   tools/maps/baghdad/gen.py で生成。水・土地利用 © OpenStreetMap contributors (ODbL)。 */
+   tools/maps/baghdad/gen.py で生成。水・土地利用・道路 © OpenStreetMap contributors (ODbL)。 */
 (function(){
  let cached;
  Object.defineProperty(window.WOS_TERRAIN,'baghdad',{enumerable:true,get(){return cached||(cached=create());}});
@@ -399,7 +400,7 @@ def main():
     epochs = sorted({f'{payload.get("source", "Overpass")} {payload["osm3s"]["timestamp_osm_base"]}'
                      for payload in datasets.values()})
     lon, lat = lonlat(SIZE / 2, SIZE / 2)
-    roads = []
+    roads, bridges, fords, shifted, shape = build_roads(water, canals)
     data = {
         'meta': dict(id='baghdad', name='バグダッド西部と周辺', location='ティグリス・ユーフラテスの沖積平野',
                      latitude=round(lat, 6), longitude=round(lon, 6),
@@ -419,16 +420,25 @@ def main():
         'surface': surface,
         'objects': dict(
             forest=dict(type='森林', kind='palm', species=['ナツメヤシ等'], count=round(sum(Polygon(r).area for r in woods) * 90),
-                        # The renderer returns the candidate itself when there are no roads.
-                        seed=29221, renderFactor=.55, roadClearanceKm=.25 if roads else 0,
+                        seed=29221, renderFactor=.55, roadClearanceKm=0,
                         avoidWater=True, terraceMaxYKm=SIZE,
                         islandShare=1, minSpacingKm=.06, bands=[], islands=[dict(polygon=r) for r in woods]),
             shrubs=dict(count=0, renderCount=0, seed=29231, zones=[]),
             reeds=dict(count=0, seed=29241, coverIds=[]),
-            settlements=[], districts=[], roads=roads, bridges=[], fords=[]),
+            settlements=[], districts=[], roads=roads, bridges=bridges, fords=fords),
         'sites': [],
     }
+    report = road_report(roads, bridges, fords)
+    report['bankFitKm'] = shifted
+    report['shape'] = shape
+    if report['components'] != 1 or report['deadEnds']:
+        raise ValueError(f'Disconnected road network: {report}')
+    for name in ('1号線', '10号線', '8号線'):
+        if not report['mainRoadOutlets'].get(name):
+            raise ValueError(f'{name} does not reach the board edge')
     emit(data, cells)
+    (OUT / 'roads-check.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    print('Road network:', {key: value for key, value in report.items() if key != 'shape'})
     edge = SCENERY_HEIGHT_BLEND_KM
     board_grid = np.asarray(height['m']).reshape(height['rows'], height['cols'])[edge:-edge, edge:-edge]
     print(f'Elevation on board: {board_grid.min()}–{board_grid.max()} m; stddev {board_grid.std():.2f} m')

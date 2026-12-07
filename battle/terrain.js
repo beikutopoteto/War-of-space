@@ -1339,7 +1339,12 @@ for(const t of townLayouts.values())for(const r of t.roads.filter(r=>!r.map)){co
   const gradient=ctx.createLinearGradient(px(a.p[0],scale),py(a.p[1],scale),px(b.p[0],scale),py(b.p[1],scale));gradient.addColorStop(0,'#'+ca);gradient.addColorStop(1,'#'+cb);drawLine(ctx,[a.p,b.p],roadWidth(t,r,true),gradient,scale);}}
 for(const road of d.objects.roads)drawLine(ctx,road.points,.1,SURF.art,scale);
 for(const road of scenery?.roads??[])drawLine(ctx,road,.1,SURF.art,scale);
-for(const bridge of d.objects.bridges)drawLine(ctx,[[bridge.x-.45,bridge.y],[bridge.x+.45,bridge.y]],.14,'#eee7d4',scale);
+// 橋は川を直角に渡る向きに描く（前は東西向き固定で、南北に流れる川では川に沿って見えた。2026-12-07）
+for(const bridge of d.objects.bridges){
+ const river=d.water.rivers.find(r=>r.id===bridge.river),r=river&&groundRiverAt(bridge.x,bridge.y,river);
+ const nx=r?-r.ty:1,ny=r?r.tx:0,half=r?Math.max(.45,r.width/2+.2):.45;
+ drawLine(ctx,[[bridge.x-nx*half,bridge.y-ny*half],[bridge.x+nx*half,bridge.y+ny*half]],.14,'#eee7d4',scale);
+}
 ctx.save();
 if(scenery){
  // 見た目の境界を、移動判定が使う多角形と同じ座標で描く。
