@@ -1034,6 +1034,25 @@ function featherSurface(ctx,surface,scale){
  g.globalCompositeOperation='destination-out';g.lineWidth=w;g.lineJoin='round';g.stroke();
  ctx.save();polyPath(ctx,surface.polygon,scale);ctx.clip();ctx.filter=`blur(${w/4}px)`;ctx.drawImage(layer,left,top);ctx.restore();
 }
+// 畑の区画（ユーザー決定 2026-12-07「B案の畑…今後のルールにも」）: 盤の設定 scenery.fieldPlots='random' の盤は、
+// 3 km 四方ごとに畑の幅・奥行きと向き（半分は傾ける）を変え、6色から色をランダムに選ぶ。碁盤の目に見せない。
+// 乱数は盤の seed から決まるので、開くたびに同じ形になる。今ある盤（fieldPlots なし）は前の模様のまま。
+const FIELD_PLOT_COLORS=['#a99e70','#8c9968','#b1aa78','#948c68','#7f8e5e','#b9ab80'],FIELD_PLOT_BLOCK_KM=3;
+let fieldPlotRng=null;
+function drawRandomFieldPlots(ctx,surface,scale){
+ const rng=fieldPlotRng||(fieldPlotRng=townRng(d.meta.seed+7)),B=FIELD_PLOT_BLOCK_KM;
+ const xs=surface.polygon.map(p=>p[0]),ys=surface.polygon.map(p=>p[1]);
+ const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ for(let by=Math.floor(y0/B)*B;by<y1;by+=B)for(let bx=Math.floor(x0/B)*B;bx<x1;bx+=B){
+  const angle=rng()<.5?0:(rng()-.5)*1.2,width=.12+rng()*.35,depth=.35+rng()*.8,R=B*.75;
+  ctx.save();ctx.beginPath();ctx.rect(px(bx,scale),py(by+B,scale),B*scale,B*scale);ctx.clip();
+  ctx.translate(px(bx+B/2,scale),py(by+B/2,scale));ctx.rotate(angle);
+  for(let v=-R;v<R;){const dv=depth*(.7+rng()*.6);
+   for(let u=-R;u<R;){const du=width*(.6+rng()*.9);ctx.fillStyle=FIELD_PLOT_COLORS[Math.floor(rng()*FIELD_PLOT_COLORS.length)];ctx.fillRect(u*scale,v*scale,du*scale+.6,dv*scale+.6);u+=du;}
+   v+=dv;}
+  ctx.restore();
+ }
+}
 const blendKm=scenery?.surfaceBlendKm,cellSurfaces=blendKm?d.surface.filter(s=>s.cellPalette):d.surface;
 for(let row=0;row<d.terrain.rows;row++)for(let col=0;col<d.terrain.cols;col++){
  const type=d.terrain.cells[row*d.terrain.cols+col];if(!type)continue;
@@ -1053,6 +1072,7 @@ if(blendKm){
    ctx.fillStyle=surfaceColor(surface.as,surface);ctx.fill();continue;
   }
   ctx.save();ctx.clip();
+  if(scenery?.fieldPlots==='random'){drawRandomFieldPlots(ctx,surface,scale);ctx.restore();continue;}
   const xs=surface.polygon.map(p=>p[0]),ys=surface.polygon.map(p=>p[1]),cols=surface.plotCells??10,rows=surface.plotCells??3;
   const left=Math.floor(Math.min(...xs)/cell/cols)*cols,right=Math.ceil(Math.max(...xs)/cell);
   const bottom=Math.floor(Math.min(...ys)/cell/rows)*rows,top=Math.ceil(Math.max(...ys)/cell);
