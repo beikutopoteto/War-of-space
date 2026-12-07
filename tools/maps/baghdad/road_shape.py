@@ -12,6 +12,7 @@ from geo import SIZE
 
 BRIDGE_CLEARANCE_KM = .6
 APPROACH_KM = .72
+SHUHADA_ROAD = 'シュハダー橋連絡路（2）'
 # The old west approach to Jadriya crossed the narrow mouth of an oxbow.
 # Use the opening between standing-water polygons to the north instead.
 JADRIYA_ROAD = 'ジャードリヤ橋連絡路'
@@ -229,7 +230,7 @@ def shape_roads(roads, water, bridges, canals=()):
         main = road['type'] == 'main'
         tolerance = .12 if main else .095
         # Two parallel city approaches nearly touch. Preserve their separation.
-        if road['id'] in ('共和国橋連絡路', 'シュハダー橋連絡路（2）'):
+        if road['id'] in ('共和国橋連絡路', SHUHADA_ROAD):
             tolerance = .04
         points = list(map(tuple, road['points']))
         line = LineString(points)
@@ -256,11 +257,17 @@ def shape_roads(roads, water, bridges, canals=()):
                 fitted = fit_clearance(run[a:b+1], blocked, banks)
                 # Suppress short block-by-block detours on the Rusafa
                 # through routes. Keep the fixed junctions and bridge legs.
-                urban_link = road['id'] in ('東岸幹線', 'サラフィーヤ橋連絡路', 'シュハダー橋連絡路（2）')
+                urban_link = road['id'] in ('東岸幹線', 'サラフィーヤ橋連絡路', SHUHADA_ROAD)
                 city = urban_link and all(48.8 < x < 60 and 36 < y < 46.3 for x, y in fitted)
                 reduced.extend(simplify(fitted, .85 if city else tolerance, blocked)[:-1])
             reduced.append(run[-1])
             smoothed = round_corners(reduced, junctions | centers, centers, main, blocked)
+            if road['id'] == SHUHADA_ROAD and crossings:
+                # Turn steadily through Karkh into the existing straight bridge leg.
+                west_start = smoothed.index((48.440, 40.109))
+                bridge = crossings[0]
+                west_foot = smoothed.index((bridge['x'], bridge['y'])) - 1
+                smoothed[west_start+1:west_foot] = [(48.960, 39.300), (49.320, 39.100)]
             result.extend(smoothed[:-1])
         result.append(points[-1])
         if blocked.intersects(LineString(result)):
