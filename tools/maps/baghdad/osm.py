@@ -13,6 +13,12 @@ ROAD_CLASSES = ('motorway', 'trunk', 'primary', 'secondary', 'tertiary')
 ROAD_HIGHWAYS = (*ROAD_CLASSES, *(kind + '_link' for kind in ROAD_CLASSES))
 # Minor streets are needed only on the approaches to the two outlying bridges.
 BRIDGE_APPROACHES = ((34, 53, 52, 80), (54, 4, 79, 28))
+# Central riverfront windows include the adjacent streets for boundary tracing.
+OLD_CITY_WINDOWS = {
+    'rusafa': [(50.0, 38.0, 52.5, 40.5), (47.0, 42.5, 48.5, 44.0)],
+    'karkh': [(48.45, 37.95, 50.5, 40.45), (44.45, 43.45, 46.5, 45.05)],
+}
+LOCAL_HIGHWAYS = ('residential', 'living_street', 'unclassified', 'pedestrian', 'tertiary')
 APPROACH_HIGHWAYS = ('unclassified', 'residential', 'service')
 SELECTORS = {
     'channels': ('way["waterway"~"^(river|canal|stream|ditch|drain)$"]',
@@ -50,6 +56,8 @@ def extract(pbf, parts):
     east, north = lonlat(SIZE + 2, SIZE + 2)
     elements = {part: [] for part in parts}
     building_cells = Counter()
+    local_streets = []
+    old_city = [bounds for windows in OLD_CITY_WINDOWS.values() for bounds in windows]
 
     def geometry(nodes):
         return [{'lon': n.lon, 'lat': n.lat} for n in nodes if n.location.valid()]
@@ -67,6 +75,13 @@ def extract(pbf, parts):
                         x, y = project(sum(n['lon'] for n in nodes[:-1]) / (len(nodes) - 1),
                                        sum(n['lat'] for n in nodes[:-1]) / (len(nodes) - 1))
                         building_cells[int(x // .5), int(y // .5)] += 1
+                if highway in LOCAL_HIGHWAYS:
+                    points = [project(p['lon'], p['lat']) for p in geometry(way.nodes)]
+                    if len(points) > 1 and any(
+                        x0 - .25 <= x <= x1 + .25 and y0 - .25 <= y <= y1 + .25
+                        for x, y in points for x0, y0, x1, y1 in old_city
+                    ):
+                        local_streets.append([[round(x, 4), round(y, 4)] for x, y in points])
                 if highway in ('proposed', 'construction'):
                     points = geometry(way.nodes)
                     if nearby(points):
@@ -137,6 +152,7 @@ def extract(pbf, parts):
             raise RuntimeError(f'Empty PBF extract for {part}')
         payload = dict(elements=features, osm3s=dict(timestamp_osm_base=timestamp), source='Geofabrik Iraq PBF')
         if part == 'towns':
+            payload['oldCityStreets'] = local_streets
             payload['buildingCells500m'] = [[x, y, n] for (x, y), n in sorted(building_cells.items())]
         write(part, payload)
 

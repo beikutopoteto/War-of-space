@@ -254,7 +254,11 @@ def shape_roads(roads, water, bridges, canals=()):
             reduced = []
             for a, b in pairwise(sorted(keep)):
                 fitted = fit_clearance(run[a:b+1], blocked, banks)
-                reduced.extend(simplify(fitted, tolerance, blocked)[:-1])
+                # Suppress short block-by-block detours on the Rusafa
+                # through routes. Keep the fixed junctions and bridge legs.
+                urban_link = road['id'] in ('東岸幹線', 'サラフィーヤ橋連絡路', 'シュハダー橋連絡路（2）')
+                city = urban_link and all(48.8 < x < 60 and 36 < y < 46.3 for x, y in fitted)
+                reduced.extend(simplify(fitted, .85 if city else tolerance, blocked)[:-1])
             reduced.append(run[-1])
             smoothed = round_corners(reduced, junctions | centers, centers, main, blocked)
             result.extend(smoothed[:-1])

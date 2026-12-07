@@ -411,7 +411,7 @@ def main():
                                  x='(lon - 43.85) * 93.03', y='(lat - 32.98) * 110.57'),
                      widthKm=SIZE, heightKm=SIZE, cellKm=CELL_KM, terrainTypes=['沖積平野（氾濫原）'],
                      elevationExaggeration=3, seed=29201, seaLevelM=0,
-                     townPattern='中東の大都市圏。地区の盤目を中心に、北の旧街道沿いは自然都市・道沿い。',
+                     townPattern='中東の大都市圏。両岸の区画に曲がった旧市街を残し、郊外には分散型と道沿いの町がある。',
                      sources=['© OpenStreetMap contributors (ODbL): ' + ', '.join(epochs),
                               'AWS Terrain Tiles Terrarium z12', 'Esri World Imagery z12']),
         'height': dict(grid=height, baseM=35, noiseM=0, points=[]),
@@ -421,7 +421,8 @@ def main():
         'scenery': dict(marginKm=SCENERY_MARGIN_KM, meshStepKm=2, surfaceBlendKm=.6, fieldPlots='random',
                         coast=[[0, -SCENERY_MARGIN_KM - 2], [SIZE, -SCENERY_MARGIN_KM - 2]],
                         settlements=[], roads=[], farRidges=[],
-                        townRules=dict(roadCleanup=True, industrialBlocks=True)),
+                        townRules=dict(roadCleanup=True, industrialBlocks=True, minRoad=.25, compactStreets=True,
+                                       canalSetbackKm=.04)),
         'surface': surface,
         'objects': dict(
             forest=dict(type='森林', kind='palm', species=['ナツメヤシ等'], count=round(sum(Polygon(r).area for r in woods) * 90),
@@ -433,7 +434,21 @@ def main():
             settlements=[], districts=[], roads=roads, bridges=bridges, fords=fords),
         'sites': [],
     }
-    towns = build_towns(data['objects'], water, surface, read_osm('towns'), areas, rings_for)
+    towns = build_towns(data['objects'], water, surface, read_osm('towns'), read_osm('roads'), areas, rings_for)
+    urban = union_all([Polygon(district['polygon']) for district in data['objects']['districts']
+                       if district['kind'] == 'urban'])
+    # Draw the arterial surface at the same detail as the streets at the T junctions.
+    detail_extent = urban.buffer(.20)
+    data['scenery']['detailRoads'] = [rounded_coords(line.coords)
+        for road in roads for line in lines(LineString(road['points']).intersection(detail_extent))
+        if line.length > .10]
+    # Paint the banks above the urban ground and below the actual water.
+    green_banks = union_all([Polygon(ring).buffer(.04) for ring in canals
+                             if urban.intersects(Polygon(ring).buffer(.04))]).intersection(urban)
+    canal_layers = sum(entry['type'] == 'canal' for entry in surface)
+    surface[canal_layers:canal_layers] = [
+        dict(id=f'canal-green-{i}', type='canalGreen', **{'as': '平地'}, color='#84916b', polygon=ring)
+        for i, ring in enumerate(rings_for(green_banks, .001, .0001), 1)]
     report = road_report(roads, bridges, fords)
     report['bankFitKm'] = shifted
     report['shape'] = shape

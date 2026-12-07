@@ -27,7 +27,7 @@ LABELS = {
     'tarmiyah': ('Tarmiyah', (51.4, 76.6)),
     'yusufiyah': ('Yusufiyah', (37, 12.6)),
 }
-COLORS = {'district':'#73d9ff', 'organic':'#ceadff', 'roadside':'#f5d16a',
+COLORS = {'grid':'#73d9ff', 'organic':'#ceadff', 'roadside':'#f5d16a',
           'industry':'#f4a9de', 'airport':'#7cf0b6'}
 DAMAGE = {0:'#ffffff', 1:'#ff6554', 2:'#dd3bff'}
 WEST, SOUTH, EAST, NORTH = TOWN_BOUNDS
@@ -54,6 +54,9 @@ def draw(ax, bounds, design, sources, small_outlines, image, detail=None):
         polygon = districts.get(ident) or small_outlines.get(ident)
         if polygon:
             ax.add_collection(PolyCollection([polygon], facecolors=color, linewidths=0, alpha=.28, zorder=3))
+            for part in s.get('parts', []):
+                ax.add_collection(PolyCollection([part['polygon']], facecolors=COLORS[part['layout']],
+                                                 linewidths=0, alpha=.58, zorder=3))
             ax.plot(*zip(*[*polygon, polygon[0]]), c=outline, lw=1, zorder=4)
             if sources['footprints'][ident].get('growthKm2', 0) > 1:
                 current = sources['footprints'][ident]['current']

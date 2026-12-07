@@ -2,15 +2,21 @@
 import math
 from itertools import pairwise
 
-from shapely import union_all
-from shapely.geometry import LineString, Point, Polygon, box
+from shapely import concave_hull, union_all
+from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
 from shapely.ops import nearest_points, split, substring
 
 from geo import SIZE, project
+from osm import OLD_CITY_WINDOWS
 from road_shape import river_bank, round_corners, round_xy, turn
 
 RING_ID = '西部環状道路（R4）'
 R4 = 1127937600
+# The place nodes keep the street-based outlines on the historical cores.
+OLD_CITY_PLACES = {
+    'rusafa': ((2486263829, 4365877190, 4404009561, 4416220766), (12044401998,)),
+    'karkh': ((10935530851, 9271083282, 5741930822), (12044401993,)),
+}
 # Imagery traces, tightened or extended against OSM land use and building locations.
 # The river buffer divides the two banks within these traces.
 TRACES = {
@@ -112,7 +118,46 @@ def open_holes(outline):
     return outline
 
 
-def build_towns(objects, water, surface, osm, areas, rings_for):
+def old_city_parts(ident, outline, residential, streets, density, places):
+    """Find the connected built-up core in each old-city search window."""
+    parts = []
+    for bounds, ids in zip(OLD_CITY_WINDOWS.get(ident, ()), OLD_CITY_PLACES.get(ident, ())):
+        window = box(*bounds).intersection(outline)
+        local = [line.intersection(window) for line in streets if line.intersects(window)]
+        local = [line for line in local if line.length > .015]
+        use = residential.intersection(window)
+        built = density.intersection(window)
+        core = union_all([use, built, *(line.buffer(.07) for line in local)])
+        if not local or core.is_empty:
+            raise ValueError(f'Missing OSM street evidence for {ident}: {bounds}')
+        anchors = MultiPoint([project(places[i]['lon'], places[i]['lat']) for i in ids]).convex_hull
+        supported = core.intersection(anchors.buffer(.94))
+        historic_core = anchors.buffer(.32)
+        footprint = concave_hull(supported.union(historic_core), ratio=.38)
+        footprint = open_holes(largest(footprint.buffer(.08).union(historic_core).intersection(window)))
+        footprint = footprint.simplify(.055, preserve_topology=True)
+        for anchor in (list(anchors.exterior.coords) if anchors.geom_type == 'Polygon' else anchors.coords):
+            if footprint.distance(Point(anchor)) > .08:
+                raise ValueError(f'Old-town anchor outside {ident}: {anchor}')
+        # Use the prevalent street direction modulo 180 degrees as a starting
+        # direction. Gameplay streets still join the simplified district boundary.
+        axes = []
+        for line in local:
+            fragments = list(line.geoms) if hasattr(line, 'geoms') else [line]
+            for fragment in fragments:
+                if fragment.geom_type != 'LineString':
+                    continue
+                for (ax, ay), (bx, by) in pairwise(fragment.coords):
+                    angle = math.atan2(by-ay, bx-ax)
+                    axes.append((angle, math.hypot(bx-ax, by-ay)))
+        angle = math.atan2(sum(math.sin(2*a)*w for a,w in axes),
+                           sum(math.cos(2*a)*w for a,w in axes))/2
+        polygon = [list(round_xy(p)) for p in list(footprint.exterior.coords)[:-1]]
+        parts.append(dict(layout='organic', angle=round(angle, 3), polygon=polygon))
+    return parts
+
+
+def build_towns(objects, water, surface, osm, osm_roads, areas, rings_for):
     """Add the town layers while retaining the farm and water entries verbatim."""
     features = osm['elements']
     mapped = {e['id']: e for e in features if e['type'] == 'node'}
@@ -120,8 +165,24 @@ def build_towns(objects, water, surface, osm, areas, rings_for):
                           and e['type'] == 'relation' for p in areas(e)])
     refinery = union_all([p for e in features if e['id'] == 4235761
                           and e['type'] == 'relation' for p in areas(e)])
+    yusufiyah_ways = {e['id']: LineString([project(p['lon'], p['lat']) for p in e['geometry']])
+                      for e in osm_roads['elements'] if e['id'] in (351886705, 351886709)}
+    upper, lower = (list(yusufiyah_ways[i].simplify(.035).coords) for i in (351886705, 351886709))
+    # The two tertiary ways follow one local street through the settlement.
+    if Point(upper[-1]).distance(Point(lower[0])) > .10:
+        raise ValueError('Yusufiyah frontage ways no longer meet')
+    frontage = LineString([*upper, *lower])
+    trace = Polygon(TRACES['yusufiyah'])
+    # Keep the road from the place node to the southwest edge, including the
+    # stretch just outside the original imagery trace.
+    exits = frontage.intersection(trace.boundary)
+    crossings = [exits] if exits.geom_type == 'Point' else list(exits.geoms)
+    yusufiyah_frontage = substring(frontage, 0, max(frontage.project(p) for p in crossings))
     landuse = [p for e in features if e['tags'].get('landuse') in ('residential','commercial','industrial')
                for p in areas(e)]
+    residential = union_all([p for e in features if e['tags'].get('landuse') in ('residential','commercial')
+                             for p in areas(e)])
+    streets = [LineString(points) for points in osm['oldCityStreets']]
     density = union_all([box(x*.5, y*.5, (x+1)*.5, (y+1)*.5)
                          for x,y,n in osm['buildingCells500m'] if n >= 30])
     waterline = union_all([river_bank(r, .04) for r in water['rivers']])
@@ -148,10 +209,12 @@ def build_towns(objects, water, surface, osm, areas, rings_for):
         paved.append(dict(id=f'urban-{ident}', type='urban', **{'as':'平地'}, polygon=polygon))
 
     def district(ident, name, center, tier, count, angle, damage, *, landmarks=None,
-                 polygon=None, industrial=False, facilities=()):
+                 polygon=None, industrial=False, facilities=(), layout='grid', focus=()):
         nonlocal used
         if polygon is None:
             traced = Polygon(TRACES[ident])
+            if ident == 'yusufiyah':
+                traced = traced.union(yusufiyah_frontage.buffer(.18))
             nearby = union_all([p for p in landuse if p.intersects(traced)])
             fringe = traced.buffer(.35)
             current = traced.union(nearby.union(density).intersection(fringe))
@@ -173,8 +236,22 @@ def build_towns(objects, water, surface, osm, areas, rings_for):
             raise ValueError(f'Invalid or overlapping town footprint: {ident}')
         used = used.union(outline)
         spec = dict(id=ident, name=name, x=center[0], y=center[1], type='市街地', culture='ME',
-                    district=ident, layout='district', tier=tier, count=count, angle=angle,
+                    district=ident, layout=layout, tier=tier, count=count, angle=angle,
                     damage=damage, fires=6 if damage else 0)
+        if ident in ('karkh', 'rusafa', 'dora', 'mahmudiyah', 'yusufiyah'):
+            spec['streetCorridors'] = True
+        if ident == 'mahmudiyah':
+            spec['splitRoad'] = 'マフムーディーヤ市街連絡路'
+        parts = old_city_parts(ident, outline, residential, streets, density, mapped)
+        if parts:
+            spec['parts'] = parts
+        if ident == 'yusufiyah':
+            front = yusufiyah_frontage.intersection(outline)
+            lines = [front] if front.geom_type == 'LineString' else [
+                p for p in front.geoms if p.geom_type == 'LineString']
+            spec['frontages'] = [[list(round_xy(p)) for p in line.coords] for line in lines]
+        if focus:
+            spec['focus'] = focus
         if landmarks is not None:
             spec['detail'] = dict(landmarks=landmarks)
         if industrial:
@@ -193,13 +270,14 @@ def build_towns(objects, water, surface, osm, areas, rings_for):
 
     district('dora-refinery', 'ドーラ製油所', (54.35,32.4), 1, 26, .53, 0,
              landmarks=0, polygon=refinery, industrial=True)
-    district('karkh', 'バグダッド西部市街（カルフ）', (45.5,40.0), 2, 1300, -.30, 1)
-    district('rusafa', 'バグダッド東部市街（ルサーファ）', (53.5,41.4), 3, 1530, -.74, 1)
-    district('dora', 'ドーラ', (49.0,29.9), 1, 440, .04, 0, landmarks=4)
-    district('abu-ghraib', 'アブ・グレイブ', (29.6,36.98), 1, 123, .16, 0, landmarks=3)
-    district('mahmudiyah', 'マフムーディーヤ', (47.91,8.49), 1, 125, -.04, 0, landmarks=3)
-    district('yusufiyah', 'ユースフィーヤ', (37.59,11.29), 1, 49, -.08, 0, landmarks=2)
-    district('tarmiyah', 'タルミーヤ', (49.25,75.91), 1, 63, .02, 0, landmarks=2,
+    district('karkh', 'バグダッド西部市街（カルフ）', (45.5,40.0), 2, 1339, -.30, 1, landmarks=5, focus=((48.5,39.1,4.4),(45.7,43.8,3.0)))
+    district('rusafa', 'バグダッド東部市街（ルサーファ）', (53.5,41.4), 3, 1580, -.74, 1, landmarks=6, focus=((52.5,39.8,4.8),(49.2,43.2,3.1),(57.8,42.8,4.4)))
+    district('dora', 'ドーラ', (49.0,29.9), 1, 571, .04, 0, landmarks=4, focus=((48.8,31.1,3.2),(53.3,30.4,2.7)))
+    district('abu-ghraib', 'アブ・グレイブ', (29.6,36.98), 1, 83, .16, 0, landmarks=3)
+    district('mahmudiyah', 'マフムーディーヤ', (47.91,8.49), 1, 92, -.04, 0, landmarks=3, layout='organic')
+    district('yusufiyah', 'ユースフィーヤ', (37.59,11.29), 1, 35, -.08, 0, landmarks=2, layout='roadside',
+             focus=((37.59,11.29,.7),))
+    district('tarmiyah', 'タルミーヤ', (49.25,75.91), 1, 40, .02, 0, landmarks=2, layout='roadside',
              polygon=union_all([p for e in features if e['id']==10744809 and e['type']=='relation' for p in areas(e)]))
     district('baghdad-airport', 'バグダッド国際空港', (35.82,31.18), 1, 23, -1.05, 0,
              landmarks=0, polygon=Polygon([(35.42,31.65),(35.77,32.12),(36.16,32.51),(36.69,32.14),

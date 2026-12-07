@@ -4,6 +4,31 @@ const {IDS,createContext,headquarters,checkTerrain}=require('../tools/terrain-ch
 function nodeChecks(){
  const c=createContext(),rows=[],before=new Map(IDS.map(id=>[id,JSON.stringify(c.ctx.WOS_TERRAIN[id])]));
  const check=(name,fn)=>{try{fn();rows.push({name,ok:true});}catch(e){rows.push({name,ok:false,error:e.message});}};
+ check('既存盤の放射・分散型の棟数と本営敷地',()=>{
+  const results=c.run(`(() => {
+   const foot={},heights={};
+   const shapes=['obHouseFlat','obBlockFlat','obDome','obOffice','obTowerME','obHQ','obWarehouse','obHangar',
+    'obTanks','obRadar','obDepot','obContainers'];
+   for(const key of shapes){
+    const g=groundShapeGeo(key);g.computeBoundingBox();const {min,max}=g.boundingBox;
+    foot[key]=[max.x-min.x,max.z-min.z];heights[key]=max.y-min.y;g.dispose();
+   }
+   const rows=[];
+   for(const id of ['exercise2','baikonur2','field150','field300']){
+    op={ground:id};rebuildGroundRuleSet();
+    for(const [spec,plan] of groundPlanTowns(groundData(),foot,heights)){
+     if(!['radial','organic'].includes(spec.layout))continue;
+     rows.push({id,site:spec.site,target:groundTownCount(spec),count:plan.buildings.length,
+      depot:spec.facilities?.includes('depot')?plan.facilities.some(f=>f.key==='obDepot'):true,
+      short:plan.roads.some(r=>!r.map&&townLen(r.pts)<.25)});
+    }
+   }
+   return rows;
+  })()`);
+  assert.ok(results.length>0);
+  const failed=results.filter(r=>Math.abs(r.count-r.target)>r.target*.1||!r.depot||r.short);
+  assert.equal(failed.length,0,JSON.stringify(failed));
+ });
  // field300 の兵科ごとの通行（経路探索12回）は1回で約170秒かかるので、CI では省く。道具 node tools/terrain-check.cjs field300 では調べる（2026-11-14）
  const CI_SKIP={field300:['paths']},SECTIONS=['sites','bridges','roads','paths','engineering','beaches','coverage'];
  for(const id of IDS)check(id+' 全検査で不合格0（注意は表示）'+(CI_SKIP[id]?'（'+CI_SKIP[id].join('・')+'は道具だけ）':''),()=>{
