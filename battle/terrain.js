@@ -1343,7 +1343,7 @@ for(const road of scenery?.roads??[])drawLine(ctx,road,.1,SURF.art,scale);
 for(const bridge of d.objects.bridges){
  const river=d.water.rivers.find(r=>r.id===bridge.river),r=river&&groundRiverAt(bridge.x,bridge.y,river);
  const nx=r?-r.ty:1,ny=r?r.tx:0,half=r?Math.max(.45,r.width/2+.2):.45;
- drawLine(ctx,[[bridge.x-nx*half,bridge.y-ny*half],[bridge.x+nx*half,bridge.y+ny*half]],.14,'#eee7d4',scale);
+ drawLine(ctx,[[bridge.x-nx*half,bridge.y-ny*half],[bridge.x+nx*half,bridge.y+ny*half]],.14,SURF.art,scale); // 橋は道路と同じ色（ユーザー 2026-12-07）
 }
 ctx.save();
 if(scenery){
