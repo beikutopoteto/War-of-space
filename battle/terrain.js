@@ -1038,6 +1038,8 @@ function featherSurface(ctx,surface,scale){
 // 3 km 四方ごとに畑の幅・奥行きと向き（半分は傾ける）を変え、6色から色をランダムに選ぶ。碁盤の目に見せない。
 // 乱数は盤の seed から決まるので、開くたびに同じ形になる。今ある盤（fieldPlots なし）は前の模様のまま。
 const FIELD_PLOT_COLORS=['#a99e70','#8c9968','#b1aa78','#948c68','#7f8e5e','#b9ab80'],FIELD_PLOT_BLOCK_KM=3;
+// 畑の縁の明暗（ユーザー決定 2026-12-07: 窪んだ畑、影は見本の4割の濃さ）
+const FIELD_PLOT_SHADE='rgba(30,26,12,.12)',FIELD_PLOT_LIGHT='rgba(255,248,215,.22)';
 let fieldPlotRng=null;
 function drawRandomFieldPlots(ctx,surface,scale){
  const rng=fieldPlotRng||(fieldPlotRng=townRng(d.meta.seed+7)),B=FIELD_PLOT_BLOCK_KM;
@@ -1048,7 +1050,12 @@ function drawRandomFieldPlots(ctx,surface,scale){
   ctx.save();ctx.beginPath();ctx.rect(px(bx,scale),py(by+B,scale),B*scale,B*scale);ctx.clip();
   ctx.translate(px(bx+B/2,scale),py(by+B/2,scale));ctx.rotate(angle);
   for(let v=-R;v<R;){const dv=depth*(.7+rng()*.6);
-   for(let u=-R;u<R;){const du=width*(.6+rng()*.9);ctx.fillStyle=FIELD_PLOT_COLORS[Math.floor(rng()*FIELD_PLOT_COLORS.length)];ctx.fillRect(u*scale,v*scale,du*scale+.6,dv*scale+.6);u+=du;}
+   for(let u=-R;u<R;){const du=width*(.6+rng()*.9),X=u*scale,Y=v*scale,W2=du*scale+.6,H2=dv*scale+.6,e=Math.max(.7,Math.min(1.3,Math.min(W2,H2)*.18));
+    ctx.fillStyle=FIELD_PLOT_COLORS[Math.floor(rng()*FIELD_PLOT_COLORS.length)];ctx.fillRect(X,Y,W2,H2);
+    // 畦に囲まれて窪んだ畑（水盤かんがい）: 光の来る北西側の内縁は畦の影、南東側の内縁は光を受けて明るい
+    ctx.fillStyle=FIELD_PLOT_SHADE;ctx.fillRect(X,Y,W2,e);ctx.fillRect(X,Y,e,H2);
+    ctx.fillStyle=FIELD_PLOT_LIGHT;ctx.fillRect(X,Y+H2-e,W2,e);ctx.fillRect(X+W2-e,Y,e,H2);
+    u+=du;}
    v+=dv;}
   ctx.restore();
  }
