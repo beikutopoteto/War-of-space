@@ -1,6 +1,7 @@
 /* 第二章 第2節「オペレーション・メソポタミア」（mesopotamia）のブラウザ早送り釣り合わせ検証。
-   放置（idle）で seed 1〜3 がすべて敗北になることを確かめる。
-   実行: node tools/mesopotamia-sim.cjs [idle] [seed] */
+   放置（idle）で seed 1〜3 がすべて敗北になること、作り物の包囲（pocket）で
+   輪の中出直し→脱出攻撃→降伏が順に起き groundForceCheck() が破れないことを確かめる。
+   実行: node tools/mesopotamia-sim.cjs [idle|pocket] [seed] */
 const {openGame}=require('./browser.cjs');
 const END_SEC=1740; // 翌10:00
 
@@ -21,9 +22,16 @@ async function runCase(page,profile,seed){
     window._simSites=Object.fromEntries(groundSites.map(s=>[s.id,s.owner]));
     window._simCaptures=[];
     window._simPocketClosedAt=null;
+    window._simNextForceCheck=0;
+    window._simForceCheckCount=0;
     window._simStep=function(untilSec){
       while(gameSec<untilSec-1e-8&&!over){
         step(Math.min(.05,(untilSec-gameSec)/groundRuleSet().movement.timeScale));
+        if(gameSec+1e-8>=window._simNextForceCheck&&typeof groundForceCheck==='function'){
+          groundForceCheck();
+          window._simForceCheckCount++;
+          window._simNextForceCheck=Math.floor(gameSec+1e-8)+1;
+        }
         for(const s of groundSites)if(_simSites[s.id]!==s.owner){
           _simCaptures.push({t:+gameSec.toFixed(1),site:s.id,owner:s.owner});
           _simSites[s.id]=s.owner;
@@ -37,6 +45,7 @@ async function runCase(page,profile,seed){
           }
         }
       }
+      if(typeof groundForceCheck==='function')groundForceCheck();
       return over;
     };
   });
@@ -48,20 +57,53 @@ async function runCase(page,profile,seed){
     return null;
   });
 
-  for(let target=20;target<=END_SEC;target+=20){
-    const done=await page.evaluate(({target})=>window._simStep(target),{target});
-    if(process.env.WOS_SIM_TRACE==='1'){
-      const sample=await page.evaluate(()=>{
-        const live=fleets.filter(f=>f.alive&&f.hpPool>0&&!f.groundConvoy);
-        return {sec:+gameSec.toFixed(1),clock:clockStr(),
-          owned:groundSites.filter(s=>s.owner===0).map(s=>s.id).join(''),
-          own:live.filter(f=>f.team===0&&!f.ally).length,
-          ally:live.filter(f=>f.ally).length,
-          foes:live.filter(f=>f.team===1).length};
-      });
-      console.log(JSON.stringify(sample));
+  if(profile==='pocket'){
+    // 1) t=5s: C・D・E と外周の道を地球へ渡し、B・F の2拠点の輪を作る
+    await page.evaluate(()=>window._simStep(5));
+    await page.evaluate(()=>{
+      for(const id of ['C','D','E'])groundScriptApply({owner:{site:id,team:0}});
+      for(const e of groundSupplyNet.edges){
+        if(!e.circle&&(e.x<32||e.y<24||e.y>48)){e.owner=0;e.contested=false;e.progress=[0,0];}
+      }
+      groundSupplyNet.revision++;
+      groundSupplyRefresh();
+    });
+    // 2) t=10s: enemyMain の1中隊を撃破し、輪の中での出直し（30秒後）を発生させる
+    await page.evaluate(()=>window._simStep(10));
+    await page.evaluate(()=>{
+      const victim=fleets.find(f=>f.force==='enemyMain'&&f.alive&&f.hpPool>0&&!f.groundDrone&&!f.groundConvoy&&groundSupplyLand(f));
+      if(victim){victim.hpPool=0;destroyFleet(victim,victim,false);}
+      groundForceCheck();
+    });
+    await page.evaluate(()=>window._simStep(50));
+    // 3) t=50s: F を地球へ渡し、B 残り1拠点にして脱出攻撃を発火させる（約30秒後）
+    await page.evaluate(()=>{
+      groundScriptApply({owner:{site:'F',team:0}});
+      groundSupplyRefresh();
+    });
+    await page.evaluate(()=>window._simStep(100));
+    // 4) t=100s: B を地球へ渡し、降伏を発火させる（脱出攻撃・降伏は状態が30ゲーム秒続いてから起きる）
+    await page.evaluate(()=>{
+      groundScriptApply({owner:{site:'B',team:0}});
+      groundSupplyRefresh();
+    });
+    await page.evaluate(()=>window._simStep(140));
+  }else{
+    for(let target=20;target<=END_SEC;target+=20){
+      const done=await page.evaluate(({target})=>window._simStep(target),{target});
+      if(process.env.WOS_SIM_TRACE==='1'){
+        const sample=await page.evaluate(()=>{
+          const live=fleets.filter(f=>f.alive&&f.hpPool>0&&!f.groundConvoy);
+          return {sec:+gameSec.toFixed(1),clock:clockStr(),
+            owned:groundSites.filter(s=>s.owner===0).map(s=>s.id).join(''),
+            own:live.filter(f=>f.team===0&&!f.ally).length,
+            ally:live.filter(f=>f.ally).length,
+            foes:live.filter(f=>f.team===1).length};
+        });
+        console.log(JSON.stringify(sample));
+      }
+      if(done)break;
     }
-    if(done)break;
   }
 
   return await page.evaluate((triInfo)=>{
@@ -75,14 +117,15 @@ async function runCase(page,profile,seed){
     const forces=typeof groundForceStatus==='function'?groundForceStatus():[];
     const forceLog=typeof groundForceLog==='function'?groundForceLog():[];
     return {over,outcome,sec:+gameSec.toFixed(1),clock:clockStr(),owned,aOwner,fOwner,mine,allies,enemies,
-      reason,captures:window._simCaptures,pocketClosedAt:window._simPocketClosedAt,triInfo,forces,forceLog};
+      reason,captures:window._simCaptures,pocketClosedAt:window._simPocketClosedAt,
+      forceCheckCount:window._simForceCheckCount,triInfo,forces,forceLog};
   },triInfo);
 }
 
 (async()=>{
   const only=process.argv[2],seedArg=process.argv[3];
   const profiles=only&&only!=='all'?[only]:['idle'];
-  const seeds=seedArg?[Number(seedArg)]:[1,2,3];
+  const seeds=seedArg?[Number(seedArg)]:(profiles.length===1&&profiles[0]==='pocket'?[1]:[1,2,3]);
   const {browser,page,errors}=await openGame({width:1280,height:800});
   const rows=[];
   try{
@@ -90,7 +133,7 @@ async function runCase(page,profile,seed){
       const r={profile,seed,...(await runCase(page,profile,seed))};
       rows.push(r);
       const tri=r.triInfo?` | tri=${r.triInfo.triangles}`:'';
-      console.log(`${r.profile.padEnd(4)} | seed=${r.seed} | ${r.outcome===true?'WIN ':r.outcome===false?'LOSE':'OPEN'} | t=${String(r.sec).padStart(6)}s (${r.clock}) | ${r.reason} | pocketClosed=${r.pocketClosedAt??'none'} | A=${r.aOwner} F=${r.fOwner} owned=[${r.owned}] | me=${r.mine} ally=${r.allies} enemy=${r.enemies}${tri} | captures=${r.captures.map(c=>`${c.t}:${c.site}->${c.owner}`).join(',')}`);
+      console.log(`${r.profile.padEnd(6)} | seed=${r.seed} | ${r.outcome===true?'WIN ':r.outcome===false?'LOSE':'OPEN'} | t=${String(r.sec).padStart(6)}s (${r.clock}) | ${r.reason} | checks=${r.forceCheckCount} | pocketClosed=${r.pocketClosedAt??'none'} | A=${r.aOwner} F=${r.fOwner} owned=[${r.owned}] | me=${r.mine} ally=${r.allies} enemy=${r.enemies}${tri}`);
       if(r.forces?.length){
         const sum=t=>{
           const list=r.forces.filter(x=>x.team===t);
@@ -99,16 +142,36 @@ async function runCase(page,profile,seed){
         const e0=sum(0),e1=sum(1);
         console.log(`  forces seed=${r.seed} | 地球 ${e0.left}/${e0.troops} | 敵 ${e1.left}/${e1.troops}`);
         for(const x of r.forces){
-          console.log(`    [${x.team===0?'地球':'敵'}] ${x.name} (${x.id}/${x.echelon}): ${x.left}/${x.troops} (lost=${x.troops-x.left}, onBoard=${x.onBoard}, seen=${x.seen})`);
+          console.log(`    [${x.team===0?'地球':'敵'}] ${x.name} (${x.id}/${x.echelon}): left=${x.left}/${x.troops} (lost=${x.lost}, surrendered=${x.surrendered}, onBoard=${x.onBoard}, queued=${x.queued}, breakout=${x.breakoutCount}, inPocket=${x.inPocket})`);
         }
       }
       if(r.forceLog?.length){
         const respawns=r.forceLog.filter(x=>x.reason==='respawn');
         const surges=r.forceLog.filter(x=>x.reason==='surge');
-        console.log(`  forceLog seed=${r.seed} | respawns=${respawns.length} surges=${surges.length}`);
+        const breakouts=r.forceLog.filter(x=>x.reason==='breakout'&&!x.kind);
+        const surrenders=r.forceLog.filter(x=>x.reason==='surrender');
+        const pockets=r.forceLog.filter(x=>x.reason==='pocket');
+        console.log(`  forceLog seed=${r.seed} | respawns=${respawns.length} surges=${surges.length} breakouts=${breakouts.length} surrenders=${surrenders.length} pocketChanges=${pockets.length}`);
         for(const x of r.forceLog){
-          console.log(`    t=${String(x.t).padStart(6)}s [${x.reason}] ${x.force} -> ${x.via==='site'?`site:${x.site}(minEnemy=${x.minEnemyDistKm}km)`:'approach'} (${x.name}/${x.kind})`);
+          if(x.reason==='pocket'){
+            console.log(`    t=${String(x.t).padStart(6)}s [pocket] team=${x.team} pockets=${JSON.stringify(x.pockets)}`);
+          }else if(x.reason==='breakout'&&!x.kind){
+            console.log(`    t=${String(x.t).padStart(6)}s [breakout] ${x.force} site=${x.site} target=${x.target} count=${x.count}`);
+          }else if(x.reason==='surrender'){
+            console.log(`    t=${String(x.t).padStart(6)}s [surrender] ${x.force} troops=${x.troops} text=${x.text}`);
+          }else if(x.reason==='respawn'||x.reason==='surge'){
+            console.log(`    t=${String(x.t).padStart(6)}s [${x.reason}${x.inPocket?'/pocket':''}] ${x.force} -> ${x.via==='site'?`site:${x.site}(minEnemy=${x.minEnemyDistKm}km)`:'approach'} (${x.name}/${x.kind})`);
+          }
         }
+      }
+      if(profile==='pocket'){
+        const mainResp=r.forceLog.find(x=>x.reason==='respawn'&&x.force==='enemyMain'&&x.inPocket);
+        const mainBreak=r.forceLog.find(x=>x.reason==='breakout'&&!x.kind&&x.force==='enemyMain');
+        const mainSurr=r.forceLog.find(x=>x.reason==='surrender'&&x.force==='enemyMain');
+        const mainSt=r.forces.find(x=>x.id==='enemyMain');
+        const ok=!!(mainResp&&mainBreak&&mainSurr&&mainResp.t<mainBreak.t&&mainBreak.t<mainSurr.t&&mainBreak.count>0&&mainSurr.troops>0&&mainSt.onBoard>0&&mainSt.queued===0&&r.forceCheckCount>0);
+        console.log(`  POCKET CHECK: ${ok?'PASS':'FAIL'} | respawn@${mainResp?.t}s(site=${mainResp?.site}) -> breakout@${mainBreak?.t}s(site=${mainBreak?.site},count=${mainBreak?.count},target=${mainBreak?.target}) -> surrender@${mainSurr?.t}s(troops=${mainSurr?.troops},onBoard=${mainSt?.onBoard},text=${mainSurr?.text})`);
+        if(!ok)process.exitCode=1;
       }
     }
     if(errors.length)throw new Error(errors.join('\n'));
@@ -116,7 +179,9 @@ async function runCase(page,profile,seed){
     await browser.close();
   }
   const idleRows=rows.filter(r=>r.profile==='idle');
-  const idleLosses=idleRows.filter(r=>r.over&&r.outcome===false).length;
-  console.log(`SUMMARY idle=${idleLosses}/${idleRows.length} LOSE`);
-  if(idleLosses!==idleRows.length)process.exitCode=1;
+  if(idleRows.length){
+    const idleLosses=idleRows.filter(r=>r.over&&r.outcome===false).length;
+    console.log(`SUMMARY idle=${idleLosses}/${idleRows.length} LOSE`);
+    if(idleLosses!==idleRows.length)process.exitCode=1;
+  }
 })();

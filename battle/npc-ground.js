@@ -1665,7 +1665,7 @@ function npcGroundForceOrder(forceId,spec){
   let updated=0;
   for(const c of npcGroundState.commanders.values()){
     if(c.team!==team)continue;
-    if(!c.groups)npcGroundSyncGroups(c);
+    npcGroundSyncGroups(c);
     if(!c.groups?.length)continue;
     let first=true;
     for(const bg of c.groups){

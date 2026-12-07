@@ -152,6 +152,7 @@ function groundScriptSpawn(spec){
     if(spec.team===1&&op.npc?.[1])f.stance='engage';
     if(spec.via==='air'){f.groundDescentUntil=gameSec+(spec.descentSec??0);groundClearOrders(f);}
     r.spawned.push(f.id);
+    groundForceOnSpawned(f);
     if(spec.team===0&&!spec.ally){f.companyId='unit'+f.id;groundOrg.companies.push({id:f.companyId,name:f.name,kind:f.groundKind});}
   }
   groundScriptSnapshot();groundUpdateSight();buildRoster();updateRoster();
@@ -188,7 +189,7 @@ function groundScriptExitStep(){
   for(const ex of r.exits)for(const f of fleets){
     if(f.team!==ex.team||!f.alive||f.hpPool<=0||f.embarked||groundAbsent(f)||f.band!=='ground'||groundScriptDescending(f))continue;
     if(Math.hypot(groundMapX(f.pos.x)-ex.at[0],groundMapY(f.pos.z)-ex.at[1])>ex.radiusKm)continue;
-    changed=true;f.groundExited=ex.id;f.groundExitHp=f.hpPool;groundCancelWork(f);groundClearOrders(f);unselect(f);
+    changed=true;f.groundExited=ex.id;f.groundExitHp=f.hpPool;groundForceOnExited(f);groundCancelWork(f);groundClearOrders(f);unselect(f);
     f.groundVisible=[false,false];f.groundContacts=[null,null];f.el.style.visibility='hidden';
     if(f.groundModel)f.groundModel.visible=false;groundSelectionDraw(f,false);
   }
@@ -209,10 +210,10 @@ function groundScriptStep(dt){
   const r=groundScriptState;
   for(const p of [...r.pending])if(gameSec+1e-8>=p.due){groundScriptSpawn(p.spec);r.pending.splice(r.pending.indexOf(p),1);}
   groundScriptExitStep();
-  groundForceStep();
   const state=groundScriptSnapshot();state.eventsDue=state.time+1e-8>=r.nextEvent;
   const script=groundScriptCurrent(),answer=groundScriptEval(script,state);
   if(answer.end){groundScriptFinish(answer.end,answer.why);return;}
+  groundForceStep();
   if(state.eventsDue)r.nextEvent=(Math.floor((state.time+1e-8)/.5)+1)*.5;
   for(const id of answer.fired)r.done[id]=state.time;
   for(const a of answer.actions){const side=groundScriptApply(a);if(side){groundScriptFinish(side,null);return;}}
@@ -253,27 +254,141 @@ const GROUND_COMPANY_TROOPS=200;
 const GROUND_RESPAWN_DELAY_SEC=30;
 const GROUND_RESPAWN_REAR_KM=6; // 仮: 前線の一つ後ろとみなす敵地上中隊からの最小距離
 const GROUND_ENTRY_BLOCK_KM=4;  // 仮: 盤外進入路の端が敵に押さえられているとみなす距離
+const GROUND_POCKET_CHECK_SEC=2; // 仮: 輪（包囲）の判定間隔（ゲーム秒）
+const GROUND_BREAKOUT_MAX=12;   // 仮: 脱出攻撃で一度に出す最大中隊数
+const GROUND_POCKET_CONFIRM_SEC=30; // 作戦データ groundPocketConfirmSec で上書き可（試し用）。 仮: 脱出攻撃・降伏は、その状態がこのゲーム秒（作戦の約30分）続いてから起こす（道が一瞬切れただけでは起こさない）
+const GROUND_EDGE_MARGIN_KM=.5; // 盤の端とみなす道路端からの距離
 let groundForceState=null;
+
+function groundForceNow(){return typeof gameSec==='undefined'?0:gameSec;}
+function groundForceCountsUnit(f,forceId){
+  return !!f&&f.force===forceId&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundDrone&&!f.groundConvoy&&!(f.team===0&&!f.ally&&!f.ward);
+}
+function groundForceActiveCount(forceId){
+  let n=0;
+  for(const f of fleets)if(groundForceCountsUnit(f,forceId))n++;
+  return n;
+}
+/* 兵力の帳簿はここ1か所。left と控えは常にこの2式だけから求める。 */
+function groundForceLeft(entry){
+  return entry.troops-GROUND_COMPANY_TROOPS*entry.lost-entry.surrendered;
+}
+function groundForceReserve(entry){
+  return Math.floor(groundForceLeft(entry)/GROUND_COMPANY_TROOPS)-entry.onBoard-entry.queued;
+}
+function groundForceReserveCount(entry){return groundForceReserve(entry);}
+function groundForceLedgerSpawn(entry,fromQueue=false){
+  if(fromQueue)entry.queued--;
+  entry.onBoard++;
+}
+function groundForceLedgerEnqueue(entry,item){
+  groundForceState.queue.push(item);
+  entry.queued++;
+}
+function groundForceLedgerDestroy(entry){
+  entry.onBoard--;
+  entry.lost++;
+}
+function groundForceLedgerExit(entry){
+  entry.onBoard--;
+}
+function groundForceLedgerSurrender(entry){
+  const st=groundForceState;
+  st.queue=st.queue.filter(q=>q.force!==entry.def.id);
+  entry.queued=0;
+  const troops=Math.max(0,groundForceLeft(entry)-GROUND_COMPANY_TROOPS*entry.onBoard);
+  entry.surrendered+=troops;
+  entry.hasSurrendered=true;
+  return troops;
+}
+function groundForceCheck(){
+  const st=groundForceState;
+  if(!st)return {ok:true};
+  const t=+groundForceNow().toFixed(2);
+  for(const entry of st.list){
+    const id=entry.def.id;
+    const left=groundForceLeft(entry);
+    const maxCompanies=Math.floor(left/GROUND_COMPANY_TROOPS);
+    const actualOnBoard=groundForceActiveCount(id);
+    let actualQueued=0;
+    for(const q of st.queue)if(q.force===id)actualQueued++;
+    const fail=why=>{
+      const vals=JSON.stringify({
+        troops:entry.troops,lost:entry.lost,surrendered:entry.surrendered,left,
+        onBoard:entry.onBoard,actualOnBoard,queued:entry.queued,actualQueued,
+        hasSurrendered:entry.hasSurrendered,breakoutCount:entry.breakoutCount
+      });
+      throw new Error(`groundForceCheck failed at t=${t}s force=${id}: ${why} ${vals}`);
+    };
+    if(entry.troops<0||entry.lost<0||entry.surrendered<0||entry.onBoard<0||entry.queued<0||left<0)fail('negative value');
+    if(entry.onBoard+entry.queued>maxCompanies)fail('onBoard+queued exceeds floor(left/200)');
+    if(actualOnBoard!==entry.onBoard)fail('onBoard mismatch with fleets');
+    if(actualQueued!==entry.queued)fail('queued mismatch with queue');
+    if(entry.hasSurrendered&&entry.queued!==0)fail('surrendered force has queued items');
+    if(entry.breakoutCount<0||entry.breakoutCount>1)fail('breakoutCount out of range');
+  }
+  return {ok:true};
+}
 
 function groundForceReset(){
   groundForceState=null;
   if(!op?.ground||!op.groundForces?.length)return;
   const list=[],byId=new Map();
   for(const def of op.groundForces){
-    const entry={def,lost:0,seen:def.team===0,homeSiteId:null};
+    let onBoard=0;
+    for(const f of fleets){
+      if(groundForceCountsUnit(f,def.id)){f.groundForceTracked=true;onBoard++;}
+    }
+    const entry={
+      def,
+      troops:def.troops,
+      lost:0,
+      surrendered:0,
+      onBoard,
+      queued:0,
+      seen:def.team===0,
+      homeSiteId:null,
+      initialMix:[],
+      inPocket:false,
+      pocketComp:null,
+      pocketSites:[],
+      breakoutCount:0,
+      breakoutSeq:0,
+      hasSurrendered:false
+    };
     list.push(entry);byId.set(def.id,entry);
   }
-  groundForceState={op,list,byId,queue:[],log:[],nextCheck:-Infinity,homesReady:false,supplyCache:null};
+  groundForceState={
+    op,list,byId,queue:[],log:[],
+    nextCheck:-Infinity,nextPocketCheck:-Infinity,
+    homesReady:false,supplyCache:null,pocketCache:null,
+    lastPocketSig:['','']
+  };
+}
+function groundForceRecordMix(entry){
+  const mix=[];
+  for(const f of fleets){
+    if(!groundForceCountsUnit(f,entry.def.id))continue;
+    mix.push({
+      kind:f.groundKind,
+      band:f.groundSpawnBand||f.band||'ground',
+      platoons:f.groundPlatoons,
+      stance:f.stance||'engage',
+      ally:!!f.ally
+    });
+  }
+  if(mix.length)entry.initialMix=mix;
 }
 function groundForceEnsureHomes(){
   const st=groundForceState;
   if(!st||st.homesReady||!groundSites?.length)return;
   st.homesReady=true;
   for(const entry of st.list){
+    groundForceRecordMix(entry);
     if(entry.def.approach)continue;
     let sx=0,sz=0,n=0;
     for(const f of fleets){
-      if(f.force===entry.def.id&&f.team===entry.def.team&&!f.groundDrone&&!f.groundConvoy){
+      if(groundForceCountsUnit(f,entry.def.id)){
         sx+=f.pos.x;sz+=f.pos.z;n++;
       }
     }
@@ -291,12 +406,34 @@ function groundForceEnsureHomes(){
     }
   }
 }
+
+/* 輪の判定（連結成分）。net.key 変化時のみグラフを組み、輪の判定は数秒に1回だけ更新する。 */
 function groundForceSupplyGraph(){
   const st=groundForceState;
   if(!st||typeof groundSupplyNet==='undefined'||!groundSupplyNet)return null;
   const net=groundSupplyNet;
   if(st.supplyCache&&st.supplyCache.key===net.key)return st.supplyCache;
+  const d=typeof groundData==='function'?groundData():null;
+  const w=d?.meta?.widthKm??null,h=d?.meta?.heightKm??null;
+  const isEdgeNode=new Uint8Array(net.nodes.length);
+  let hasEdgeNodes=false;
+  if(w!=null&&h!=null){
+    for(let i=0;i<net.nodes.length;i++){
+      const n=net.nodes[i];
+      if(n.x<=GROUND_EDGE_MARGIN_KM||n.x>=w-GROUND_EDGE_MARGIN_KM||n.y<=GROUND_EDGE_MARGIN_KM||n.y>=h-GROUND_EDGE_MARGIN_KM){
+        isEdgeNode[i]=1;hasEdgeNodes=true;
+        // x=w・y=h の境界端点は半開区間 [0,w)×[0,h) の外扱いになり最後の1辺だけ open=false となるため、隣節点も盤端に含める。
+        if(n.x>=w-1e-6||n.y>=h-1e-6){
+          for(const ei of n.edges){
+            const e=net.edges[ei];
+            if(!e.open)isEdgeNode[e.a===i?e.b:e.a]=1;
+          }
+        }
+      }
+    }
+  }
   const teams=[0,1].map(team=>{
+    const enemy=1-team;
     const comp=new Int32Array(net.nodes.length);
     comp.fill(-1);
     let nextId=0;
@@ -313,9 +450,35 @@ function groundForceSupplyGraph(){
           if(!e.open||(!e.contested&&e.owner!==team))continue;
           const v=e.a===u?e.b:e.a;
           if(comp[v]!==-1)continue;
-          comp[v]=id;queue.push(v);
+          comp[v]=id;
+          queue.push(v);
         }
       }
+    }
+    // 盤の端から敵に塞がれていない通行可能な道路（中立・自陣・交戦中）で届く節点は「盤の外につながる」。
+    const edgeReachable=new Uint8Array(net.nodes.length);
+    queue.length=0;
+    for(let i=0;i<net.nodes.length;i++){
+      if(!isEdgeNode[i])continue;
+      edgeReachable[i]=1;
+      queue.push(i);
+    }
+    for(let qi=0;qi<queue.length;qi++){
+      const u=queue[qi];
+      for(const ei of net.nodes[u].edges){
+        const e=net.edges[ei];
+        if(!e.open)continue;
+        if(!e.contested&&e.owner===enemy)continue;
+        if(e.circle&&e.circle.owner===enemy&&!e.circle.supplyContested)continue;
+        const v=e.a===u?e.b:e.a;
+        if(edgeReachable[v])continue;
+        edgeReachable[v]=1;
+        queue.push(v);
+      }
+    }
+    const compReachesEdge=new Set();
+    for(let i=0;i<net.nodes.length;i++){
+      if(edgeReachable[i]&&comp[i]!==-1)compReachesEdge.add(comp[i]);
     }
     const siteComp=new Map();
     for(const s of groundSites){
@@ -325,29 +488,118 @@ function groundForceSupplyGraph(){
     }
     const hq=groundSites.find(s=>s.id===op.groundHQ?.[team]&&s.owner===team);
     const hqComp=hq&&siteComp.has(hq.id)?siteComp.get(hq.id):null;
-    return {comp,siteComp,hqComp};
+    return {comp,siteComp,hqComp,compReachesEdge};
   });
-  st.supplyCache={key:net.key,teams};
+  st.supplyCache={key:net.key,hasEdgeNodes,teams};
   return st.supplyCache;
 }
+function groundForceComputePockets(graph){
+  if(!graph)return null;
+  const teams=[0,1].map(team=>{
+    const tg=graph.teams[team];
+    const byComp=new Map();
+    for(const [siteId,compId] of tg.siteComp){
+      if(!byComp.has(compId))byComp.set(compId,[]);
+      byComp.get(compId).push(siteId);
+    }
+    const pockets=new Map();
+    const siteToPocket=new Map();
+    const nonPocketComps=new Set();
+    for(const [compId,sites] of byComp){
+      sites.sort();
+      const hasHQ=compId===tg.hqComp;
+      const reachesEdge=tg.compReachesEdge.has(compId);
+      const isPocket=!reachesEdge&&(!hasHQ||graph.hasEdgeNodes);
+      if(isPocket){
+        const pocket={compId,sites,hasHQ};
+        pockets.set(compId,pocket);
+        for(const id of sites)siteToPocket.set(id,pocket);
+      }else{
+        nonPocketComps.add(compId);
+      }
+    }
+    const sig=[...pockets.values()].map(p=>p.sites.join(',')).sort().join('|');
+    return {pockets,siteToPocket,nonPocketComps,signature:sig};
+  });
+  return {key:graph.key,teams};
+}
+function groundForceUpdatePockets(forceNow=false){
+  const st=groundForceState;
+  if(!st)return null;
+  const now=groundForceNow();
+  if(!forceNow&&st.pocketCache&&now+1e-8<st.nextPocketCheck)return st.pocketCache;
+  st.nextPocketCheck=now+GROUND_POCKET_CHECK_SEC;
+  const graph=groundForceSupplyGraph();
+  if(!graph)return null;
+  const pockets=groundForceComputePockets(graph);
+  st.pocketCache=pockets;
+  for(const team of [0,1]){
+    const tp=pockets.teams[team];
+    if(tp.signature!==st.lastPocketSig[team]){
+      st.lastPocketSig[team]=tp.signature;
+      st.log.push({
+        t:+now.toFixed(1),
+        reason:'pocket',
+        team,
+        pockets:[...tp.pockets.values()].map(p=>p.sites.slice())
+      });
+    }
+  }
+  return pockets;
+}
+function groundForceLocate(entry,graph,pockets){
+  if(!entry||entry.def.approach||!graph||!pockets)return null;
+  const team=entry.def.team;
+  const tg=graph.teams[team],tp=pockets.teams[team];
+  let compId=null;
+  if(entry.homeSiteId&&tg.siteComp.has(entry.homeSiteId)){
+    compId=tg.siteComp.get(entry.homeSiteId);
+  }
+  if(compId===null&&entry.pocketSites?.length){
+    for(const sid of entry.pocketSites){
+      if(tg.siteComp.has(sid)){compId=tg.siteComp.get(sid);break;}
+    }
+  }
+  if(compId===null){
+    const compsWithSites=new Set(tg.siteComp.values());
+    for(const f of fleets){
+      if(!groundForceCountsUnit(f,entry.def.id)||f.embarked||(typeof groundAbsent==='function'&&groundAbsent(f)))continue;
+      if(typeof groundSupplyLand==='function'&&!groundSupplyLand(f))continue;
+      const x=groundMapX(f.pos.x),y=groundMapY(f.pos.z);
+      const s=typeof groundCircleAt==='function'?groundCircleAt(x,y):null;
+      if(s&&s.owner===team&&tg.siteComp.has(s.id)){compId=tg.siteComp.get(s.id);break;}
+      if(typeof groundRoadAt==='function'){
+        const e=groundRoadAt(x,y);
+        if(e&&e.open&&(e.owner===team||e.contested)){
+          const c=tg.comp[e.a];
+          if(compsWithSites.has(c)){compId=c;break;}
+        }
+      }
+    }
+  }
+  if(compId===null)return {compId:null,pocket:null};
+  return {compId,pocket:tp.pockets.get(compId)||null};
+}
+
 function groundForceMarkSeen(forceId){
   const entry=groundForceState?.byId.get(forceId);
   if(entry)entry.seen=true;
 }
-function groundForceActiveCount(forceId){
-  let n=0;
-  for(const f of fleets){
-    if(f.force===forceId&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundDrone&&!f.groundConvoy)n++;
-  }
-  return n;
+function groundForceOnSpawned(f){
+  if(!groundForceState||!f||!f.force||f.groundForceTracked)return;
+  if(!groundForceCountsUnit(f,f.force))return;
+  const entry=groundForceState.byId.get(f.force);
+  if(!entry||entry.def.team!==f.team)return;
+  f.groundForceTracked=true;
+  groundForceLedgerSpawn(entry,false);
+  if(!entry.initialMix.length)groundForceRecordMix(entry);
 }
-function groundForceReserveCount(entry){
-  const left=Math.max(0,entry.def.troops-entry.lost*GROUND_COMPANY_TROOPS);
-  const leftCompanies=Math.floor(left/GROUND_COMPANY_TROOPS);
-  const active=groundForceActiveCount(entry.def.id);
-  let queued=0;
-  for(const q of groundForceState.queue)if(q.force===entry.def.id)queued++;
-  return Math.max(0,leftCompanies-active-queued);
+function groundForceOnExited(f){
+  if(!groundForceState||!f||!f.force||!f.groundForceTracked)return;
+  const entry=groundForceState.byId.get(f.force);
+  if(!entry||entry.def.team!==f.team)return;
+  f.groundForceTracked=false;
+  groundForceLedgerExit(entry);
 }
 function groundForceOnDestroyed(f){
   if(!groundForceState||!f||!f.force||f.groundForceCounted)return;
@@ -357,14 +609,19 @@ function groundForceOnDestroyed(f){
   const entry=groundForceState.byId.get(f.force);
   if(!entry||entry.def.team!==f.team)return;
   f.groundForceCounted=true;
-  entry.lost++;
-  if(groundForceReserveCount(entry)<1)return;
+  if(f.groundForceTracked){
+    f.groundForceTracked=false;
+    groundForceLedgerDestroy(entry);
+  }else{
+    entry.lost++;
+  }
+  if(entry.hasSurrendered||groundForceReserve(entry)<1)return;
   const delay=entry.def.respawnDelaySec??GROUND_RESPAWN_DELAY_SEC;
-  groundForceState.queue.push({
+  groundForceLedgerEnqueue(entry,{
     force:entry.def.id,
     team:f.team,
-    due:(typeof gameSec==='undefined'?0:gameSec)+delay,
-    lostPos:f.pos.clone(),
+    due:groundForceNow()+delay,
+    lostPos:f.pos?.clone?f.pos.clone():null,
     approach:f.groundForceApproach||entry.def.approach||null,
     inheritGroup:typeof npcGroundGroupOf==='function'?npcGroundGroupOf(f):null,
     spec:{
@@ -379,66 +636,91 @@ function groundForceOnDestroyed(f){
     }
   });
 }
-function groundForceSiteSafe(s,team){
+
+/* 出直しの場所選び。通常は安全な後方拠点、輪の中だけは占領が進んでいない拠点なら敵が近くてもよい。 */
+function groundForceSiteCaptureIdle(s,team){
   if(!s||s.owner!==team)return false;
   const enemy=1-team;
-  if(s.contested||s.capturingTeam===enemy||(s.progress?.[enemy]||0)>1e-6)return false;
+  return s.capturingTeam!==enemy&&(s.progress?.[enemy]||0)<=1e-6;
+}
+function groundForceSiteSafe(s,team){
+  if(!groundForceSiteCaptureIdle(s,team))return false;
+  if(s.contested)return false;
+  const enemy=1-team;
   for(const f of fleets){
-    if(f.team!==enemy||!f.alive||f.hpPool<=0||f.embarked||f.groundDrone||f.groundConvoy||groundAbsent(f))continue;
+    if(f.team!==enemy||!f.alive||f.hpPool<=0||f.embarked||f.groundDrone||f.groundConvoy||(typeof groundAbsent==='function'&&groundAbsent(f)))continue;
     const inside=s.area?groundCaptureIncludes(s,groundMapX(f.pos.x),groundMapY(f.pos.z)):groundDistanceTo(f,s)<=s.captureRadius;
     if(inside)return false;
   }
   return true;
 }
 function groundForceAllowedSites(entry,team,lostPos){
-  const safe=groundSites.filter(s=>groundForceSiteSafe(s,team));
-  if(!safe.length)return [];
   const graph=groundForceSupplyGraph();
-  if(!graph)return safe;
-  const tg=graph.teams[team],hqComp=tg.hqComp;
-  if(hqComp===null)return [];
-  const home=entry?.homeSiteId?groundSites.find(s=>s.id===entry.homeSiteId):null;
+  if(!graph){
+    return {sites:groundSites.filter(s=>groundForceSiteSafe(s,team)),inPocket:false};
+  }
+  const pockets=groundForceState?.pocketCache||groundForceComputePockets(graph);
+  const tg=graph.teams[team],tp=pockets.teams[team];
+  const loc=entry?groundForceLocate(entry,graph,pockets):null;
+  if(loc?.pocket){
+    const allowedIds=new Set(loc.pocket.sites);
+    return {
+      sites:groundSites.filter(s=>allowedIds.has(s.id)&&groundForceSiteCaptureIdle(s,team)),
+      inPocket:true
+    };
+  }
+  const safe=groundSites.filter(s=>groundForceSiteSafe(s,team));
+  if(!safe.length)return {sites:[],inPocket:false};
+  if(loc&&loc.compId!==null){
+    return {
+      sites:safe.filter(s=>tg.siteComp.get(s.id)===loc.compId&&!tp.pockets.has(tg.siteComp.get(s.id))),
+      inPocket:false
+    };
+  }
+  const hqComp=tg.hqComp;
+  if(hqComp===null||tp.pockets.has(hqComp))return {sites:[],inPocket:false};
   let connected=false;
-  if(home&&home.owner===team){
-    connected=tg.siteComp.get(home.id)===hqComp;
-  }else{
-    if(lostPos&&typeof groundRoadAt==='function'){
-      const e=groundRoadAt(groundMapX(lostPos.x),groundMapY(lostPos.z));
-      if(e&&e.open&&(e.owner===team||e.contested)&&tg.comp[e.a]===hqComp)connected=true;
-    }
-    if(!connected&&entry){
-      for(const f of fleets){
-        if(f.force!==entry.def.id||f.team!==team||!f.alive||f.hpPool<=0||f.embarked||groundAbsent(f)||!groundSupplyLand(f))continue;
-        if(typeof groundSupplyAt==='function'&&groundSupplyAt(f).rate>0){connected=true;break;}
-      }
+  if(lostPos&&typeof groundRoadAt==='function'){
+    const e=groundRoadAt(groundMapX(lostPos.x),groundMapY(lostPos.z));
+    if(e&&e.open&&(e.owner===team||e.contested)&&tg.comp[e.a]===hqComp)connected=true;
+  }
+  if(!connected&&entry){
+    for(const f of fleets){
+      if(!groundForceCountsUnit(f,entry.def.id)||f.embarked||(typeof groundAbsent==='function'&&groundAbsent(f)))continue;
+      if(typeof groundSupplyLand==='function'&&!groundSupplyLand(f))continue;
+      if(typeof groundSupplyAt==='function'&&groundSupplyAt(f).rate>0){connected=true;break;}
     }
   }
-  if(!connected)return [];
-  return safe.filter(s=>tg.siteComp.get(s.id)===hqComp);
+  if(!connected)return {sites:[],inPocket:false};
+  return {sites:safe.filter(s=>tg.siteComp.get(s.id)===hqComp),inPocket:false};
 }
 function groundForceMinEnemyDistKm(site,team){
   const enemy=1-team;
   let minSq=Infinity;
   for(const f of fleets){
-    if(f.team!==enemy||!f.alive||f.hpPool<=0||f.embarked||f.groundDrone||f.groundConvoy||groundAbsent(f)||!groundSupplyLand(f))continue;
+    if(f.team!==enemy||!f.alive||f.hpPool<=0||f.embarked||f.groundDrone||f.groundConvoy||(typeof groundAbsent==='function'&&groundAbsent(f)))continue;
+    if(typeof groundSupplyLand==='function'&&!groundSupplyLand(f))continue;
     const dSq=site.pos.distanceToSquared(f.pos);
     if(dSq<minSq)minSq=dSq;
   }
-  return Number.isFinite(minSq)?Math.sqrt(minSq)/GROUND_SCALE:Infinity;
+  const scale=typeof GROUND_SCALE==='undefined'?1:GROUND_SCALE;
+  return Number.isFinite(minSq)?Math.sqrt(minSq)/scale:Infinity;
 }
 function groundForcePickSite(entry,team,lostPos){
-  const candidates=groundForceAllowedSites(entry,team,lostPos);
+  const {sites:candidates,inPocket}=groundForceAllowedSites(entry,team,lostPos);
   if(!candidates.length)return null;
-  const scored=candidates.map(site=>({site,minEnemyDistKm:groundForceMinEnemyDistKm(site,team)}));
-  const rear=scored.filter(x=>x.minEnemyDistKm>=GROUND_RESPAWN_REAR_KM);
-  if(rear.length){
-    const refPos=lostPos||groundSites.find(s=>s.id===op.groundHQ?.[team])?.pos||null;
-    let best=rear[0],bestD=refPos?best.site.pos.distanceToSquared(refPos):0;
-    for(let i=1;i<rear.length;i++){
-      const d=refPos?rear[i].site.pos.distanceToSquared(refPos):0;
-      if(d<bestD){bestD=d;best=rear[i];}
+  const scored=candidates.map(site=>({site,minEnemyDistKm:groundForceMinEnemyDistKm(site,team),inPocket}));
+  if(!inPocket){
+    const rear=scored.filter(x=>x.minEnemyDistKm>=GROUND_RESPAWN_REAR_KM);
+    if(rear.length){
+      const refPos=lostPos||groundSites.find(s=>s.id===op.groundHQ?.[team])?.pos||null;
+      let best=rear[0],bestD=refPos?best.site.pos.distanceToSquared(refPos):0;
+      for(let i=1;i<rear.length;i++){
+        const d=refPos?rear[i].site.pos.distanceToSquared(refPos):0;
+        if(d<bestD){bestD=d;best=rear[i];}
+      }
+      return best;
     }
-    return best;
   }
   let farthest=scored[0];
   for(let i=1;i<scored.length;i++){
@@ -464,6 +746,7 @@ function groundForceApproachOpen(approach,team){
   return true;
 }
 function groundForceSpawnPoint(site,kind){
+  if(typeof groundMoveKind!=='function'||typeof groundPass!=='function')return [site.x,site.y];
   const moveKind=groundMoveKind({groundKind:kind});
   if(moveKind==='air')return [site.x,site.y];
   const rMax=Math.min(2.2,(site.captureRadius/GROUND_SCALE)*.65);
@@ -482,38 +765,47 @@ function groundForceSpawnPoint(site,kind){
   }
   return fallback||[site.x,site.y];
 }
-function groundForceSpawnOne(item,reason='respawn'){
+function groundForceSpawnOne(item,reason='respawn',fromQueue=false){
   const entry=groundForceState?.byId.get(item.force)||null;
+  if(entry?.hasSurrendered)return false;
   const approach=item.approach;
   let at,picked=null;
   if(approach){
     if(!groundForceApproachOpen(approach,item.team))return false;
     at=item.spec.at??approach.path[0];
+  }else if(item.site){
+    if(!groundForceSiteCaptureIdle(item.site,item.team))return false;
+    picked={site:item.site,minEnemyDistKm:groundForceMinEnemyDistKm(item.site,item.team),inPocket:true};
+    at=groundForceSpawnPoint(item.site,item.spec.kind);
   }else{
     picked=groundForcePickSite(entry,item.team,item.lostPos);
     if(!picked)return false;
     at=groundForceSpawnPoint(picked.site,item.spec.kind);
   }
   const f=makeFleet(item.team,groundUnitSpec({...item.spec,at}));
-  fleets.push(f);groundInitUnit(f,!!approach);
+  fleets.push(f);
+  if(typeof groundInitUnit==='function')groundInitUnit(f,!!approach);
   if(approach){
     f.groundForceApproach=approach;
     const path=f.groundApproach=groundScriptApproach(f,{...approach,path:[at,...approach.path.slice(1)]});
     f.order={type:'move',dest:path.points.at(-1),path};
     f.heading.copy(path.points[1]).sub(path.points[0]).setY(0).normalize();f.march.copy(f.heading);
-    f.groundMovedAt=gameSec;
-    groundTrailMark(f);
+    f.groundMovedAt=groundForceNow();
+    if(typeof groundTrailMark==='function')groundTrailMark(f);
   }
   if(item.team===1&&op.npc?.[1])f.stance='engage';
   if(item.inheritGroup)f.groundInheritGroup=item.inheritGroup;
+  f.groundForceTracked=true;
+  if(entry)groundForceLedgerSpawn(entry,fromQueue);
   if(groundScriptState)groundScriptState.spawned.push(f.id);
   if(groundForceState){
     groundForceState.log.push({
-      t:+(typeof gameSec==='undefined'?0:gameSec).toFixed(1),
+      t:+groundForceNow().toFixed(1),
       force:item.force,
       team:item.team,
       site:picked?picked.site.id:null,
       via:approach?'approach':'site',
+      inPocket:picked?!!picked.inPocket:false,
       reason,
       name:item.spec.name,
       kind:item.spec.kind,
@@ -522,24 +814,205 @@ function groundForceSpawnOne(item,reason='respawn'){
   }
   return true;
 }
+
+/* 脱出攻撃（輪の中の自陣拠点が残り1つになったとき、1組につき一度だけ）。 */
+function groundForceBreakoutKinds(entry,count){
+  if(count<=0)return [];
+  const board=[];
+  for(const f of fleets){
+    if(!groundForceCountsUnit(f,entry.def.id))continue;
+    if(typeof groundSupplyLand==='function'&&!groundSupplyLand(f))continue;
+    board.push({kind:f.groundKind,band:f.groundSpawnBand||f.band||'ground',platoons:f.groundPlatoons,stance:f.stance||'engage',ally:!!f.ally});
+  }
+  const source=board.length?board:(entry.initialMix.length?entry.initialMix:[{kind:'infantry',band:'ground',stance:'engage',ally:entry.def.team===0}]);
+  const counts=new Map(),meta=new Map();
+  for(const u of source){
+    counts.set(u.kind,(counts.get(u.kind)||0)+1);
+    if(!meta.has(u.kind))meta.set(u.kind,u);
+  }
+  const total=source.length;
+  const quotas=[...counts.entries()].map(([kind,n])=>{
+    const exact=count*n/total;
+    return {kind,base:Math.floor(exact),rem:exact-Math.floor(exact)};
+  });
+  let sum=quotas.reduce((s,q)=>s+q.base,0);
+  quotas.sort((a,b)=>(b.rem-a.rem)||a.kind.localeCompare(b.kind));
+  for(let i=0;sum<count&&i<quotas.length;i++,sum++)quotas[i].base++;
+  quotas.sort((a,b)=>a.kind.localeCompare(b.kind));
+  const out=[];
+  for(const q of quotas){
+    const m=meta.get(q.kind);
+    for(let i=0;i<q.base;i++)out.push(m);
+  }
+  return out;
+}
+function groundForceBreakoutTarget(entry,team,pocketSite,pockets){
+  if(!pocketSite||!groundSites?.length)return null;
+  const pocketSet=new Set(entry.pocketSites||[pocketSite.id]);
+  const outside=groundSites.filter(s=>!pocketSet.has(s.id));
+  if(!outside.length)return null;
+  const tp=pockets?.teams?.[team];
+  const distSq=s=>s.pos&&pocketSite.pos?s.pos.distanceToSquared(pocketSite.pos):(s.x-pocketSite.x)**2+(s.y-pocketSite.y)**2;
+  const nearest=list=>{
+    let best=list[0],bestD=distSq(best);
+    for(let i=1;i<list.length;i++){
+      const d=distSq(list[i]);
+      if(d<bestD){bestD=d;best=list[i];}
+    }
+    return best.id;
+  };
+  const ownOpen=outside.filter(s=>s.owner===team&&tp&&!tp.siteToPocket.has(s.id));
+  if(ownOpen.length)return nearest(ownOpen);
+  const ownAny=outside.filter(s=>s.owner===team);
+  if(ownAny.length)return nearest(ownAny);
+  const enemyHQ=op.groundHQ?.[1-team];
+  const nonEnemyHQ=outside.filter(s=>s.id!==enemyHQ);
+  if(nonEnemyHQ.length)return nearest(nonEnemyHQ);
+  return nearest(outside);
+}
+function groundForceTriggerBreakout(entry,pocket,pockets){
+  if(!entry||entry.hasSurrendered||entry.breakoutCount>=1)return 0;
+  const siteId=pocket.sites[0];
+  const site=groundSites.find(s=>s.id===siteId&&s.owner===entry.def.team);
+  if(!site)return 0;
+  entry.breakoutCount=1;
+  const want=Math.min(GROUND_BREAKOUT_MAX,Math.max(0,groundForceReserve(entry)));
+  let spawnedCount=0;
+  if(want>0&&groundForceSiteCaptureIdle(site,entry.def.team)){
+    const templates=groundForceBreakoutKinds(entry,want);
+    for(const tpl of templates){
+      if(groundForceReserve(entry)<1)break;
+      entry.breakoutSeq++;
+      const item={
+        force:entry.def.id,
+        team:entry.def.team,
+        due:groundForceNow(),
+        lostPos:null,
+        approach:null,
+        site,
+        inheritGroup:null,
+        spec:{
+          name:`${entry.def.name} 脱出第${entry.breakoutSeq}中隊`,
+          kind:tpl.kind,
+          band:tpl.band||'ground',
+          ...(tpl.platoons?{platoons:tpl.platoons}:{}),
+          force:entry.def.id,
+          stance:tpl.stance||'engage',
+          ...(entry.def.team===0?{ally:true,ward:true}:{})
+        }
+      };
+      if(groundForceSpawnOne(item,'breakout',false))spawnedCount++;
+    }
+  }
+  if(spawnedCount>0){
+    if(groundScriptState&&typeof groundScriptSnapshot==='function')groundScriptSnapshot();
+    if(typeof groundUpdateSight==='function')groundUpdateSight();
+    if(typeof buildRoster==='function')buildRoster();
+    if(typeof updateRoster==='function')updateRoster();
+  }
+  const targetZone=groundForceBreakoutTarget(entry,entry.def.team,site,pockets);
+  if(targetZone&&typeof npcGroundForceOrder==='function'){
+    npcGroundForceOrder(entry.def.id,{type:'seize',zone:targetZone});
+  }
+  groundForceState.log.push({
+    t:+groundForceNow().toFixed(1),
+    reason:'breakout',
+    force:entry.def.id,
+    team:entry.def.team,
+    site:site.id,
+    target:targetZone,
+    count:spawnedCount
+  });
+  return spawnedCount;
+}
+
+/* 降伏（輪の中の自陣拠点がなくなったとき、控えだけを兵力から引く）。 */
+function groundForceSurrenderText(entry,troops){
+  const man=Math.max(.1,Math.round(troops/1000)/10).toFixed(1);
+  const label=entry.def.surrenderLabel||(entry.def.team===1&&entry.def.id==='enemyMain'?'市街の敵主力':entry.def.name);
+  return `${label}、約${man}万が降伏`;
+}
+function groundForceTriggerSurrender(entry){
+  if(!entry||entry.hasSurrendered)return 0;
+  const troops=groundForceLedgerSurrender(entry);
+  entry.inPocket=false;
+  entry.pocketComp=null;
+  entry.pocketSites=[];
+  const text=troops>0?groundForceSurrenderText(entry,troops):null;
+  if(text&&typeof logEvent==='function')logEvent('リコ軍曹',text);
+  groundForceState.log.push({
+    t:+groundForceNow().toFixed(1),
+    reason:'surrender',
+    force:entry.def.id,
+    team:entry.def.team,
+    troops,
+    text
+  });
+  return troops;
+}
+
+function groundForceEncirclementStep(forceNow=false){
+  const st=groundForceState;
+  if(!st)return;
+  const pockets=groundForceUpdatePockets(forceNow);
+  if(!pockets)return;
+  const graph=st.supplyCache;
+  if(!graph)return;
+  const now=groundForceNow();
+  for(const entry of st.list){
+    if(entry.def.approach||entry.hasSurrendered)continue;
+    const loc=groundForceLocate(entry,graph,pockets);
+    if(!loc)continue;
+    if(loc.pocket){
+      entry.inPocket=true;
+      entry.pocketComp=loc.pocket.compId;
+      entry.pocketSites=loc.pocket.sites.slice();
+      entry.surrenderSince=null;
+      if(loc.pocket.sites.length===1&&entry.breakoutCount===0){
+        if(entry.breakoutSince==null)entry.breakoutSince=now;
+        if(now-entry.breakoutSince+1e-8>=(op.groundPocketConfirmSec??GROUND_POCKET_CONFIRM_SEC))groundForceTriggerBreakout(entry,loc.pocket,pockets);
+      }else entry.breakoutSince=null;
+    }else if(loc.compId!==null){
+      entry.inPocket=false;
+      entry.pocketComp=null;
+      entry.pocketSites=[];
+      entry.breakoutSince=null;entry.surrenderSince=null;
+    }else{
+      const tg=graph.teams[entry.def.team];
+      const noSitesLeft=tg.hqComp===null&&tg.siteComp.size===0;
+      entry.breakoutSince=null;
+      if(entry.inPocket||noSitesLeft){
+        if(entry.surrenderSince==null)entry.surrenderSince=now;
+        if(now-entry.surrenderSince+1e-8>=(op.groundPocketConfirmSec??GROUND_POCKET_CONFIRM_SEC))groundForceTriggerSurrender(entry);
+      }else entry.surrenderSince=null;
+    }
+  }
+}
+
 function groundForceStep(forceNow=false){
   const st=groundForceState;
   if(!st)return;
   groundForceEnsureHomes();
+  groundForceEncirclementStep(forceNow);
   if(!st.queue.length)return;
-  if(!forceNow&&gameSec+1e-8<st.nextCheck)return;
-  st.nextCheck=gameSec+1;
+  const now=groundForceNow();
+  if(!forceNow&&now+1e-8<st.nextCheck)return;
+  st.nextCheck=now+1;
   let spawned=false;
   const remain=[];
   for(const item of st.queue){
-    if(gameSec+1e-8<item.due){remain.push(item);continue;}
-    if(groundForceSpawnOne(item,'respawn'))spawned=true;
+    const entry=st.byId.get(item.force);
+    if(entry?.hasSurrendered)continue;
+    if(now+1e-8<item.due){remain.push(item);continue;}
+    if(groundForceSpawnOne(item,'respawn',true))spawned=true;
     else remain.push(item);
   }
   st.queue=remain;
   if(spawned){
-    if(groundScriptState)groundScriptSnapshot();
-    groundUpdateSight();buildRoster();updateRoster();
+    if(groundScriptState&&typeof groundScriptSnapshot==='function')groundScriptSnapshot();
+    if(typeof groundUpdateSight==='function')groundUpdateSight();
+    if(typeof buildRoster==='function')buildRoster();
+    if(typeof updateRoster==='function')updateRoster();
   }
 }
 function groundForceSurge(spec){
@@ -547,11 +1020,11 @@ function groundForceSurge(spec){
   if(!st||!spec?.force)return;
   groundForceEnsureHomes();
   const entry=st.byId.get(spec.force);
-  if(!entry)return;
+  if(!entry||entry.hasSurrendered)return;
   if(spec.rushQueue||(!spec.units?.length&&!spec.order)){
     for(const item of st.queue){
       if(item.force!==spec.force)continue;
-      item.due=gameSec;
+      item.due=groundForceNow();
       if(spec.approach)item.approach=spec.approach;
     }
     groundForceStep(true);
@@ -559,25 +1032,27 @@ function groundForceSurge(spec){
   if(spec.units?.length){
     let spawned=false;
     for(const u of spec.units){
-      if(groundForceReserveCount(entry)<1)break;
+      if(groundForceReserve(entry)<1)break;
       const dup=fleets.some(f=>f.force===spec.force&&f.alive&&f.hpPool>0&&!f.groundExited&&f.name===u.name);
       if(dup)continue;
       const approach=spec.approach||entry.def.approach||null;
       const item={
         force:spec.force,
         team:entry.def.team,
-        due:gameSec,
+        due:groundForceNow(),
         lostPos:null,
         approach,
         inheritGroup:null,
         spec:{...u,force:spec.force,...(entry.def.team===0?{ally:true,ward:true,stance:'engage'}:{})}
       };
-      if(groundForceSpawnOne(item,'surge'))spawned=true;
-      else st.queue.push(item);
+      if(groundForceSpawnOne(item,'surge',false))spawned=true;
+      else groundForceLedgerEnqueue(entry,item);
     }
     if(spawned){
-      if(groundScriptState)groundScriptSnapshot();
-      groundUpdateSight();buildRoster();updateRoster();
+      if(groundScriptState&&typeof groundScriptSnapshot==='function')groundScriptSnapshot();
+      if(typeof groundUpdateSight==='function')groundUpdateSight();
+      if(typeof buildRoster==='function')buildRoster();
+      if(typeof updateRoster==='function')updateRoster();
     }
   }
   if(spec.order&&typeof npcGroundForceOrder==='function'){
@@ -591,11 +1066,10 @@ function groundForceStatus(){
   if(!groundForceState||groundForceState.op!==op)return [];
   return groundForceState.list.map(entry=>{
     const d=entry.def;
-    let onBoard=0,seen=entry.seen;
+    let seen=entry.seen;
     for(const f of fleets){
       if(f.force!==d.id)continue;
       if(d.team===1&&f.everSeen)seen=true;
-      if(f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundApproach&&!f.groundDrone&&!f.groundConvoy)onBoard++;
     }
     if(seen)entry.seen=true;
     return {
@@ -603,9 +1077,16 @@ function groundForceStatus(){
       team:d.team,
       name:d.name,
       echelon:d.echelon,
-      troops:d.troops,
-      left:Math.max(0,d.troops-entry.lost*GROUND_COMPANY_TROOPS),
-      onBoard,
+      troops:entry.troops,
+      lost:entry.lost,
+      surrendered:entry.surrendered,
+      left:groundForceLeft(entry),
+      onBoard:entry.onBoard,
+      queued:entry.queued,
+      reserve:groundForceReserve(entry),
+      inPocket:entry.inPocket,
+      breakoutCount:entry.breakoutCount,
+      hasSurrendered:entry.hasSurrendered,
       seen
     };
   });
