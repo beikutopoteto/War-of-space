@@ -1,5 +1,6 @@
 """Extract OSM water, land cover and roads for the Baghdad board."""
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 from urllib.parse import urlencode
@@ -48,6 +49,7 @@ def extract(pbf, parts):
     west, south = lonlat(-2, -2)
     east, north = lonlat(SIZE + 2, SIZE + 2)
     elements = {part: [] for part in parts}
+    building_cells = Counter()
 
     def geometry(nodes):
         return [{'lon': n.lon, 'lat': n.lat} for n in nodes if n.location.valid()]
@@ -58,6 +60,18 @@ def extract(pbf, parts):
     class Extractor(osmium.SimpleHandler):
         def way(self, way):
             highway = way.tags.get('highway')
+            if 'towns' in elements:
+                if way.is_closed() and way.tags.get('building') not in (None, 'no'):
+                    nodes = geometry(way.nodes)
+                    if len(nodes) >= 4 and nearby(nodes):
+                        x, y = project(sum(n['lon'] for n in nodes[:-1]) / (len(nodes) - 1),
+                                       sum(n['lat'] for n in nodes[:-1]) / (len(nodes) - 1))
+                        building_cells[int(x // .5), int(y // .5)] += 1
+                if highway in ('proposed', 'construction'):
+                    points = geometry(way.nodes)
+                    if nearby(points):
+                        elements['towns'].append(dict(type='way', id=way.id,
+                                                      tags=dict(way.tags), geometry=points))
             crossing = highway in APPROACH_HIGHWAYS and (
                 way.tags.get('bridge', 'no') != 'no' or way.tags.get('ford', 'no') != 'no')
             if 'roads' in elements and (highway in ROAD_HIGHWAYS or highway in APPROACH_HIGHWAYS):
@@ -79,6 +93,11 @@ def extract(pbf, parts):
                                                   tags=dict(way.tags), geometry=points))
 
         def node(self, node):
+            if 'towns' in elements and node.tags.get('place') in (
+                    'city', 'town', 'village', 'hamlet', 'suburb', 'neighbourhood'):
+                point = dict(lon=node.lon, lat=node.lat)
+                if nearby([point]):
+                    elements['towns'].append(dict(type='node', id=node.id, tags=dict(node.tags), **point))
             if 'roads' in elements and (node.tags.get('ford', 'no') != 'no' or
                                         node.tags.get('highway') == 'ford'):
                 point = dict(id=node.id, lon=node.lon, lat=node.lat)
@@ -86,7 +105,7 @@ def extract(pbf, parts):
                     elements['roads'].append(dict(id=node.id, tags=dict(node.tags), geometry=[point]))
 
         def area(self, area):
-            if not {'water', 'cover'}.intersection(elements):
+            if not {'water', 'cover', 'towns'}.intersection(elements):
                 return
             tags = dict(area.tags)
             natural, landuse = tags.get('natural'), tags.get('landuse')
@@ -94,6 +113,8 @@ def extract(pbf, parts):
                 part = 'water'
             elif natural == 'wood' or landuse in ('farmland', 'orchard', 'forest'):
                 part = 'cover'
+            elif landuse in ('residential', 'commercial', 'industrial') or tags.get('aeroway') == 'aerodrome':
+                part = 'towns'
             else:
                 return
             if part not in elements:
@@ -114,8 +135,10 @@ def extract(pbf, parts):
     for part, features in elements.items():
         if not features:
             raise RuntimeError(f'Empty PBF extract for {part}')
-        write(part, dict(elements=features, osm3s=dict(timestamp_osm_base=timestamp),
-                         source='Geofabrik Iraq PBF'))
+        payload = dict(elements=features, osm3s=dict(timestamp_osm_base=timestamp), source='Geofabrik Iraq PBF')
+        if part == 'towns':
+            payload['buildingCells500m'] = [[x, y, n] for (x, y), n in sorted(building_cells.items())]
+        write(part, payload)
 
 
 if __name__ == '__main__':
@@ -126,9 +149,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     DATA.mkdir(exist_ok=True)
     parts = args.parts or SELECTORS
-    allowed = (*SELECTORS, 'roads') if args.pbf else SELECTORS
+    allowed = (*SELECTORS, 'roads', 'towns') if args.pbf else SELECTORS
     if any(part not in allowed for part in parts):
-        parser.error('PART must be channels, water or cover (roads requires --pbf)')
+        parser.error('PART must be channels, water or cover (roads and towns require --pbf)')
     if args.pbf:
         extract(args.pbf, parts)
     else:

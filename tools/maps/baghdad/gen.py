@@ -14,6 +14,7 @@ from shapely.ops import linemerge, polygonize, split
 
 from geo import CELL_KM, DATA, HERE, KX, KY, LAT0, LON0, OUT, SIZE, lonlat, project
 from roads import build_roads, road_report
+from towns import build_towns
 
 BOARD = box(0, 0, SIZE, SIZE)
 WATER_EXTENT = BOARD.buffer(1, join_style='mitre')
@@ -377,6 +378,8 @@ def emit(data, cells):
   for(const [,kind,count] of cellsRle.matchAll(/([PDSM])(\d*)/g)){{
    for(let i=0,n=Number(count||1);i<n;i++)cells.push(kinds[kind]);
   }}
+  const districts=new Map(objects.districts.map(d=>[d.id,d.polygon]));
+  for(const s of objects.settlements)if(s.district)Object.defineProperty(s,'clip',{{value:districts.get(s.district)}});
   return {{meta,height,water,display,scenery,surface,objects,sites,terrain:{{cols,rows,cells}}}};
  }}
 }})();
@@ -408,6 +411,7 @@ def main():
                                  x='(lon - 43.85) * 93.03', y='(lat - 32.98) * 110.57'),
                      widthKm=SIZE, heightKm=SIZE, cellKm=CELL_KM, terrainTypes=['沖積平野（氾濫原）'],
                      elevationExaggeration=3, seed=29201, seaLevelM=0,
+                     townPattern='中東の大都市圏。地区の盤目を中心に、北の旧街道沿いは自然都市・道沿い。',
                      sources=['© OpenStreetMap contributors (ODbL): ' + ', '.join(epochs),
                               'AWS Terrain Tiles Terrarium z12', 'Esri World Imagery z12']),
         'height': dict(grid=height, baseM=35, noiseM=0, points=[]),
@@ -416,7 +420,8 @@ def main():
         # Keep the existing shoreline spline off the texture. The inland water mask is empty.
         'scenery': dict(marginKm=SCENERY_MARGIN_KM, meshStepKm=2, surfaceBlendKm=.6, fieldPlots='random',
                         coast=[[0, -SCENERY_MARGIN_KM - 2], [SIZE, -SCENERY_MARGIN_KM - 2]],
-                        settlements=[], roads=[], farRidges=[]),
+                        settlements=[], roads=[], farRidges=[],
+                        townRules=dict(roadCleanup=True, industrialBlocks=True)),
         'surface': surface,
         'objects': dict(
             forest=dict(type='森林', kind='palm', species=['ナツメヤシ等'], count=round(sum(Polygon(r).area for r in woods) * 90),
@@ -428,6 +433,7 @@ def main():
             settlements=[], districts=[], roads=roads, bridges=bridges, fords=fords),
         'sites': [],
     }
+    towns = build_towns(data['objects'], water, surface, read_osm('towns'), areas, rings_for)
     report = road_report(roads, bridges, fords)
     report['bankFitKm'] = shifted
     report['shape'] = shape
@@ -437,6 +443,7 @@ def main():
         if not report['mainRoadOutlets'].get(name):
             raise ValueError(f'{name} does not reach the board edge')
     emit(data, cells)
+    (OUT / 'town-source.json').write_text(json.dumps(towns, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     (OUT / 'roads-check.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print('Road network:', {key: value for key, value in report.items() if key != 'shape'})
     edge = SCENERY_HEIGHT_BLEND_KM

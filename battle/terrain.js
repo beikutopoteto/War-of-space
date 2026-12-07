@@ -1570,7 +1570,8 @@ for(const [spec,t] of townLayouts){const id=spec.site||spec.id;
   for(const [key,list] of Object.entries(groups)){const mesh=new THREE.InstancedMesh(buildingGeos[key],buildingMaterial,list.length),dummy=new THREE.Object3D(),tint=new THREE.Color();
    list.forEach((p,i)=>{const {x,y,ang,hw,hd}=p.b,base=elevation(x,y)+.02,h=buildingHeights[key]*p.s*p.vertical,c=Math.abs(Math.cos(ang)),s=Math.abs(Math.sin(ang)),ex=c*hw+s*hd,ez=s*hw+c*hd;
     dummy.position.set(toX(x),base,toZ(y));dummy.rotation.set(0,ang,0);dummy.scale.set(p.s,p.s*p.vertical,p.s);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
-    if(p.tint!==undefined)mesh.setColorAt(i,tint.setHex(p.tint));
+    // 材質を全部の建物で共有するので、色味のない建物も白（色を変えない）で色を持たせる。混ざると r128 は描画で落ちる（2026-12-07、baghdad で発覚）
+    mesh.setColorAt(i,tint.setHex(p.tint??0xffffff));
     if(!spec.sceneryOnly)groundBuildings.push({minX:(toX(x)-ex)*GROUND_SCALE,maxX:(toX(x)+ex)*GROUND_SCALE,minZ:(toZ(y)-ez)*GROUND_SCALE,maxZ:(toZ(y)+ez)*GROUND_SCALE,bottom:base*GROUND_SCALE,top:(base+h)*GROUND_SCALE,x:toX(x)*GROUND_SCALE,z:toZ(y)*GROUND_SCALE,ang,w:hw*2*GROUND_SCALE,d:hd*2*GROUND_SCALE,key,settlement:p.zone??id,damage:0});
    });mesh.userData={groundObject:kind,settlement:id};mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);
   }
