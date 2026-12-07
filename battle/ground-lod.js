@@ -4,7 +4,7 @@
 const GROUND_LOD_PX=8;        // 仮: 景色の物の高さがこの画素より小さく見えたら簡単な形
 const GROUND_LOD_UNIT_PX=4;   // 仮: 部隊の模型は目印なので、もっと小さくなってから
 const GROUND_LOD_CELL=16;     // 景色を分ける升の一辺（world）
-const GROUND_LOD_OBJECTS=new Set(['forest','townPalms','sceneryPalms','buildings','parkTrees','sceneryCranes']);
+const GROUND_LOD_OBJECTS=new Set(['forest','townPalms','sceneryPalms','buildings','parkTrees','sceneryCranes','detailVegetation']);
 const groundLodFar=new Map();       // grid divisions → WeakMap(position attribute → simple geometry); wrappers share the attribute
 const GROUND_LOD_DIV={scenery:6,units:10};   // 仮: 景色は最大の辺を6升、模型は形を残すため10升
 let groundLod={cells:[],units:true};
@@ -27,6 +27,10 @@ const GROUND_LOD_SHAPES={
     const g=new THREE.OctahedronGeometry(.5,0);g.scale(1,.95,1);g.translate(0,.85,0);
     return groundJoin([tone(g,OT.broad)]);
   },
+  detailPalm:()=>groundJoin(groundDetailPalm(true)),
+  detailBroad:()=>groundJoin([tone(at(new THREE.OctahedronGeometry(.56),0,.82,0),OT.broad)]),
+  detailLowShrub:()=>groundJoin(groundDetailShrub(true)),
+  detailReeds:()=>groundJoin([new THREE.ConeGeometry(.07,.17,3,1,true)]),
 };
 
 /* Vertex clustering: snap every vertex to a grid of div cells across the largest side, average the snapped vertices,

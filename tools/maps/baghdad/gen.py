@@ -4,6 +4,7 @@ from itertools import groupby
 import json
 import math
 import re
+import subprocess
 
 import numpy as np
 from PIL import Image
@@ -17,6 +18,7 @@ from geo import CELL_KM, DATA, HERE, KX, KY, LAT0, LON0, OUT, SIZE, lonlat, proj
 from road_shape import river_bank
 from roads import build_roads, road_report
 from towns import build_towns
+from vegetation import build_vegetation
 
 BOARD = box(0, 0, SIZE, SIZE)
 WATER_EXTENT = BOARD.buffer(1, join_style='mitre')
@@ -372,7 +374,9 @@ def emit(data, cells):
  Object.defineProperty(window.WOS_TERRAIN,'baghdad',{enumerable:true,get(){return cached||(cached=create());}});
  function create(){
 """
-    fields = '\n'.join(f'  const {key}={js(value)};' for key, value in data.items())
+    def fields():
+        return '\n'.join(f'  const {key}={js(value)};' for key, value in data.items())
+
     body = rf"""
   // 地形セルの連長圧縮。南の行から、西→東。
   const cellsRle={js(''.join(runs))};
@@ -386,8 +390,16 @@ def emit(data, cells):
  }}
 }})();
 """
-    (HERE.parents[2] / 'data' / 'terrain' / 'baghdad.js').write_text(header + fields + body, encoding='utf-8')
     OUT.mkdir(exist_ok=True)
+    placement = json.loads(subprocess.run(
+        ['node', str(HERE / 'place-vegetation.cjs')], input=header + fields() + body,
+        cwd=HERE.parents[2], text=True, stdout=subprocess.PIPE, check=True).stdout)
+    data['scenery']['vegetation'] = placement.pop('vegetation')
+    for layer in ('shrubs', 'reeds'):
+        data['objects'][layer].pop('points')
+    (OUT / 'vegetation-check.json').write_text(json.dumps(placement, ensure_ascii=False, indent=2) + '\n',
+                                              encoding='utf-8')
+    (HERE.parents[2] / 'data' / 'terrain' / 'baghdad.js').write_text(header + fields() + body, encoding='utf-8')
     data['terrain'] = dict(cols=COLS, rows=ROWS, cells=cells.ravel().tolist())
     (OUT / 'design.json').write_text(js(data), encoding='utf-8')
 
@@ -463,6 +475,10 @@ def main():
     airport_roads(roads)
     if any(LineString(road['points']).intersects(new_airfields) for road in roads):
         raise ValueError('A map road intersects a new airfield')
+    vegetation = read_osm('vegetation')
+    build_vegetation(data, vegetation['elements'], BOARD, DRY_ZONE, areas, points, rings_for)
+    data['meta']['sources'].append('© OpenStreetMap contributors (ODbL), vegetation: ' +
+                                   vegetation['osm3s']['timestamp_osm_base'])
     urban = union_all([Polygon(district['polygon']) for district in data['objects']['districts']
                        if district['kind'] == 'urban'])
     # Draw the arterial surface at the same detail as the streets at the T junctions.

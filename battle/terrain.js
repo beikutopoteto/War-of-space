@@ -1735,6 +1735,52 @@ function groundPlaceAirfieldBuildings(buildings,material,world,elevation,toX,toZ
  }
 }
 
+
+// Decorative vegetation baked against the final town plan by tools/maps/baghdad.
+function groundDetailVegetation(spec,world,elevation,toX,toZ){
+ const dummy=new THREE.Object3D(),tint=new THREE.Color();
+ const random=townRng(29251),colors=[0x737e58,0x9da26f,0x869064,0x8e805f,0x778c78];
+ for(const [kind,items] of Object.entries(spec.plants)){
+  const geo=groundShapeGeo(kind);
+  const mesh=new THREE.InstancedMesh(geo,
+   new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:!!geo.attributes.color}),items.length);
+  mesh.userData.groundObject='detailVegetation';mesh.receiveShadow=true;
+  for(const [i,[mx,my,ms,angle]] of items.entries()){
+   const x=mx/10000,y=my/10000,s=ms/10000,rot=angle/100;
+   const shrub=kind==='detailLowShrub';
+   const h=shrub?s*(.48+.28*random()):s;
+   const lift=kind==='detailReeds'?.078*s:0;
+   const color=shrub?colors[i%colors.length]:kind==='detailReeds'?0xb2aa63:0xffffff;
+   dummy.position.set(toX(x),elevation(x,y)+lift,toZ(y));
+   dummy.rotation.set(0,rot,0);dummy.scale.set(s,h,s);dummy.updateMatrix();
+   mesh.setMatrixAt(i,dummy.matrix);
+   mesh.setColorAt(i,tint.setHex(color).multiplyScalar(.82+random()*.18));
+  }
+  world.add(mesh);
+ }
+}
+
+const FIELD_PLOT_COLORS=['#a99e70','#8c9968','#b1aa78','#948c68','#7f8e5e','#b9ab80'],FIELD_PLOT_BLOCK_KM=3;
+// The board generator uses the same parcel edges for the short windbreaks.
+function groundFieldPlots(d,startTile,plot,endTile){
+ const rng=townRng(d.meta.seed+7),B=FIELD_PLOT_BLOCK_KM,R=B*.75,fields=d.surface.filter(s=>s.type==='field'&&!s.cellPalette);
+ const xs=fields.flatMap(s=>s.polygon.map(p=>p[0])),ys=fields.flatMap(s=>s.polygon.map(p=>p[1]));
+ const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ for(let by=Math.floor(y0/B)*B;by<y1;by+=B)for(let bx=Math.floor(x0/B)*B;bx<x1;bx+=B){
+  const angle=rng()<.5?0:(rng()-.5)*1.2,width=.12+rng()*.35,depth=.35+rng()*.8;
+  startTile(bx,by,B,angle);
+  for(let v=-R;v<R;){
+   const dv=depth*(.7+rng()*.6);
+   for(let u=-R;u<R;){
+    const du=width*(.6+rng()*.9),color=Math.floor(rng()*FIELD_PLOT_COLORS.length);
+    plot(u,v,du,dv,color);u+=du;
+   }
+   v+=dv;
+  }
+  endTile();
+ }
+}
+
 function groundSetup(id){
   groundTerrainId=id||null;groundDimensionCache=null;
   if(id){rebuildGroundRuleSet();groundSetupCoordinates();}
@@ -1807,7 +1853,7 @@ function groundSetup(id){
   for(const t of townList)for(const p of [...t.buildings,...t.facilities]){const b=p.b,ex=Math.abs(b.u[0])*b.hw+Math.abs(b.v[0])*b.hd,ey=Math.abs(b.u[1])*b.hw+Math.abs(b.v[1])*b.hd;
    for(let ix=Math.floor((b.x-ex-1)/.5);ix<=Math.floor((b.x+ex+1)/.5);ix++)for(let iy=Math.floor((b.y-ey-1)/.5);iy<=Math.floor((b.y+ey+1)/.5);iy++){const key=ix*65536+iy;let list=vegetationBins.get(key);if(!list)vegetationBins.set(key,list=[]);list.push(b);}
   }
-  function nearTownBuilding(x,y,radius){for(const b of vegetationBins.get(Math.floor(x/.5)*65536+Math.floor(y/.5))||[]){const dx=x-b.x,dy=y-b.y,u=dx*b.u[0]+dy*b.u[1],v=dx*b.v[0]+dy*b.v[1];if(Math.hypot(Math.max(0,Math.abs(u)-b.hw),Math.max(0,Math.abs(v)-b.hd))<=radius+.05)return true;}return false;}
+  function nearTownBuilding(x,y,radius,padding=.05){for(const b of vegetationBins.get(Math.floor(x/.5)*65536+Math.floor(y/.5))||[]){const dx=x-b.x,dy=y-b.y,u=dx*b.u[0]+dy*b.u[1],v=dx*b.v[0]+dy*b.v[1];if(Math.hypot(Math.max(0,Math.abs(u)-b.hw),Math.max(0,Math.abs(v)-b.hd))<=radius+padding)return true;}return false;}
   const SURF={art:'#e2d7b8',col:'#c9c2b0',loc:'#cfc29f'},EDGE={art:'#5d594c',col:'#6c665a',loc:'#8a7a5a'},RANK={loc:0,col:1,art:2},FADE=.1;
   function roadWidth(t,r,surface){
    if(r.widthKm!=null)return r.widthKm+(surface?0:r.edgeKm??.012);
@@ -1924,35 +1970,26 @@ function featherSurface(ctx,surface,scale){
 // 畑の区画（ユーザー決定 2026-12-07「B案の畑…今後のルールにも」）: 盤の設定 scenery.fieldPlots='random' の盤は、
 // 3 km 四方ごとに畑の幅・奥行きと向き（半分は傾ける）を変え、6色から色をランダムに選ぶ。碁盤の目に見せない。
 // 乱数は盤の seed から決まるので、開くたびに同じ形になる。今ある盤（fieldPlots なし）は前の模様のまま。
-const FIELD_PLOT_COLORS=['#a99e70','#8c9968','#b1aa78','#948c68','#7f8e5e','#b9ab80'],FIELD_PLOT_BLOCK_KM=3;
-// 畑の縁の明暗（ユーザー決定 2026-12-07: 窪んだ畑、影は見本の4割の濃さ）
+// 畑の縁の明暗。窪んだ畑、影は見本の4割の濃さ。
 const FIELD_PLOT_SHADE='rgba(30,26,12,.12)',FIELD_PLOT_LIGHT='rgba(255,248,215,.22)';
-// 模様は盤全体に一度だけ描き（畑の輪郭ごとに描き直すと、数十万回の塗りで盤を開くのが遅くなった 2026-12-07）、各畑の輪郭で切り抜いて貼る。
 let fieldPlotLayer=null;
 function drawRandomFieldPlots(ctx,surface,scale){
  if(!fieldPlotLayer){
-  const rng=townRng(d.meta.seed+7),B=FIELD_PLOT_BLOCK_KM,R=B*.75,fields=d.surface.filter(s=>s.type==='field'&&!s.cellPalette);
-  const xs=fields.flatMap(s=>s.polygon.map(p=>p[0])),ys=fields.flatMap(s=>s.polygon.map(p=>p[1]));
-  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
   fieldPlotLayer=document.createElement('canvas');fieldPlotLayer.width=ctx.canvas.width;fieldPlotLayer.height=ctx.canvas.height;
   const g=fieldPlotLayer.getContext('2d');
-  for(let by=Math.floor(y0/B)*B;by<y1;by+=B)for(let bx=Math.floor(x0/B)*B;bx<x1;bx+=B){
-   const angle=rng()<.5?0:(rng()-.5)*1.2,width=.12+rng()*.35,depth=.35+rng()*.8;
+  groundFieldPlots(d,(bx,by,B,angle)=>{
    g.save();g.beginPath();g.rect(px(bx,scale),py(by+B,scale),B*scale,B*scale);g.clip();
    g.translate(px(bx+B/2,scale),py(by+B/2,scale));g.rotate(angle);
-   for(let v=-R;v<R;){const dv=depth*(.7+rng()*.6);
-    for(let u=-R;u<R;){const du=width*(.6+rng()*.9),X=u*scale,Y=v*scale,W2=du*scale+.6,H2=dv*scale+.6,e=Math.max(.7,Math.min(1.3,Math.min(W2,H2)*.18));
-     g.fillStyle=FIELD_PLOT_COLORS[Math.floor(rng()*FIELD_PLOT_COLORS.length)];g.fillRect(X,Y,W2,H2);
-     // 畦に囲まれて窪んだ畑（水盤かんがい）: 光の来る北西側の内縁は畦の影、南東側の内縁は光を受けて明るい
-     g.fillStyle=FIELD_PLOT_SHADE;g.fillRect(X,Y,W2,e);g.fillRect(X,Y,e,H2);
-     g.fillStyle=FIELD_PLOT_LIGHT;g.fillRect(X,Y+H2-e,W2,e);g.fillRect(X+W2-e,Y,e,H2);
-     u+=du;}
-    v+=dv;}
-   g.restore();
-  }
+  },(u,v,du,dv,color)=>{
+   const X=u*scale,Y=v*scale,W2=du*scale+.6,H2=dv*scale+.6,e=Math.max(.7,Math.min(1.3,Math.min(W2,H2)*.18));
+   g.fillStyle=FIELD_PLOT_COLORS[color];g.fillRect(X,Y,W2,H2);
+   g.fillStyle=FIELD_PLOT_SHADE;g.fillRect(X,Y,W2,e);g.fillRect(X,Y,e,H2);
+   g.fillStyle=FIELD_PLOT_LIGHT;g.fillRect(X,Y+H2-e,W2,e);g.fillRect(X+W2-e,Y,e,H2);
+  },()=>g.restore());
  }
  ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(fieldPlotLayer,0,0);ctx.restore();
 }
+
 const blendKm=scenery?.surfaceBlendKm,cellSurfaces=blendKm?d.surface.filter(s=>s.cellPalette):d.surface;
 for(let row=0;row<d.terrain.rows;row++)for(let col=0;col<d.terrain.cols;col++){
  const type=d.terrain.cells[row*d.terrain.cols+col];if(!type)continue;
@@ -1984,9 +2021,23 @@ if(blendKm){
  }
  ctx.restore();
 }
+for(const lawn of scenery?.vegetation?.lawns??[]){
+ polyPath(ctx,lawn,scale);ctx.fillStyle='#819467';ctx.fill();
+}
 for(const field of airfields){
  polyPath(ctx,field.boundary,scale);ctx.fillStyle='#c9bc9e';ctx.fill();
 }
+ // Baked canopy colour reaches the same coordinates as the trees and also fills gaps between homes.
+ const greens=scenery?.vegetation?.ground;
+ for(const [i,dots] of (greens??[]).entries()){
+  ctx.beginPath();
+  for(let j=0;j<dots.length;j+=3){
+   const x=px(dots[j]/10000,scale),y=py(dots[j+1]/10000,scale),r=dots[j+2]/10000*scale;
+   ctx.moveTo(x+r,y);ctx.ellipse(x,y,r,r*.8,0,0,Math.PI*2);
+  }
+  ctx.fillStyle=['#59694b','#687552','#777956'][i];ctx.fill();
+ }
+
 // 盤外まで広い盤は小さな点描を繰り返し使い、全面サイズのキャンバスでの多数の描画を避ける。
 const noisePalette=['rgba(58,79,47,.12)','rgba(230,218,164,.15)','rgba(74,68,43,.09)'];
 function textureNoise(target,w,h,count){
@@ -2420,7 +2471,12 @@ function populateShrubs(){
  mesh.count=lobes;shadow.count=plants;mesh.userData.groundObject='shrubLobes';shadow.userData.groundObject='shrubs';if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=true;mesh.receiveShadow=true;world.add(shadow);world.add(mesh)
 }
 
-populateReeds();populateForest();populateShrubs();
+if(scenery?.vegetation){
+ populateForest();
+ groundDetailVegetation(scenery.vegetation,world,renderElevation,toX,toZ);
+}else{
+ populateReeds();populateForest();populateShrubs();
+}
 // 町ごとに路面1枚・ふち1枚。幹線の腕も重ね、路面を全てのふちより上へ置く。
 // 帯は奥行きを書かない（ユーザー 2026-11-16「傾けると幹線道路の陣営の色が消える」: 帯の奥行きが、上に重ねる陣営の色と視界の霧を隠していた）。
 // 半透明の組で、地面（renderOrder -3）のすぐあと、ほかの全て（攻撃の円など 0、霧 3、陣営の色 4）の前に描く。

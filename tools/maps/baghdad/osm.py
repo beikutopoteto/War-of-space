@@ -1,4 +1,4 @@
-"""Extract OSM water, land cover, roads and aeroways for the Baghdad board."""
+"""Extract OSM water, land cover, roads, aeroways and vegetation for Baghdad."""
 import argparse
 from collections import Counter
 import json
@@ -68,6 +68,11 @@ def extract(pbf, parts):
 
     class Extractor(osmium.SimpleHandler):
         def way(self, way):
+            if 'vegetation' in elements and way.tags.get('natural') == 'tree_row':
+                points = geometry(way.nodes)
+                if nearby(points):
+                    elements['vegetation'].append(dict(type='way', id=way.id,
+                                                       tags=dict(way.tags), geometry=points))
             if 'aeroway' in elements:
                 kind = way.tags.get('aeroway') or ('military' if way.tags.get('landuse') == 'military' else None)
                 if kind in AEROWAY_KINDS:
@@ -131,7 +136,7 @@ def extract(pbf, parts):
                     elements['roads'].append(dict(id=node.id, tags=dict(node.tags), geometry=[point]))
 
         def area(self, area):
-            if not {'water', 'cover', 'towns'}.intersection(elements):
+            if not {'water', 'cover', 'towns', 'vegetation'}.intersection(elements):
                 return
             tags = dict(area.tags)
             natural, landuse = tags.get('natural'), tags.get('landuse')
@@ -142,8 +147,12 @@ def extract(pbf, parts):
             elif landuse in ('residential', 'commercial', 'industrial') or tags.get('aeroway') == 'aerodrome':
                 part = 'towns'
             else:
-                return
-            if part not in elements:
+                part = None
+            selected = [part] if part in elements else []
+            if 'vegetation' in elements and (tags.get('leisure') == 'park' or
+                    natural in ('scrub', 'wetland') or landuse in ('grass', 'orchard', 'farmland')):
+                selected.append('vegetation')
+            if not selected:
                 return
             rings = list(area.outer_rings())
             outlines = [geometry(ring) for ring in rings]
@@ -153,7 +162,8 @@ def extract(pbf, parts):
             for ring, points in zip(rings, outlines):
                 members.append(dict(role='outer', geometry=points))
                 members.extend(dict(role='inner', geometry=geometry(inner)) for inner in area.inner_rings(ring))
-            elements[part].append(dict(type='relation', id=area.orig_id(), tags=tags, members=members))
+            for part in selected:
+                elements[part].append(dict(type='relation', id=area.orig_id(), tags=tags, members=members))
 
     header = osmium.io.Reader(str(pbf)).header()
     timestamp = header.get('osmosis_replication_timestamp') or pbf.name
@@ -180,9 +190,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     DATA.mkdir(exist_ok=True)
     parts = args.parts or SELECTORS
-    allowed = (*SELECTORS, 'roads', 'towns', 'aeroway') if args.pbf else SELECTORS
+    allowed = (*SELECTORS, 'roads', 'towns', 'aeroway', 'vegetation') if args.pbf else SELECTORS
     if any(part not in allowed for part in parts):
-        parser.error('PART must be channels, water or cover (roads, towns and aeroway require --pbf)')
+        parser.error('PART must be channels, water or cover (roads, towns, aeroway and vegetation require --pbf)')
     if args.pbf:
         extract(args.pbf, parts)
     else:

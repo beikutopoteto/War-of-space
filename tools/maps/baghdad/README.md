@@ -16,6 +16,7 @@ python3 hires.py --towns
 python3 osm.py --pbf data/iraq.osm.pbf roads
 python3 osm.py --pbf data/iraq.osm.pbf towns
 python3 osm.py --pbf data/iraq.osm.pbf aeroway
+python3 osm.py --pbf data/iraq.osm.pbf vegetation
 python3 gen.py
 python3 preview.py
 python3 preview.py --roads
@@ -28,7 +29,7 @@ node --check ../../../data/terrain/baghdad.js
 - `geo.py` が取得・変換・図で共通の座標式を定義する。`gen.py` は `data/terrain/baghdad.js`、`out/design.json` と道路接続の集計 `out/roads-check.json` を書き出す。`preview.py` は衛星画像に地形を重ねた `out/baghdad-overlay.png`、`--roads` を付けると道路を重ねた `out/baghdad-roads-overlay.png` を作る。
 - `data/` と `out/` はローカル用。macOS の Python が証明書エラーを出す場合は、システムの CA ファイルがある環境で `SSL_CERT_FILE=/etc/ssl/cert.pem python3 hires.py` のように指定できる。
 
-`data/` に OSM の JSON 6点・標高格子・衛星モザイクが残っていれば、取得を省いて `python3 gen.py` から再開できる。旧市街の生活道路を含まない旧版の `osm-towns.json` は、既存の PBF から `osm.py --pbf data/iraq.osm.pbf towns` で作り直す。市街の重ね図は `out/design.json` と `out/town-source.json` を使う。`hires.py --towns` は市街の細部用のズーム13画像だけ取得し、地形の生成には影響しない。
+`data/` に OSM の JSON 7点・標高格子・衛星モザイクが残っていれば、取得を省いて `python3 gen.py` から再開できる。`vegetation` は公園・草地・農地・果樹園・低木地・湿地の面と既存の並木を抽出する。旧市街の生活道路を含まない旧版の `osm-towns.json` は、既存の PBF から `osm.py --pbf data/iraq.osm.pbf towns` で作り直す。市街の重ね図は `out/design.json` と `out/town-source.json` を使う。`hires.py --towns` は市街の細部用のズーム13画像だけ取得し、地形の生成には影響しない。
 
 ## 今回と同じ OSM スナップショットを使う
 
@@ -53,5 +54,7 @@ python3 osm.py --pbf data/iraq.osm.pbf aeroway
 ## 道路の確認
 
 リポジトリのルートから `node tools/maps/baghdad/check-roads.cjs`。既存の `terrain-check.cjs` の橋の位置検査を使い、さらに道路上とティグリス川上をゲームの車両通行判定で調べる。
+
+植生は `gen.py` が Node.js（`npm ci` で入る Three.js を使用）を呼び、最終配置した道路・建物と照合して焼き込む。種類別の本数、地区別の緑の割合、近景・遠景の三角形数は `out/vegetation-check.json` に出る。
 
 町の画面描画は `node tools/town-roads-check.cjs gulfWar3 baghdad`。町のデータ点検は `node tools/maps/baghdad/check-towns.cjs`。Node VM で既存の生成を実行し、棟数・形状の頂点・街路の短道と未接続端を数える。
