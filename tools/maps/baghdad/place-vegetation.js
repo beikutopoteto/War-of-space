@@ -1,10 +1,18 @@
 // Runs offline against the final roads, building footprints and forest instances from groundSetup.
 function planBaghdadVegetation(d,layouts,roadWidth,nearTownBuilding){
  const spec=d.scenery.vegetation,reeds=d.objects.reeds,shrubs=d.objects.shrubs,random=townRng(d.meta.seed+29251);
- const map=d.objects.roads.map(r=>({
-  pts:r.detailPoints??r.points,half:Math.max(r.widthKm??.178,r.joinWidthKm??0)/2+(r.edgeKm??.012)/2,
-  main:r.type!=='local',id:r.id
- }));
+ const map=d.objects.roads.flatMap(r=>{
+  const pts=r.detailPoints??r.points,edge=r.edgeKm??.012;
+  const road={pts,half:(Math.max(r.widthKm??.178,r.joinWidthKm??0)+edge)/2,main:r.type!=='local',id:r.id};
+  if(!r.detailContinuation)return [road];
+  const join=d.objects.roads.find(p=>p.id===r.detailContinuation);
+  let remaining=townLen(pts);
+  return pts.slice(1).map((b,i)=>{
+   const a=pts[i],t=THREE.MathUtils.smoothstep(remaining,0,r.taperKm);
+   remaining-=Math.hypot(b[0]-a[0],b[1]-a[1]);
+   return {...road,pts:[a,b],half:(join.widthKm+(r.widthKm-join.widthKm)*t+edge)/2};
+  });
+ });
  const local=[...layouts.values()].flatMap(t=>t.roads.map(r=>({
   pts:r.drawPoints??r.pts,half:roadWidth(t,r,false)/2,main:r.cls==='col'
  })));
@@ -28,9 +36,13 @@ function planBaghdadVegetation(d,layouts,roadWidth,nearTownBuilding){
   return (x,y)=>(bins.get(Math.floor(x)*65536+Math.floor(y))||[]).some(p=>groundInside(x,y,p));
  }
  const refinery=d.objects.settlements.find(s=>s.industrial).clip;
- const exclusions=[...d.water.ponds,...d.surface.filter(p=>p.type==='canal').map(p=>p.polygon),...spec.paving,...d.objects.forest.islands.map(p=>p.polygon),refinery];
- const blocked=polygonIndex(exclusions);
- const exclusionEdges=townStreetIndex(exclusions.map(p=>({pts:[...p,p[0]]})),.12);
+ const exclusions=[...d.water.ponds,...d.surface.filter(p=>p.type==='canal').map(p=>p.polygon),...d.objects.forest.islands.map(p=>p.polygon),refinery];
+ function exclusionCheck(paving){
+  const polygons=[...exclusions,...paving],blocked=polygonIndex(polygons);
+  const edges=townStreetIndex(polygons.map(p=>({pts:[...p,p[0]]})),.12);
+  return (x,y,r)=>blocked(x,y)||edges(x,y).some(s=>townSegDist(x,y,s.A,s.B)<r+.004);
+ }
+ const excluded=exclusionCheck(spec.paving),islandExcluded=exclusionCheck(spec.loopPaving);
  const airfields=d.display.airfields??[];
  const airfieldEdges=townStreetIndex(airfields.map(f=>({pts:[...f.boundary,f.boundary[0]]})),.12);
  const insideAirfield=polygonIndex(airfields.map(f=>f.boundary));
@@ -64,11 +76,10 @@ function planBaghdadVegetation(d,layouts,roadWidth,nearTownBuilding){
     blockBins.get(k).push(b);
    }
  }
- function clear(x,y,r,airport,extra){
+ function clear(x,y,r,airport,extra,loop=false){
   if(x<r||y<r||x>d.meta.widthKm-r||y>d.meta.heightKm-r||
-     !groundInside(x,y,d.display.board)||blocked(x,y)||
-     nearTownBuilding(x,y,r,.009)||
-     exclusionEdges(x,y).some(s=>townSegDist(x,y,s.A,s.B)<r+.004))return false;
+     !groundInside(x,y,d.display.board)||(loop?islandExcluded:excluded)(x,y,r)||
+     nearTownBuilding(x,y,r,.009))return false;
   if(groundNearbyRivers(x,y,d.water.rivers).some(g=>{
    const at=groundNearestRiverSegment(x,y,g);return at.dist<at.width/2+r+.008;
   }))return false;
@@ -87,26 +98,28 @@ function planBaghdadVegetation(d,layouts,roadWidth,nearTownBuilding){
  }
  const precise=n=>Math.round(n*10000)/10000;
  const shapeFor={palm:'detailPalm',broad:'detailBroad',reed:'detailReeds',shrub:'detailLowShrub'};
+ const roundShrub='baghdadShrub';
  const legacy={palm:'obPalm',broad:'obTreeBroad'};
  const triangleCount=g=>(g.index?.count??g.attributes.position.count)/3;
- const cost=Object.fromEntries([...Object.values(shapeFor),...Object.values(legacy)].map(shape=>{
+ const cost=Object.fromEntries([...Object.values(shapeFor),...Object.values(legacy),roundShrub].map(shape=>{
   const geo=groundShapeGeo(shape),far=groundLodGeometry(geo);
   return [shape,{near:triangleCount(geo),far:triangleCount(far)}];
  }));
- const plants={},groups={},placed=[],ground=[[],[],[]];
+ const plants={},groups={},placed=[],ground=[[],[],[],[]];
  let nearTriangles=0,farTriangles=0;
  // The work order allows approximately 262,000 additional triangles over 4h.
- const budget=260000;
+ const budget=261000;
  function add(x,y,kind,group,scale,townId){
   const tree=kind==='palm'||kind==='broad',loop=group==='airportLoop',park=group==='park'||group==='zawraa';
-  const airport=group.startsWith('airport'),shape=(park||airport&&!loop)&&tree?legacy[kind]:shapeFor[kind];
-  const s=precise(scale??(loop?(kind==='shrub'?.008+random()*.004:.013+random()*.005):
-   kind==='reed'?.15+random()*.08:kind==='shrub'?.020+random()*.022:
+  const airport=group.startsWith('airport'),rounded=kind==='shrub'&&(loop||group==='dry');
+  const shape=rounded?roundShrub:(park||airport&&!loop)&&tree?legacy[kind]:shapeFor[kind];
+  const s=precise(scale??(kind==='reed'?.15+random()*.08:kind==='shrub'?.020+random()*.022:
    park?.05+random()*.028:.075+random()*.03));
-  const r=(kind==='palm'?.84:kind==='broad'?.58:kind==='reed'?.07:1.22)*s;
+  const r=(kind==='palm'?.84:kind==='broad'?.58:kind==='reed'?.07:rounded?1.08:1.22)*s;
   x=precise(x);y=precise(y);
-  if(nearTriangles+cost[shape].near>budget||!clear(x,y,r,airport,loop?0:tree?.018:.011)||
-     nearby(plantBins,x,y).some(p=>Math.hypot(x-p.x,y-p.y)<r+p.r+.003))return false;
+  if(nearTriangles+cost[shape].near>budget||!clear(x,y,r,airport,loop?0:tree?.018:.011,loop)||
+     nearby(plantBins,x,y).some(p=>!((loop||group==='farm')&&p.group===group)&&
+       Math.hypot(x-p.x,y-p.y)<r+p.r+.003))return false;
   const rot=Math.round(random()*628);
   const plant={x,y,s,r,group,kind,townId};
   binPush(plantBins,x,y,plant);
@@ -123,13 +136,34 @@ function planBaghdadVegetation(d,layouts,roadWidth,nearTownBuilding){
    if(add(x,y,kind??type,group,scale)&&++count===limit)break;
   }
  }
- const treeLimits={zawraa:34,park:86,treeRow:22,airportRoad:58,airportLoop:4,'airport-baghdad':20};
+ const treeLimits={zawraa:34,park:86,treeRow:22,airportRoad:58,'airport-baghdad':20};
  for(const [group,points] of Object.entries(spec.trees))
   fromPoints(points,null,group,treeLimits[group]??7);
- const loop=d.objects.roads.find(r=>r.id==='ターミナル送迎ループ').points;
- const island=(shrubs.points.airportLoop||[]).sort((a,b)=>a[0]-b[0]);
- fromPoints(island.filter(([x,y])=>groundInside(x,y,loop)),'shrub','airportLoop',
-   9-(groups.airportLoop?.palm??0),.009);
+ const loop=d.objects.roads.find(r=>r.id==='ターミナル送迎ループ');
+ const rim=loop.points.slice(0,-1);
+ const inward=(loop.widthKm+loop.edgeKm)/2+.001;
+ // This clockwise loop has the island to the right of its mitered road strips.
+ const normals=rim.map(([x,y],i)=>{
+  const [a,b]=rim[(i+1)%rim.length],len=Math.hypot(a-x,b-y);
+  return [(b-y)/len,(x-a)/len];
+ });
+ const loopLawn=rim.map(([x,y],i)=>{
+  const [ax,ay]=normals[(i+rim.length-1)%rim.length],[bx,by]=normals[i];
+  const m=inward/(1+ax*bx+ay*by);
+  return [precise(x+m*(ax+bx)),precise(y+m*(ay+by))];
+ });
+ const [loopX,loopY]=rim[0];
+ const [tipX,tipY]=rim.reduce((tip,p)=>Math.hypot(p[0]-loopX,p[1]-loopY)>
+  Math.hypot(tip[0]-loopX,tip[1]-loopY)?p:tip);
+ const loopAxis=[[loopX,loopY],[tipX,tipY]],loopLength=townLen(loopAxis);
+ function plantIsland(kind,count,inset,offset,scale){
+  for(const p of townAlong(loopAxis,inset,(loopLength-2*inset)/(count-1),loopLength-inset+1e-8)){
+   const x=p.x-p.ty*offset,y=p.y+p.tx*offset;
+   if(groundInside(x,y,loopLawn))add(x,y,kind,'airportLoop',scale);
+  }
+ }
+ plantIsland('palm',8,.074,-.011,.015);
+ plantIsland('shrub',25,.060,.008,.011);
  fromPoints(reeds.points,'reed','bank',reeds.count);
  const shrubLimits={bank:48,airportRoad:35,'airport-baghdad':14};
  for(const [group,points] of Object.entries(shrubs.points))
@@ -149,17 +183,19 @@ function planBaghdadVegetation(d,layouts,roadWidth,nearTownBuilding){
   if(length<.13)return;
   const start=v+.03+random()*(h-.06-length),side=u+.019;
   const point=(a,b)=>[x+B/2+a*c-b*s,y+B/2-a*s-b*c];
-  const row=[];
-  for(let at=0;at<length;at+=.046){
-   const p=point(side+(random()-.5)*.009,start+at);
-   if(p[0]<x+.015||p[1]<y+.015||p[0]>x+B-.015||p[1]>y+B-.015||
-      !farms(...p)||urban(...p)||!clear(...p,.023,false,.018))return;
-   row.push(p);
+  const count=4+Math.floor(random()*3),step=.022;
+  const first=start+(length-(count-1)*step)/2;
+  const row=Array.from({length:count},(_,i)=>point(side,first+i*step).map(precise));
+  // Sample halfway between the trees too, to protect the continuous ground colour.
+  for(let i=0;i<2*count-1;i++){
+   const p=point(side,first+i*step/2);
+   if(p[0]<x+.026||p[1]<y+.026||p[0]>x+B-.026||p[1]>y+B-.026||
+      !farms(...p)||urban(...p)||!clear(...p,.026,false,.018))return;
   }
   rows.push(row);
  },()=>{});
  // Concentrate rows around irrigated fields west and south of the city, with space between parcels.
- const farmLimit=535,plots=new Map(),farmRows=[];
+ const farmRowLimit=104,plots=new Map(),farmRows=[];
  for(const row of rows){
   const [x,y]=row[Math.floor(row.length/2)],k=Math.floor(x/.8)*65536+Math.floor(y/.8);
   if(!plots.has(k))plots.set(k,{x,y,rows:[],rank:random()});
@@ -169,15 +205,15 @@ function planBaghdadVegetation(d,layouts,roadWidth,nearTownBuilding){
  const irrigated=[...plots.values()].filter(isRadwaniyah);
  const others=[...plots.values()].filter(p=>!isRadwaniyah(p)).sort((a,b)=>a.rank-b.rank);
  function placeFarmRow(plot){
-  if((groups.farm?.palm??0)+(groups.farm?.broad??0)>=farmLimit)return;
+  if(farmRows.length>=farmRowLimit)return;
   for(const row of plot.rows){
-   if(row.some(([x,y])=>nearby(plantBins,x,y).some(p=>Math.hypot(x-p.x,y-p.y)<.027+p.r)))continue;
+   if(row.some(([x,y])=>nearby(plantBins,x,y).some(p=>Math.hypot(x-p.x,y-p.y)<.029+p.r)))continue;
    const before=placed.length;
-   for(const [x,y] of row)add(x,y,random()<.72?'palm':'broad','farm',.023+random()*.006);
-   if(placed.length-before>=3){
-    farmRows.push(placed.slice(before));
-    break;
-   }
+   for(const [x,y] of row)add(x,y,random()<.72?'palm':'broad','farm',.027+random()*.003);
+   const planted=placed.slice(before);
+   if(planted.length!==row.length)throw new Error('Incomplete Baghdad windbreak');
+   farmRows.push(planted);
+   break;
   }
  }
  irrigated.forEach(placeFarmRow);
@@ -250,19 +286,26 @@ function planBaghdadVegetation(d,layouts,roadWidth,nearTownBuilding){
   }
  }
 
+ function recordDot(x,y,r,color){
+  ground[color].push(Math.round(x*10000),Math.round(y*10000),Math.round(r*10000));
+ }
  function dot(x,y,r,color,town,airport=false){
   x=precise(x);y=precise(y);r=precise(r);
   if(town&&!town.contains(x,y,r)||!clear(x,y,r,airport,0)||
      nearby(dotBins,x,y).some(p=>Math.hypot(x-p.x,y-p.y)<r+p.r))return false;
   binPush(dotBins,x,y,{x,y,r});
-  ground[color].push(Math.round(x*10000),Math.round(y*10000),Math.round(r*10000));
+  recordDot(x,y,r,color);
   if(town)town.greenArea+=Math.PI*r*r*.8;
   return true;
  }
  for(const p of placed){
-  if(p.kind==='reed')continue;
+  if(p.kind==='reed'||p.group==='airportLoop')continue;
+  if(p.group==='farm'||p.group==='dry'){
+   recordDot(p.x,p.y,p.group==='farm'?.021:p.s*.98,p.group==='farm'?0:3);
+   continue;
+  }
   const town=towns.find(t=>t.id===p.townId)??towns.find(t=>t.contains(p.x,p.y));
-  const radius=Math.max(.014,p.s*(town ? .9 : .7)),color=p.group==='dry'?2:random()<.47?0:1;
+  const radius=Math.max(.014,p.s*(town ? .9 : .7)),color=random()<.47?0:1;
   for(const factor of [1,.74,.5]){
    if(dot(p.x,p.y,radius*factor,color,town,p.group.startsWith('airport')))break;
   }
@@ -288,7 +331,7 @@ function planBaghdadVegetation(d,layouts,roadWidth,nearTownBuilding){
  }
  const samples={rusafa:[53,41,1],dora:[49,30,1],karkh:[47,38,2.4],farm:[30,20,1],dry:[8,40,1]};
  const inSample=(p,[x,y,w])=>Math.abs(x-p.x)<=w/2&&Math.abs(y-p.y)<=w/2;
- return {vegetation:{lawns:spec.lawns,plants,ground},groups,cost,nearTriangles,farTriangles,forest:groundForests.length,
+ return {vegetation:{lawns:spec.lawns,loopLawn,plants,ground},groups,cost,nearTriangles,farTriangles,forest:groundForests.length,
   windbreaks:{rows:farmRows.length,inSample:farmRows.filter(row=>row.filter(p=>inSample(p,samples.farm)).length>=2).length},
   towns:towns.map(({id,tiles,coverage})=>{
    const counts=[...tiles.values()].map(t=>(t.yard??0)+(t.street??0));

@@ -19,7 +19,7 @@ def build_vegetation(data, features, board, dry, areas, coords, rings):
     ponds = [Polygon(p) for p in data['water']['ponds']]
     rivers = [river_bank(r, .002) for r in data['water']['rivers']]
     water = STRtree([*canals, *ponds, *rivers])
-    paving = []
+    paving, loop_paving = [], []
     for f in display['aeroway']:
         pts = f['pts']
         if f['kind'] == 'apron':
@@ -34,9 +34,13 @@ def build_vegetation(data, features, board, dry, areas, coords, rings):
                    *pts,
                    (c.x + (c.x-d.x)*.5/c.distance(d), c.y + (c.y-d.y)*.5/c.distance(d))]
         width = f['width']/2000 + (.015 if f['kind'] == 'runway' else 0)
-        paving.append(LineString(pts).buffer(width))
+        protected = LineString(pts).buffer(width)
+        paving.append(protected)
+        # On the terminal's landside, taxiway/stopway extensions are clearance
+        # for open ground. The island still clears their actual paving and runway ends.
+        loop_paving.append(protected if f['kind'] == 'runway' else line.buffer(width, cap_style='round'))
     paving = STRtree(paving)
-    candidates = dict(zawraa=[], park=[], treeRow=[], airportRoad=[], airportLoop=[], bank=[], dry=[])
+    candidates = dict(zawraa=[], park=[], treeRow=[], airportRoad=[], bank=[], dry=[])
     parks, scrub, wetlands, rows = [], [], [], []
     for element in sorted(features, key=lambda e: (e['type'], e['id'])):
         tags = element['tags']
@@ -166,16 +170,6 @@ def build_vegetation(data, features, board, dry, areas, coords, rings):
             add('airportRoad', offset(axis, at+random.uniform(-.04, .04),
                                      side*random.uniform(.17, .19)), 'palm', .087)
             add('airportRoad', offset(axis, at+.065, side*.137), 'shrub', .034)
-    loop = Polygon(next(r['points'] for r in objects['roads'] if r['id'] == 'ターミナル送迎ループ'))
-    # Three staggered rows give the fitter alternatives along the narrow island.
-    left, bottom, right, top = loop.bounds
-    for ix in range(round((right-left)/.013)):
-        for iy in range(round((top-bottom)/.013)):
-            p = Point(left+ix*.013, bottom+iy*.013)
-            if loop.contains(p) and loop.boundary.distance(p) > .025:
-                kind = 'palm' if (ix+2*iy) % 5 == 0 else 'shrub'
-                add('airportLoop', p, kind, .008)
-
     # Sampling order interleaves individual parks and spreads bank patches across the board.
     # Keep rows and bank clumps together rather than shuffling the individual plants.
     for group in ('park', 'bank', 'dry'):
@@ -193,6 +187,7 @@ def build_vegetation(data, features, board, dry, areas, coords, rings):
     # Retain enough candidates to recover after the generated roads and houses are checked.
     data['scenery']['vegetation'] = dict(lawns=lawns,
                                         paving=list(rings(union_all(paving.geometries), .001, .0000014)),
+                                        loopPaving=list(rings(union_all(loop_paving), .001, .0000014)),
                                         trees={
         name: [p for p in patch if p[2] in ('palm', 'broad')][:1000]
         for name, patch in candidates.items() if any(p[2] in ('palm', 'broad') for p in patch)

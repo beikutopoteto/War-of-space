@@ -30,6 +30,7 @@ const GROUND_LOD_SHAPES={
   detailPalm:()=>groundJoin(groundDetailPalm(true)),
   detailBroad:()=>groundJoin([tone(at(new THREE.OctahedronGeometry(.56),0,.82,0),OT.broad)]),
   detailLowShrub:()=>groundJoin(groundDetailShrub(true)),
+  baghdadShrub:()=>groundJoin(groundBaghdadShrub(true)),
   detailReeds:()=>groundJoin([new THREE.ConeGeometry(.07,.17,3,1,true)]),
 };
 

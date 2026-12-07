@@ -1178,6 +1178,27 @@ function groundDetailShrub(far){
   });
 }
 
+function groundBaghdadShrub(far){
+  const sides=6,positions=[];
+  const rings=(far?[[1.02,-.04],[.57,.98]]:[[.86,-.04],[1.02,.35],[.57,.98]])
+    .map(([radius,height])=>Array.from({length:sides},(_,i)=>{
+      const angle=i*Math.PI/3,r=radius*(1+.05*Math.sin(i*2));
+      return [Math.cos(angle)*r,height,Math.sin(angle)*r*.94];
+    }));
+  for(let level=1;level<rings.length;level++){
+    const lower=rings[level-1],upper=rings[level];
+    for(let i=0;i<sides;i++){
+      const j=(i+1)%sides;
+      positions.push(...lower[i],...upper[i],...lower[j],...lower[j],...upper[i],...upper[j]);
+    }
+  }
+  const top=rings[rings.length-1];
+  for(let i=1;i<sides-1;i++)positions.push(...top[0],...top[i+1],...top[i]);
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  return [geo];
+}
+
 const GROUND_SHAPES={
   /* placeholder until the pilot shapes are in: a box hull with a darker turret */
   stub:()=>[at(box(.7,.3,1.8),0,.15,0), tone(at(box(.4,.2,.6),0,.4,-.1),.6), tone(at(tube(.04,.9,6),0,.42,.6),.6)],
@@ -1714,6 +1735,7 @@ const GROUND_SHAPES={
   detailBroad:()=>[tone(at(new THREE.CylinderGeometry(.055,.085,.55,5,1,true),0,.275,0),OT.trunk),
     tone(at(new THREE.IcosahedronGeometry(.56,0),0,.82,0),OT.broad)],
   detailLowShrub:()=>groundDetailShrub(false),
+  baghdadShrub:()=>groundBaghdadShrub(false),
   detailReeds:()=>[new THREE.ConeGeometry(.07,.17,4)],
   obTreeBroad:()=>[tone(at(new THREE.CylinderGeometry(.06,.09,.4,5),0,.2,0),OT.trunk), tone(obBlob(.5,.55,.5,0,.85,0),OT.broad), tone(obBlob(.32,.34,.32,.22,.6,.12),OT.broad2)],
   obTreeConifer:()=>[tone(at(new THREE.CylinderGeometry(.05,.08,.5,5),0,.25,0),OT.trunk), ...[[.46,.75,.6],[.36,.65,1.05],[.24,.6,1.5]].map(([r,h,y],i)=>tone(at(new THREE.ConeGeometry(r,h,6),0,y,0),i%2?OT.fir2:OT.fir))],

@@ -1646,7 +1646,8 @@ function groundAirfieldTiles(airfields,paving){
  });
 }
 
-function groundDrawAirfield(ctx,tile,roads,edgeWidth){
+const GROUND_LAWN_COLOR='#819467';
+function groundDrawAirfield(ctx,tile,roads,edgeWidth,loopLawn){
  const {field,aeroway,scale,left,top,x,y,width,height}=tile;
  ctx.save();
  ctx.beginPath();ctx.rect(x,y,width,height);ctx.clip();
@@ -1667,6 +1668,11 @@ function groundDrawAirfield(ctx,tile,roads,edgeWidth){
  ctx.globalCompositeOperation='source-over';
  ctx.fillStyle='#a9a393';
  for(const {pts} of aeroway.filter(s=>s.kind==='apron')){path(pts,true);ctx.fill();}
+ if(loopLawn&&field.id==='baghdad'){
+  // The landside island cuts through the older apron outline.
+  path(loopLawn,true);ctx.globalCompositeOperation='destination-out';ctx.fill();
+  ctx.globalCompositeOperation='source-over';ctx.fillStyle=GROUND_LAWN_COLOR;ctx.fill();
+ }
  const taxiways=aeroway.filter(s=>s.kind==='taxiway');
  for(const {pts,width} of taxiways)stroke(pts,width/1000,'#66625a','round');
  for(const {pts} of taxiways)stroke(pts,.0016,'#c6a64c','round');
@@ -1684,12 +1690,12 @@ function groundDrawAirfield(ctx,tile,roads,edgeWidth){
  ctx.restore();
 }
 
-function groundAirfieldAtlases(tiles,roads,edgeWidth){
+function groundAirfieldAtlases(tiles,roads,edgeWidth,loopLawn){
  const atlases=[];
  const add=(tiles,width,height,mipmaps)=>{
   const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
   const ctx=canvas.getContext('2d');
-  for(const tile of tiles)groundDrawAirfield(ctx,tile,roads,edgeWidth);
+  for(const tile of tiles)groundDrawAirfield(ctx,tile,roads,edgeWidth,loopLawn);
   const texture=new THREE.CanvasTexture(canvas);
   if(!mipmaps){texture.generateMipmaps=false;texture.minFilter=THREE.LinearFilter;}
   atlases.push({texture,tiles,width,height});
@@ -1747,8 +1753,8 @@ function groundDetailVegetation(spec,world,elevation,toX,toZ){
   mesh.userData.groundObject='detailVegetation';mesh.receiveShadow=true;
   for(const [i,[mx,my,ms,angle]] of items.entries()){
    const x=mx/10000,y=my/10000,s=ms/10000,rot=angle/100;
-   const shrub=kind==='detailLowShrub';
-   const h=shrub?s*(.48+.28*random()):s;
+   const rounded=kind==='baghdadShrub',shrub=rounded||kind==='detailLowShrub';
+   const h=shrub?s*(rounded?.88+.12*random():.48+.28*random()):s;
    const lift=kind==='detailReeds'?.078*s:0;
    const color=shrub?colors[i%colors.length]:kind==='detailReeds'?0xb2aa63:0xffffff;
    dummy.position.set(toX(x),elevation(x,y)+lift,toZ(y));
@@ -2022,7 +2028,7 @@ if(blendKm){
  ctx.restore();
 }
 for(const lawn of scenery?.vegetation?.lawns??[]){
- polyPath(ctx,lawn,scale);ctx.fillStyle='#819467';ctx.fill();
+ polyPath(ctx,lawn,scale);ctx.fillStyle=GROUND_LAWN_COLOR;ctx.fill();
 }
 for(const field of airfields){
  polyPath(ctx,field.boundary,scale);ctx.fillStyle='#c9bc9e';ctx.fill();
@@ -2035,7 +2041,7 @@ for(const field of airfields){
    const x=px(dots[j]/10000,scale),y=py(dots[j+1]/10000,scale),r=dots[j+2]/10000*scale;
    ctx.moveTo(x+r,y);ctx.ellipse(x,y,r,r*.8,0,0,Math.PI*2);
   }
-  ctx.fillStyle=['#59694b','#687552','#777956'][i];ctx.fill();
+  ctx.fillStyle=['#59694b','#687552','#777956','rgba(57,45,29,.24)'][i];ctx.fill();
  }
 
 // 盤外まで広い盤は小さな点描を繰り返し使い、全面サイズのキャンバスでの多数の描画を避ける。
@@ -2342,7 +2348,7 @@ if(scenery){
 }
 geometry.computeVertexNormals();const groundMesh=new THREE.Mesh(geometry,new THREE.MeshLambertMaterial({map:texture,transparent:true,alphaTest:.1,side:THREE.DoubleSide}));groundMesh.receiveShadow=true;groundMesh.renderOrder=-3;world.add(groundMesh);   // 半透明の組でいちばん先（町の道の帯 -2・-1 がその上）
 if(airfields.length){
- const atlases=groundAirfieldAtlases(groundAirfieldTiles(airfields,d.display.aeroway),groundRoads,roadEdgeWidth);
+ const atlases=groundAirfieldAtlases(groundAirfieldTiles(airfields,d.display.aeroway),groundRoads,roadEdgeWidth,scenery?.vegetation?.loopLawn);
  groundMesh.userData.airfieldTextures=atlases.map(a=>a.texture);
  groundMesh.material.onBeforeCompile=shader=>{
   let declarations='',paint='',i=0;
