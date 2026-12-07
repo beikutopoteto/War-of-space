@@ -26,9 +26,46 @@ COLS = ROWS = round(SIZE / CELL_KM)
 AXIS = (np.arange(COLS) + .5) * CELL_KM
 X, Y = np.meshgrid(AXIS, AXIS)
 BOARD_RING = [[0, 0], [SIZE, 0], [SIZE, SIZE], [0, SIZE]]
+# 植生の配置範囲は 80×80 km の盤全体（作業票5の見た目を保持）。
+FULL_DISPLAY_RING = [[round(a[axis] + (b[axis] - a[axis]) * i / 3, 3) for axis in range(2)]
+                     for a, b in zip(BOARD_RING, BOARD_RING[1:] + BOARD_RING[:1]) for i in range(3)]
+# 作戦領域の輪郭。ティグリス両岸・1/10/8号線・空港・西の救援進路を収め、
+# 南西のユーフラテス以南砂漠・北西の道路外農地端・北東のディヤラ以遠を地形と運用から絞る。
+OPERATION_BOARD_RING = [
+    [26.0, 80.0], [68.0, 80.0], [76.0, 68.0], [80.0, 48.0],
+    [80.0, 0.0], [34.0, 0.0], [24.0, 8.0], [12.0, 18.0],
+    [0.0, 26.0], [0.0, 56.0], [12.0, 68.0],
+]
 # The renderer uses every third vertex as a spline control point.
 DISPLAY_RING = [[round(a[axis] + (b[axis] - a[axis]) * i / 3, 3) for axis in range(2)]
-                for a, b in zip(BOARD_RING, BOARD_RING[1:] + BOARD_RING[:1]) for i in range(3)]
+                for a, b in zip(OPERATION_BOARD_RING, OPERATION_BOARD_RING[1:] + OPERATION_BOARD_RING[:1])
+                for i in range(3)]
+SITES = [
+    dict(id='A', name='バグダッド東部', x=53.50, y=39.83,
+         area=[[50.6, 40.4], [52.2, 38.4], [54.8, 37.8], [57.0, 39.6], [56.6, 42.6], [53.8, 43.6], [51.2, 42.8]],
+         radiusKm=4, owner='blue', role='本営'),
+    dict(id='B', name='バグダッド西部', x=45.50, y=40.05,
+         area=[[42.6, 37.2], [45.6, 36.2], [47.8, 37.4], [48.2, 39.4], [47.4, 40.8], [45.8, 41.6], [44.4, 42.4], [42.8, 41.4]],
+         radiusKm=4, owner='orange', role='本営'),
+    dict(id='C', name='タージ', x=35.85, y=57.58,
+         area=[[33.2, 56.2], [36.2, 55.8], [37.2, 57.4], [35.6, 57.7], [35.6, 60.6], [33.4, 60.4], [32.8, 58.2]],
+         radiusKm=3, owner='orange', role='北翼要衝'),
+    dict(id='D', name='アブ・グレイブ', x=29.60, y=35.63,
+         area=[[26.8, 34.4], [30.0, 34.4], [32.8, 35.2], [32.6, 37.8], [29.4, 38.0], [26.6, 37.2]],
+         radiusKm=3, owner='orange', role='補給要衝'),
+    dict(id='E', name='マフムーディーヤ', x=47.92, y=8.49,
+         area=[[44.4, 6.4], [47.6, 5.6], [49.4, 6.8], [49.2, 10.6], [47.0, 11.2], [44.3, 9.6]],
+         radiusKm=3, owner='orange', role='南翼要衝'),
+    dict(id='F', name='バグダッド飛行場', x=35.54, y=31.52,
+         area=[[34.2, 31.4], [35.1, 30.2], [36.4, 30.6], [36.4, 32.2], [35.4, 32.9], [34.3, 32.4]],
+         radiusKm=2.5, owner='orange', role='飛行場'),
+    dict(id='N', name='北橋頭堡', x=35.90, y=74.18,
+         area=[[33.8, 71.6], [37.6, 71.8], [39.8, 73.2], [39.2, 75.8], [36.2, 76.4], [33.8, 74.8]],
+         radiusKm=3, owner='blue', role='橋頭堡'),
+    dict(id='S', name='南橋頭堡', x=55.08, y=12.47,
+         area=[[52.2, 11.4], [55.2, 10.2], [57.8, 11.0], [57.6, 13.6], [54.8, 14.8], [52.2, 13.8]],
+         radiusKm=3, owner='blue', role='橋頭堡'),
+]
 SCENERY_MARGIN_KM = 48
 SCENERY_HEIGHT_BLEND_KM = 12
 
@@ -391,9 +428,12 @@ def emit(data, cells):
 }})();
 """
     OUT.mkdir(exist_ok=True)
+    op_board = data['display']['board']
+    data['display']['board'] = FULL_DISPLAY_RING
     placement = json.loads(subprocess.run(
         ['node', str(HERE / 'place-vegetation.cjs')], input=header + fields() + body,
         cwd=HERE.parents[2], text=True, stdout=subprocess.PIPE, check=True).stdout)
+    data['display']['board'] = op_board
     data['scenery']['vegetation'] = placement.pop('vegetation')
     for layer in ('shrubs', 'reeds'):
         data['objects'][layer].pop('points')
@@ -468,7 +508,7 @@ def main():
             shrubs=dict(count=0, renderCount=0, seed=29231, zones=[]),
             reeds=dict(count=0, seed=29241, coverIds=[]),
             settlements=[], districts=[], roads=roads, bridges=bridges, fords=fords),
-        'sites': [],
+        'sites': SITES,
     }
     towns = build_towns(data['objects'], water, surface, read_osm('towns'), read_osm('roads'),
                         areas, rings_for, new_airfields)
