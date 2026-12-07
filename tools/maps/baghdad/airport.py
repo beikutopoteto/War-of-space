@@ -1,16 +1,19 @@
-"""Baghdad International Airport in 2099, in board kilometres."""
+"""Baghdad's airfields in 2099, in board kilometres."""
 import json
 import math
 
-from shapely import get_parts
-from shapely.geometry import LineString, Polygon
+from shapely import get_parts, union_all
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import substring
 
-from geo import DATA
+from geo import DATA, SIZE
 
 # Local axes run down runway 15L and toward its east side.
 ORIGIN = (35.35, 31.8)
 ANGLE = -math.pi / 3
 C, S = math.cos(ANGLE), math.sin(ANGLE)
+AIRPORT_ROAD_WIDTH = .15
+AIRPORT_ROAD_EDGE = .012
 
 
 def board(u, v):
@@ -48,17 +51,33 @@ def airport_roads(roads):
     # Tangents are parallel to the runway with a 670 m circular turn between them.
     south_turn = arc(3.28, .87, .67, 0, math.pi, 40)
     east = cubic(road['points'][join], (37.55,31.046), board(2.07,1.54), board(2.22,1.54))
-    tip = board(.34, -.018)
-    west = cubic(board(.99,.20), board(.60,.20), board(.55,-.018), tip)
+    radius, straight, across = .082, .258, .025
+    tip = board(straight + radius, across)
+    west = cubic(board(.99,.20), board(.60,.20), board(.55,across), tip)
     road['points'] = road['points'][:join+1] + rounded([*east, *south_turn, board(.99,.20), *west])
+    road.update(detail=True, widthKm=AIRPORT_ROAD_WIDTH, edgeKm=AIRPORT_ROAD_EDGE,
+                detailContinuation='ターミナル送迎ループ', taperKm=.32)
 
     # Start at the south tip, go north along the terminal and return on the east side.
-    radius, straight, across = .082, .258, -.018
-    loop = (arc(straight, across, radius, math.pi/2, math.pi, 8)
-            + arc(-straight, across, radius, math.pi, 2*math.pi, 16)
-            + arc(straight, across, radius, 0, math.pi/2, 8))
-    roads.append(dict(id='ターミナル送迎ループ', type='local', oneway=True, widthKm=.022,
-                      points=rounded(loop)))
+    loop = (arc(straight, across, radius, math.pi/2, math.pi, 16)
+            + arc(-straight, across, radius, math.pi, 2*math.pi, 32)
+            + arc(straight, across, radius, 0, math.pi/2, 16))
+    roads.append(dict(id='ターミナル送迎ループ', type='local', oneway=True, detail=True,
+                      widthKm=.065, edgeKm=AIRPORT_ROAD_EDGE, points=rounded(loop)))
+
+    # The west leg passes 64 m from the junction. Bring only its visible
+    # centreline through the junction, keeping the map/route graph intact.
+    junction = road['points'][0]
+    for name in ('西部市街〜空港接続路', '西部市街〜空港接続路（2）'):
+        leg = next(r for r in roads if r['id'] == name)
+        line = LineString(leg['points'])
+        distance = line.project(Point(junction))
+        leg.update(detail=True, detailJoin=junction, joinWidthKm=AIRPORT_ROAD_WIDTH,
+                   joinEdgeKm=AIRPORT_ROAD_EDGE)
+        if distance:
+            before = substring(line, 0, distance).coords
+            after = substring(line, distance, line.length).coords
+            leg['detailPoints'] = [*list(before)[:-1], junction, *list(after)[1:]]
 
 
 def building(kind, u, v, length, width, height, color, shape='box'):
@@ -76,8 +95,7 @@ def osm_hangar(feature):
                 yaw=round(math.atan2(b[1]-a[1], b[0]-a[0]),5), color='#8e8b80')
 
 
-def build_airport(roads):
-    features = json.loads((DATA / 'osm-aeroway.json').read_text(encoding='utf-8'))
+def build_international(features):
     boundary = Polygon(next(f['pts'] for f in features
                             if f['kind'] == 'aerodrome' and f['name'] == 'Baghdad International Airport'))
     military = Polygon(next(f['pts'] for f in features
@@ -131,7 +149,84 @@ def build_airport(roads):
                   and military.covers(Polygon(f['pts']).centroid)]
     buildings += [building('shelter', .59+i*.126, -1.67, .055, .067, .019,
                            '#928b78', 'shelter') for i in range(10)]
-    airport_roads(roads)
-    if len(buildings) > 120:
-        raise ValueError('Airport building limit exceeded')
-    return dict(aeroway=aeroway, airfield=dict(boundary=outline(boundary), buildings=buildings))
+    return dict(id='baghdad', name='Baghdad International Airport', boundary=outline(boundary),
+                pixelsPerKm=256, buildings=buildings), aeroway
+
+
+def local_buildings(ident):
+    def place(kind, x, y, yaw=0):
+        shape, size, color = {
+            'hangar': ('box', [.10, .015, .060], '#8e8b80'),
+            'tower': ('tower', [.022, .038, .022], '#b7b1a2'),
+            'shelter': ('shelter', [.055, .019, .067], '#928b78'),
+            'service': ('box', [.038, .009, .025], '#b9ad92'),
+        }[kind]
+        return dict(kind=kind, shape=shape, at=[x,y], size=size, yaw=yaw, color=color)
+
+    if ident == 'rasheed':
+        return [place('shelter', round(58.39+i*.095, 3), 33.13) for i in range(6)] + [
+            place('tower', 58.80, 33.10)]
+    if ident == 'taji':
+        return [place('shelter', 38.22, round(59.40+i*.11, 3), math.pi/2) for i in range(6)] + [
+            place('hangar', 38.22, 60.09, math.pi/2), place('tower', 38.08, 60.10)]
+    if ident == 'qasr-tall-mihl':
+        return [place('service', 36.69, 36.16), place('service', 36.75, 36.16)]
+    return [place('service', 69.00, 67.57), place('service', 69.00, 67.63),
+            place('service', 69.06, 67.65)]
+
+
+def build_local_airfields(features):
+    board_extent = box(0, 0, SIZE, SIZE)
+    for ident, name in (
+        ('rasheed', 'Rasheed Air Base'),
+        ('taji', 'Camp Taji'),
+        ('qasr-tall-mihl', 'Qasr Tall Mihl Airport'),
+        ('khan-bani-sad', 'Khan Bani Sad Airport'),
+    ):
+        boundary = Polygon(next(f['pts'] for f in features
+                                if f['kind'] == 'aerodrome' and f['name'] == name))
+        paving, hangars = [], []
+        for feature in features:
+            kind, pts = feature['kind'], feature['pts']
+            if kind not in ('runway', 'taxiway', 'apron', 'stopway', 'hangar') or len(pts) < 2:
+                continue
+            geometry = Polygon(pts) if kind in ('apron', 'hangar') else LineString(pts)
+            if not boundary.covers(geometry.centroid):
+                continue
+            if kind == 'hangar':
+                if ident in ('rasheed', 'taji'):
+                    hangars.append(osm_hangar(feature))
+                continue
+            if kind == 'runway' and not board_extent.covers(geometry):
+                continue
+            item = dict(kind=kind, pts=pts)
+            if kind != 'apron':
+                item['width'] = float(feature['width'] or (45 if kind == 'runway' else 25))
+            if kind == 'runway':
+                item['ref'] = feature['name']
+            paving.append(item)
+        if not any(p['kind'] == 'runway' for p in paving):
+            raise ValueError(f'Missing on-board runway: {name}')
+        buildings = [*hangars, *local_buildings(ident)]
+        paved_area = union_all([Polygon(p['pts']) if p['kind'] == 'apron' else
+                                LineString(p['pts']).buffer((p['width'] + (30 if p['kind'] == 'runway' else 0))/2000)
+                                for p in paving])
+        for entry in buildings[len(hangars):]:
+            x, y = entry['at']
+            length, _, width = entry['size']
+            footprint = Point(x,y).buffer(math.hypot(length,width)/2)
+            if not boundary.covers(footprint) or paved_area.intersects(footprint):
+                raise ValueError(f'{name}: building overlaps pavement or leaves the airfield: {entry}')
+        yield dict(id=ident, name=name, boundary=outline(boundary), pixelsPerKm=128,
+                   buildings=buildings), paving
+
+
+def build_airfields():
+    features = json.loads((DATA / 'osm-aeroway.json').read_text(encoding='utf-8'))
+    airfields, aeroway = [], []
+    for field, paving in (build_international(features), *build_local_airfields(features)):
+        airfields.append(field)
+        aeroway.extend(dict(airfield=field['id'], **entry) for entry in paving)
+    if sum(len(field['buildings']) for field in airfields) > 160:
+        raise ValueError('Airfield building limit exceeded')
+    return dict(airfields=airfields, aeroway=aeroway)

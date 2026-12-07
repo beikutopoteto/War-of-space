@@ -11,6 +11,7 @@ from geo import DATA, SIZE, lonlat, project
 ENDPOINT = 'https://overpass-api.de/api/interpreter'
 ROAD_CLASSES = ('motorway', 'trunk', 'primary', 'secondary', 'tertiary')
 ROAD_HIGHWAYS = (*ROAD_CLASSES, *(kind + '_link' for kind in ROAD_CLASSES))
+AEROWAY_KINDS = {'aerodrome', 'runway', 'taxiway', 'apron', 'stopway', 'hangar', 'military'}
 # Minor streets are needed only on the approaches to the two outlying bridges.
 BRIDGE_APPROACHES = ((34, 53, 52, 80), (54, 4, 79, 28))
 # Central riverfront windows include the adjacent streets for boundary tracing.
@@ -69,12 +70,14 @@ def extract(pbf, parts):
         def way(self, way):
             if 'aeroway' in elements:
                 kind = way.tags.get('aeroway') or ('military' if way.tags.get('landuse') == 'military' else None)
-                if kind:
+                if kind in AEROWAY_KINDS:
                     points = [project(p['lon'], p['lat']) for p in geometry(way.nodes)]
-                    if len(points) == len(way.nodes) and any(0 < x < SIZE and 0 < y < SIZE for x, y in points):
-                        name = way.tags.get('name:en') or way.tags.get('name') or way.tags.get('ref', '')
-                        elements['aeroway'].append(dict(kind=kind, name=name, width=way.tags.get('width', ''),
-                                                        pts=[[round(x, 3), round(y, 3)] for x, y in points]))
+                    if len(points) >= 2 and len(points) == len(way.nodes):
+                        xs, ys = zip(*points)
+                        if max(xs) >= 0 and min(xs) <= SIZE and max(ys) >= 0 and min(ys) <= SIZE:
+                            name = way.tags.get('name:en') or way.tags.get('name') or way.tags.get('ref', '')
+                            elements['aeroway'].append(dict(kind=kind, name=name, width=way.tags.get('width', ''),
+                                                            pts=[[round(x, 3), round(y, 3)] for x, y in points]))
             highway = way.tags.get('highway')
             if 'towns' in elements:
                 if way.is_closed() and way.tags.get('building') not in (None, 'no'):

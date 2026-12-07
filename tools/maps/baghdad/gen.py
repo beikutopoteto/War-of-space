@@ -12,8 +12,9 @@ from shapely import STRtree, contains_xy, make_valid, union_all
 from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
 from shapely.ops import linemerge, polygonize, split
 
-from airport import build_airport
+from airport import airport_roads, build_airfields
 from geo import CELL_KM, DATA, HERE, KX, KY, LAT0, LON0, OUT, SIZE, lonlat, project
+from road_shape import river_bank
 from roads import build_roads, road_report
 from towns import build_towns
 
@@ -399,8 +400,30 @@ def main():
     water, canals, standing = build_water(datasets['channels']['elements'], water_areas)
     if any(not any(entry['id'] == key for entry in water['rivers']) for key in ('tigris', 'euphrates')):
         raise ValueError('Expected both Tigris and Euphrates river centerlines')
+    airports = build_airfields()
+    new_airfields = union_all([Polygon(f['boundary']) for f in airports['airfields']
+                               if f['id'] != 'baghdad'])
+    if any(new_airfields.intersects(river_bank(r, 0)) for r in water['rivers']):
+        raise ValueError('A new airfield intersects a river corridor')
+
+    # Leave enough clearance for the terrain file's 1 m coordinate rounding.
+    cutout = new_airfields.buffer(.002)
+
+    def outside_airfields(ring):
+        poly = Polygon(ring)
+        if not poly.intersects(cutout):
+            return [ring]
+        return list(rings_for(poly.difference(cutout), 0, 0))
+
+    water['ponds'] = [part for ring in water['ponds'] for part in outside_airfields(ring)]
+    standing = standing.difference(cutout)
     height, heights = elevation()
     surface, woods, cells = build_cover(covers, water_areas, standing, canals, heights)
+    woods = [part for ring in woods for part in outside_airfields(ring)]
+    surface = [dict(entry, polygon=part, id=entry['id'] if i == 0 else f"{entry['id']}-part-{i+1}")
+               for entry in surface
+               for i, part in enumerate(outside_airfields(entry['polygon']) if entry['type'] == 'canal'
+                                        else [entry['polygon']])]
     epochs = sorted({f'{payload.get("source", "Overpass")} {payload["osm3s"]["timestamp_osm_base"]}'
                      for payload in datasets.values()})
     lon, lat = lonlat(SIZE / 2, SIZE / 2)
@@ -417,7 +440,7 @@ def main():
                               'AWS Terrain Tiles Terrarium z12', 'Esri World Imagery z12']),
         'height': dict(grid=height, baseM=35, noiseM=0, points=[]),
         'water': water,
-        'display': dict(board=DISPLAY_RING, units=[]),
+        'display': dict(board=DISPLAY_RING, units=[], **airports),
         # Keep the existing shoreline spline off the texture. The inland water mask is empty.
         'scenery': dict(marginKm=SCENERY_MARGIN_KM, meshStepKm=2, surfaceBlendKm=.6, fieldPlots='random',
                         coast=[[0, -SCENERY_MARGIN_KM - 2], [SIZE, -SCENERY_MARGIN_KM - 2]],
@@ -435,14 +458,18 @@ def main():
             settlements=[], districts=[], roads=roads, bridges=bridges, fords=fords),
         'sites': [],
     }
-    towns = build_towns(data['objects'], water, surface, read_osm('towns'), read_osm('roads'), areas, rings_for)
-    data['display'].update(build_airport(roads))
+    towns = build_towns(data['objects'], water, surface, read_osm('towns'), read_osm('roads'),
+                        areas, rings_for, new_airfields)
+    airport_roads(roads)
+    if any(LineString(road['points']).intersects(new_airfields) for road in roads):
+        raise ValueError('A map road intersects a new airfield')
     urban = union_all([Polygon(district['polygon']) for district in data['objects']['districts']
                        if district['kind'] == 'urban'])
     # Draw the arterial surface at the same detail as the streets at the T junctions.
     detail_extent = urban.buffer(.20)
     data['scenery']['detailRoads'] = [rounded_coords(line.coords)
-        for road in roads for line in lines(LineString(road['points']).intersection(detail_extent))
+        for road in roads if not road.get('detail')
+        for line in lines(LineString(road['points']).intersection(detail_extent))
         if line.length > .10]
     # Paint the banks above the urban ground and below the actual water.
     green_banks = union_all([Polygon(ring).buffer(.04) for ring in canals

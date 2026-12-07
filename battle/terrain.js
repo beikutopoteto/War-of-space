@@ -1622,7 +1622,11 @@ function groundPlanTowns(d,buildingFoot,buildingHeights){
     const landWater=canalSetback&&!spec.industrial?townWater(cx,cy,ext):water;
     const t=districtPlan({id,clip:spec.clip,layout:spec.layout==='district'?'grid':spec.layout,minRoad:spec.industrial?null:townRules?.minRoad,parts:spec.parts,focus:spec.focus,frontage:spec.frontage,frontages:spec.frontages,splitRoad:spec.splitRoad,streetCorridors:spec.streetCorridors,wet:(x,y)=>water(x,y)||!groundInside(x,y,spec.clip),water,landWater,canalAt,canalEdges,boardW:W,boardH:H,rules:townRules,edgeLinks:spec.edgeLinks,mapRoadSpecs:mapRoads,angle:spec.angle,tier,target,industrial:!!spec.industrial,waterHits:spec.industrial?null:waterHits,detail:spec.detail,mapRoads:mapRoads.map(r=>r.pts),seed,foot:buildingFoot,heights:buildingHeights});
     t.R=t.Redge;townLayouts.set(spec,t);continue;}
-   const nearest=groundNearestRoadPoint(d,site.x,site.y),center=Math.hypot(nearest.x-site.x,nearest.y-site.y)<.6?[nearest.x,nearest.y]:[site.x,site.y],redge=Math.sqrt(target*.19*.17/(.42*Math.PI))*1.24,wet=townWater(...center,redge*1.9+1.2,spec.layout!=='roadside');
+   const nearest=groundNearestRoadPoint(d,site.x,site.y),center=Math.hypot(nearest.x-site.x,nearest.y-site.y)<.6?[nearest.x,nearest.y]:[site.x,site.y],redge=Math.sqrt(target*.19*.17/(.42*Math.PI))*1.24;
+   const water=townWater(...center,redge*1.9+1.2,spec.layout!=='roadside');
+   const field=spec.avoidAirfield&&d.display.airfields?.find(a=>a.id===spec.avoidAirfield);
+   const perimeter=field&&[...field.boundary,field.boundary[0]],setback=.12;
+   const wet=field?(x,y)=>water(x,y)||groundInside(x,y,field.boundary)||townNear(x,y,perimeter,setback).d<setback:water;
    const t=townPlan({site:[site.x,site.y],roads:mapRoads,layout:spec.layout||['roadside','organic','radial','radial'][tier],tier,target,wet,seed,rules:townRules,hq:(spec.facilities||[]).includes('depot'),angle:spec.angle,industrial:!!spec.industrial,waterHits:spec.layout==='roadside'?null:waterHits,foot:buildingFoot,heights:buildingHeights});
    t.R=Math.max(0,...t.buildings.map(p=>Math.hypot(p.b.x-t.c[0],p.b.y-t.c[1])))+.25;townLayouts.set(spec,t);
   }
@@ -1630,17 +1634,23 @@ function groundPlanTowns(d,buildingFoot,buildingHeights){
 }
 
 let groundBackground=null;
-// 局所キャンバスを地面メッシュに合成する。舗装と標示用の板は作らない。
-function groundAirfieldTexture({airfield,aeroway},roads,{edgeWidth,edgeColor,pavementColor}){
- const points=[...airfield.boundary,...aeroway.flatMap(s=>s.pts)];
- const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),scale=256;
- const left=Math.min(...xs)-.25,top=Math.max(...ys)+.25;
- const canvas=document.createElement('canvas');
- const textureSize=km=>2**Math.ceil(Math.log2(km*scale));
- canvas.width=textureSize(Math.max(...xs)-left+.25);
- canvas.height=textureSize(top-Math.min(...ys)+.25);
- const ctx=canvas.getContext('2d'),spanX=canvas.width/scale,spanY=canvas.height/scale;
- ctx.setTransform(scale,0,0,-scale,-left*scale,top*scale);
+// 舗装と柵を局所キャンバスに描き、地面メッシュに合成する。
+function groundAirfieldTiles(airfields,paving){
+ return airfields.map(field=>{
+  const aeroway=paving.filter(s=>s.airfield===field.id),scale=field.pixelsPerKm;
+  const points=[...field.boundary,...aeroway.flatMap(s=>s.pts)];
+  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+  const left=Math.min(...xs)-.25,top=Math.max(...ys)+.25;
+  return {field,aeroway,scale,left,top,width:Math.ceil((Math.max(...xs)-left+.25)*scale),
+   height:Math.ceil((top-Math.min(...ys)+.25)*scale),x:0,y:0};
+ });
+}
+
+function groundDrawAirfield(ctx,tile,roads,edgeWidth){
+ const {field,aeroway,scale,left,top,x,y,width,height}=tile;
+ ctx.save();
+ ctx.beginPath();ctx.rect(x,y,width,height);ctx.clip();
+ ctx.setTransform(scale,0,0,-scale,x-left*scale,y+top*scale);
  function path(pts,closed=false){
   ctx.beginPath();ctx.moveTo(...pts[0]);
   for(let i=1;i<pts.length;i++)ctx.lineTo(...pts[i]);
@@ -1650,6 +1660,11 @@ function groundAirfieldTexture({airfield,aeroway},roads,{edgeWidth,edgeColor,pav
   path(pts,closed);ctx.lineCap=cap;ctx.lineJoin='round';
   ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
  }
+ stroke(field.boundary,.006,'#807665','butt',true);
+ // 帯の道は地面の上に重なる。地面に描く道の箇所だけ柵線を切る。
+ ctx.globalCompositeOperation='destination-out';
+ for(const road of roads)stroke(road.points,edgeWidth(road),'#fff','round');
+ ctx.globalCompositeOperation='source-over';
  ctx.fillStyle='#a9a393';
  for(const {pts} of aeroway.filter(s=>s.kind==='apron')){path(pts,true);ctx.fill();}
  const taxiways=aeroway.filter(s=>s.kind==='taxiway');
@@ -1666,25 +1681,35 @@ function groundAirfieldTexture({airfield,aeroway},roads,{edgeWidth,edgeColor,pav
   for(const along of [.023,.045,.067,length-.023,length-.045,length-.067])
    stroke([at(along,-w*.39),at(along,w*.39)],.005,'#e6e2d6');
  }
- stroke(airfield.boundary,.006,'#807665','butt',true);
- // 地面キャンバスの一般道を上に出し、柵線も車道を横切る箇所で切る。
- ctx.globalCompositeOperation='destination-out';
- for(const road of roads)stroke(road.points,edgeWidth(road),'#fff','round');
- ctx.globalCompositeOperation='source-over';
- for(const road of roads.filter(r=>r.oneway)){
-  stroke(road.points,edgeWidth(road),edgeColor,'round');
-  stroke(road.points,road.widthKm,pavementColor,'round');
-  ctx.fillStyle='#e6e2d6';
-  for(let i=1;i<road.points.length;i++){
-   const [x,y]=road.points[i-1],[u,v]=road.points[i],length=Math.hypot(u-x,v-y);
-   if(length<.2)continue;
-   const dx=(u-x)/length,dy=(v-y)/length;
-   const at=(along,across)=>[(x+u)/2+along*dx-across*dy,(y+v)/2+along*dy+across*dx];
-   path([at(.016,0),at(0,.007),at(0,.003),at(-.018,.003),at(-.018,-.003),at(0,-.003),at(0,-.007)],true);
-   ctx.fill();
-  }
+ ctx.restore();
+}
+
+function groundAirfieldAtlases(tiles,roads,edgeWidth){
+ const atlases=[];
+ const add=(tiles,width,height,mipmaps)=>{
+  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+  const ctx=canvas.getContext('2d');
+  for(const tile of tiles)groundDrawAirfield(ctx,tile,roads,edgeWidth);
+  const texture=new THREE.CanvasTexture(canvas);
+  if(!mipmaps){texture.generateMipmaps=false;texture.minFilter=THREE.LinearFilter;}
+  atlases.push({texture,tiles,width,height});
+ };
+ const pow2=n=>2**Math.ceil(Math.log2(n));
+ for(const tile of tiles.filter(t=>t.scale>128)){
+  add([tile],pow2(tile.width),pow2(tile.height),true);
  }
- return {texture:new THREE.CanvasTexture(canvas),left,bottom:top-spanY,spanX,spanY};
+ // 小さな飛行場を列に詰め、1枚のテクスチャにまとめる。
+ const small=tiles.filter(t=>t.scale<=128).sort((a,b)=>b.height-a.height);
+ if(small.length){
+  const height=small[0].height;
+  let x=0,y=0,colWidth=0;
+  for(const tile of small){
+   if(y+tile.height>height){x+=colWidth;y=0;colWidth=0;}
+   tile.x=x;tile.y=y;y+=tile.height;colWidth=Math.max(colWidth,tile.width);
+  }
+  add(small,x+colWidth,height,false);
+ }
+ return atlases;
 }
 
 function groundPlaceAirfieldBuildings(buildings,material,world,elevation,toX,toZ){
@@ -1724,7 +1749,7 @@ function groundSetup(id){
       if(o.isInstancedMesh)o.dispose();
       if(o.geometry)geometries.add(o.geometry);
       for(const g of o.userData.geometries||[])geometries.add(g);
-      if(o.userData.airfieldTexture)textures.add(o.userData.airfieldTexture);
+      for(const texture of o.userData.airfieldTextures||[])textures.add(texture);
       if(o.material){materials.add(o.material);if(o.material.map)textures.add(o.material.map);}
     });
     for(const g of geometries)g.dispose();
@@ -1785,6 +1810,7 @@ function groundSetup(id){
   function nearTownBuilding(x,y,radius){for(const b of vegetationBins.get(Math.floor(x/.5)*65536+Math.floor(y/.5))||[]){const dx=x-b.x,dy=y-b.y,u=dx*b.u[0]+dy*b.u[1],v=dx*b.v[0]+dy*b.v[1];if(Math.hypot(Math.max(0,Math.abs(u)-b.hw),Math.max(0,Math.abs(v)-b.hd))<=radius+.05)return true;}return false;}
   const SURF={art:'#e2d7b8',col:'#c9c2b0',loc:'#cfc29f'},EDGE={art:'#5d594c',col:'#6c665a',loc:'#8a7a5a'},RANK={loc:0,col:1,art:2},FADE=.1;
   function roadWidth(t,r,surface){
+   if(r.widthKm!=null)return r.widthKm+(surface?0:r.edgeKm??.012);
    if(r.cls==='art')return surface?TOWN_ART_PAVEMENT:TOWN_W.art;
    return townRoadWidth(r,t.W.col,t.W.loc)*(surface?(r.cls==='col'?.72:.68):1);
   }
@@ -1850,6 +1876,7 @@ function smoothOutline(points){const curve=new THREE.CatmullRomCurve3(points.map
 function drawLine(ctx,points,width,color,scale){ctx.beginPath();points.forEach(([x,y],i)=>{const cx=px(x,scale),cy=py(y,scale);i?ctx.lineTo(cx,cy):ctx.moveTo(cx,cy)});ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=width*scale;ctx.strokeStyle=color;ctx.stroke()}
 const roadEdgeWidth=road=>road.widthKm==null ? .19 : road.widthKm+.012;
 const roadPavementWidth=road=>road.widthKm??TOWN_ART_PAVEMENT;
+const groundRoads=d.objects.roads.filter(r=>!r.detail),airfields=d.display.airfields??[];
 const outlineControl=d.display.board.filter((_,i)=>i%3===0),outlineCurve=new THREE.CatmullRomCurve3(outlineControl.map(([x,y])=>new THREE.Vector3(x,y,0)),true,'centripetal'),boardOutline=outlineCurve.getPoints(320).map(p=>[p.x,p.y]);
 const textureLimit=Math.min(renderer.capabilities.maxTextureSize??GROUND_TEXTURE_MAX_SIZE,4096);
 const scale=margin?Math.min(dimensions.texture.scale,textureLimit/Math.max(renderW,renderH)):dimensions.texture.scale,canvas=document.createElement('canvas');
@@ -1957,8 +1984,8 @@ if(blendKm){
  }
  ctx.restore();
 }
-if(d.display.airfield){
- polyPath(ctx,d.display.airfield.boundary,scale);ctx.fillStyle='#c9bc9e';ctx.fill();
+for(const field of airfields){
+ polyPath(ctx,field.boundary,scale);ctx.fillStyle='#c9bc9e';ctx.fill();
 }
 // 盤外まで広い盤は小さな点描を繰り返し使い、全面サイズのキャンバスでの多数の描画を避ける。
 const noisePalette=['rgba(58,79,47,.12)','rgba(230,218,164,.15)','rgba(74,68,43,.09)'];
@@ -2199,14 +2226,14 @@ if(scenery?.oilPads?.length){
 }
 // 地図の幹線も町の道も、全てのふち → 全ての路面の順に描く。
 for(const t of townLayouts.values())for(const r of t.roads.filter(r=>!r.map))drawLine(ctx,r.drawPoints??r.pts,roadWidth(t,r,false),EDGE[r.cls],scale);
-for(const road of d.objects.roads)drawLine(ctx,road.points,roadEdgeWidth(road),EDGE.art,scale);
+for(const road of groundRoads)drawLine(ctx,road.points,roadEdgeWidth(road),EDGE.art,scale);
 for(const road of scenery?.roads??[])drawLine(ctx,road,.19,EDGE.art,scale);
 for(const t of townLayouts.values())for(const r of t.roads.filter(r=>!r.map)){const pts=r.drawPoints??r.pts,{points,L}=denseRoad(pts),colorAt=roadColors(t,r);
  // 同色の路面は折れ線を一度だけ描く。色が変わる接続端だけ細分する。
  drawLine(ctx,pts,roadWidth(t,r,true),SURF[r.cls],scale);
  for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];if(a.s>=FADE&&L-b.s>=FADE)continue;const ca=colorAt(a.s,L).getHexString(),cb=colorAt(b.s,L).getHexString();if(ca===cb&&ca===SURF[r.cls].slice(1))continue;
   const gradient=ctx.createLinearGradient(px(a.p[0],scale),py(a.p[1],scale),px(b.p[0],scale),py(b.p[1],scale));gradient.addColorStop(0,'#'+ca);gradient.addColorStop(1,'#'+cb);drawLine(ctx,[a.p,b.p],roadWidth(t,r,true),gradient,scale);}}
-for(const road of d.objects.roads)drawLine(ctx,road.points,roadPavementWidth(road),SURF.art,scale);
+for(const road of groundRoads)drawLine(ctx,road.points,roadPavementWidth(road),SURF.art,scale);
 for(const road of scenery?.roads??[])drawLine(ctx,road,TOWN_ART_PAVEMENT,SURF.art,scale);
 // 橋は川を直角に渡る向きに描く（前は東西向き固定で、南北に流れる川では川に沿って見えた。2026-12-07）
 for(const bridge of d.objects.bridges){
@@ -2263,24 +2290,34 @@ if(scenery){
  for(let i=0;i<pos.count;i++)pos.setY(i,elevation(pos.getX(i)+W/2,H/2-pos.getZ(i)));
 }
 geometry.computeVertexNormals();const groundMesh=new THREE.Mesh(geometry,new THREE.MeshLambertMaterial({map:texture,transparent:true,alphaTest:.1,side:THREE.DoubleSide}));groundMesh.receiveShadow=true;groundMesh.renderOrder=-3;world.add(groundMesh);   // 半透明の組でいちばん先（町の道の帯 -2・-1 がその上）
-if(d.display.aeroway){
- const {texture:airfieldTexture,left,bottom,spanX,spanY}=groundAirfieldTexture(d.display,d.objects.roads,{
-  edgeWidth:roadEdgeWidth,edgeColor:EDGE.art,pavementColor:SURF.art
- });
- const uv=new THREE.Vector4(canvas.width/scale/spanX,canvas.height/scale/spanY,
-  (-margin-left)/spanX,(H+margin-canvas.height/scale-bottom)/spanY);
- groundMesh.userData.airfieldTexture=airfieldTexture;
+if(airfields.length){
+ const atlases=groundAirfieldAtlases(groundAirfieldTiles(airfields,d.display.aeroway),groundRoads,roadEdgeWidth);
+ groundMesh.userData.airfieldTextures=atlases.map(a=>a.texture);
  groundMesh.material.onBeforeCompile=shader=>{
-  shader.uniforms.airfieldMap={value:airfieldTexture};
-  shader.uniforms.airfieldUV={value:uv};
-  shader.fragmentShader='uniform sampler2D airfieldMap;\nuniform vec4 airfieldUV;\n'+shader.fragmentShader.replace(
-   '#include <map_fragment>',`#include <map_fragment>
-   vec2 airportUV=vUv*airfieldUV.xy+airfieldUV.zw;
-   if(all(greaterThan(airportUV,vec2(0.0)))&&all(lessThan(airportUV,vec2(1.0)))){
-    vec4 paving=texture2D(airfieldMap,airportUV);
-    diffuseColor.rgb=mix(diffuseColor.rgb,paving.rgb,paving.a);
-   }`);
+  let declarations='',paint='',i=0;
+  for(const [atlas,{texture,tiles,width,height}] of atlases.entries()){
+   shader.uniforms['airfieldMap'+atlas]={value:texture};
+   declarations+=`uniform sampler2D airfieldMap${atlas};\n`;
+   for(const tile of tiles){
+    const spanX=tile.width/tile.scale,spanY=tile.height/tile.scale,bottom=tile.top-spanY;
+    shader.uniforms['airfieldUV'+i]={value:new THREE.Vector4(canvas.width/scale/spanX,canvas.height/scale/spanY,
+     (-margin-tile.left)/spanX,(H+margin-canvas.height/scale-bottom)/spanY)};
+    shader.uniforms['airfieldRect'+i]={value:new THREE.Vector4(tile.width/width,tile.height/height,
+     tile.x/width,1-(tile.y+tile.height)/height)};
+    declarations+=`uniform vec4 airfieldUV${i};\nuniform vec4 airfieldRect${i};\n`;
+    paint+=`{
+     vec2 uv=vUv*airfieldUV${i}.xy+airfieldUV${i}.zw;
+     if(all(greaterThan(uv,vec2(0.0)))&&all(lessThan(uv,vec2(1.0)))){
+      vec4 paving=texture2D(airfieldMap${atlas},uv*airfieldRect${i}.xy+airfieldRect${i}.zw);
+      diffuseColor.rgb=mix(diffuseColor.rgb,paving.rgb,paving.a);
+     }
+    }`;
+    i++;
+   }
+  }
+  shader.fragmentShader=declarations+shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n'+paint);
  };
+ groundMesh.material.customProgramCacheKey=()=>atlases.map(a=>a.tiles.length).join(',');
 }
 
 // Animated specular flecks are masked to the sea and excluded from dry ground.
@@ -2392,25 +2429,73 @@ populateReeds();populateForest();populateShrubs();
 // （ユーザー 2026-11-16「ここのようなつなぎ目はなくして」）。透ける所でふちと路面が重なると色が濁るので、
 // 幹線のふちは路面の両わきの2本の帯にする（重ならなければ、同じ色の絵の上で透けても色は変わらない）。
 const ART_FADE=.8;
-const detailRoads=[
- ...d.objects.roads.filter(r=>r.detail).map(r=>r.points),
- ...(scenery?.detailRoads??[])
-].map(pts=>({cls:'art',pts,map:true}));
+const markedRoads=d.objects.roads.filter(r=>r.detail),continuations=new Set(markedRoads.map(r=>r.detailContinuation));
+const detailRoads=markedRoads.filter(r=>!continuations.has(r.id)).map(r=>{
+ const continuation=markedRoads.find(other=>other.id===r.detailContinuation);
+ const pts=continuation?[...r.points,...continuation.points.slice(1)]:r.detailPoints??r.points;
+ const marked=continuation??r;
+ const loop=continuation&&{start:townLen(r.points),width:continuation.widthKm};
+ return {...r,cls:'art',pts,map:true,loop,markingPoints:marked.oneway?marked.points:[]};
+});
+detailRoads.push(...(scenery?.detailRoads??[]).map(pts=>({cls:'art',pts,map:true})));
 const streetLayouts=[...townLayouts];
 if(detailRoads.length)streetLayouts.push([{id:'mapRoads'},{roads:detailRoads,blocks:[],Redge:Infinity}]);
 for(const [spec,t] of streetLayouts){
- const sampled=t.roads.map(r=>{const pts=r.drawPoints??r.pts,d=denseRoad(pts);for(const p of d.points)p.h=elevation(...p.p);return {r,pts,...d,corners:pts.map(p=>elevation(...p))};}).sort((a,b)=>RANK[a.r.cls]-RANK[b.r.cls]);
- const reach=t.Redge+1.2,verts=sampled.reduce((n,d)=>n+(d.points.length-1)*12+d.pts.length*24,0);
+ const sampled=t.roads.map(r=>{
+  const pts=r.drawPoints??r.pts,d=denseRoad(pts);
+  for(const p of d.points)p.h=elevation(...p.p);
+  const join=r.detailJoin&&d.points.find(p=>Math.hypot(p.p[0]-r.detailJoin[0],p.p[1]-r.detailJoin[1])<1e-7);
+  let offsets,approachEnd;
+  if(r.loop){
+   const points=d.points,last=points.length-1;
+   const start=points.findIndex(p=>Math.abs(p.s-r.loop.start)<1e-7);
+   const normals=points.slice(1).map(({p:[x,y]},i)=>{
+    const [a,b]=points[i].p,dx=x-a,dy=y-b,length=Math.hypot(dx,dy);
+    return [-dy/length,dx/length];
+   });
+   // 進入路はループを横切る向きで合流するため、最後の断面は進入路の向きで切る。
+   approachEnd={index:start,normal:normals[start-1]};
+   // 空港道路の折れ目は隣の帯と同じ断面を共有する。ループの終点も始点の断面にそろえる。
+   offsets=points.map((_,i)=>{
+    const seam=i===start||i===last;
+    const [ax,ay]=normals[seam?last-1:Math.max(0,i-1)];
+    const [bx,by]=normals[seam?start:i];
+    const scale=1/(1+ax*bx+ay*by);
+    return [(ax+bx)*scale,(ay+by)*scale];
+   });
+  }
+  return {r,pts,...d,join,offsets,approachEnd,corners:pts.map(p=>elevation(...p))};
+ }).sort((a,b)=>RANK[a.r.cls]-RANK[b.r.cls]);
+ const reach=t.Redge+1.2,verts=sampled.reduce((n,d)=>n+(d.points.length-1)*12+d.pts.length*24+(d.r.markingPoints?.length??0)*9,0);
  for(const layer of ['edge','surf']){const P=new Float32Array(verts*3),C=new Float32Array(verts*4),surface=layer==='surf';let pi=0,ci=0;
-  for(const {r,pts,points,L,corners} of sampled){const w=roadWidth(t,r,surface),inner=r.map&&!surface?roadWidth(t,r,true):0,height=(surface?.009:.004)+RANK[r.cls]*.0012,edgeColor=new THREE.Color(EDGE[r.cls]),colorAt=surface?roadColors(t,r):()=>edgeColor,ca=new THREE.Color(),cb=new THREE.Color();
+  for(const {r,pts,points,L,join,offsets,approachEnd,corners} of sampled){const w=roadWidth(t,r,surface),inner=r.map&&!surface?roadWidth(t,r,true):0,height=(surface?.009:.004)+RANK[r.cls]*.0012,edgeColor=new THREE.Color(EDGE[r.cls]),colorAt=surface?roadColors(t,r):()=>edgeColor,ca=new THREE.Color(),cb=new THREE.Color();
    const fade=r.map&&L>=reach-1e-3?ART_FADE:0,alpha=s=>fade?Math.max(0,Math.min(1,(L-s)/fade)):1;
+   const joinWeight=s=>join?1-THREE.MathUtils.smoothstep(Math.abs(s-join.s),0,.25):0;
+   const halfWidth=(width,s,shoulder)=>{
+    if(r.loop)return (width+(r.loop.width-r.widthKm)*THREE.MathUtils.smoothstep(s,r.loop.start-r.taperKm,r.loop.start))/2;
+    return width/2+(join?(r.joinWidthKm+shoulder-width)*joinWeight(s)/2:0);
+   };
+   const out=s=>halfWidth(w,s,surface?0:r.joinEdgeKm),ins=s=>halfWidth(inner,s,0);
    const put=(x,y,h,c,a)=>{P[pi++]=toX(x);P[pi++]=h+height;P[pi++]=toZ(y);C[ci++]=c.r;C[ci++]=c.g;C[ci++]=c.b;C[ci++]=a;};
    // 道の中心から横へ o0〜o1 の帯（前と同じ巻き方）。
    const strip=(o0,o1)=>{for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],[ax,ay]=a.p,[bx,by]=b.p,len=Math.hypot(bx-ax,by-ay)||1,ux=-(by-ay)/len,uy=(bx-ax)/len,aa=alpha(a.s),ba=alpha(b.s);if(!aa&&!ba)continue;const ac=colorAt(a.s,L,ca),bc=colorAt(b.s,L,cb);
-    put(ax+ux*o1,ay+uy*o1,a.h,ac,aa);put(bx+ux*o0,by+uy*o0,b.h,bc,ba);put(ax+ux*o0,ay+uy*o0,a.h,ac,aa);put(ax+ux*o1,ay+uy*o1,a.h,ac,aa);put(bx+ux*o1,by+uy*o1,b.h,bc,ba);put(bx+ux*o0,by+uy*o0,b.h,bc,ba);}};
-   if(inner){strip(inner/2,w/2);strip(-w/2,-inner/2);}else strip(-w/2,w/2);
+    const an=offsets?.[i-1],bn=i===approachEnd?.index?approachEnd.normal:offsets?.[i];
+    const anx=an?.[0]??ux,any=an?.[1]??uy,bnx=bn?.[0]??ux,bny=bn?.[1]??uy;
+    const a0=o0(a.s),a1=o1(a.s),b0=o0(b.s),b1=o1(b.s);
+    put(ax+anx*a1,ay+any*a1,a.h,ac,aa);put(bx+bnx*b0,by+bny*b0,b.h,bc,ba);put(ax+anx*a0,ay+any*a0,a.h,ac,aa);put(ax+anx*a1,ay+any*a1,a.h,ac,aa);put(bx+bnx*b1,by+bny*b1,b.h,bc,ba);put(bx+bnx*b0,by+bny*b0,b.h,bc,ba);}};
+   if(inner){strip(ins,out);strip(s=>-out(s),s=>-ins(s));}else strip(s=>-out(s),out);
    // 折れ目の丸。幹線のふちは透けない所だけ（透ける所では路面に重なって濁る）。
-   let s=0;pts.forEach((p,i)=>{if(i)s+=Math.hypot(p[0]-pts[i-1][0],p[1]-pts[i-1][1]);const a0=alpha(s);if(a0<=0||(inner&&a0<1)||i===0&&r.arterialEnds?.[0]||i===pts.length-1&&r.arterialEnds?.[1])return;const c=colorAt(s,L,ca),h=corners[i];for(let k=0;k<8;k++){const a=k/8*Math.PI*2,b=(k+1)/8*Math.PI*2;put(...p,h,c,a0);put(p[0]+Math.cos(b)*w/2,p[1]+Math.sin(b)*w/2,h,c,a0);put(p[0]+Math.cos(a)*w/2,p[1]+Math.sin(a)*w/2,h,c,a0);}});
+   let s=0;pts.forEach((p,i)=>{if(offsets&&i>0)return;if(i)s+=Math.hypot(p[0]-pts[i-1][0],p[1]-pts[i-1][1]);const a0=alpha(s);if(a0<=0||(inner&&a0<1)||i===0&&r.arterialEnds?.[0]||i===pts.length-1&&r.arterialEnds?.[1])return;const c=colorAt(s,L,ca),h=corners[i],radius=out(s);for(let k=0;k<8;k++){const a=k/8*Math.PI*2,b=(k+1)/8*Math.PI*2;put(...p,h,c,a0);put(p[0]+Math.cos(b)*radius,p[1]+Math.sin(b)*radius,h,c,a0);put(p[0]+Math.cos(a)*radius,p[1]+Math.sin(a)*radius,h,c,a0);}});
+   if(surface&&r.markingPoints?.length){
+    const white=new THREE.Color('#e6e2d6'),pts=r.markingPoints;
+    for(let i=1;i<pts.length;i++){
+     const [x,y]=pts[i-1],[u,v]=pts[i],length=Math.hypot(u-x,v-y);
+     if(length<.2)continue;
+     const dx=(u-x)/length,dy=(v-y)/length,h=elevation((x+u)/2,(y+v)/2)+.0015;
+     for(const [along,across] of [[.016,0],[0,.007],[0,-.007],[0,.003],[-.018,.003],[-.018,-.003],[0,.003],[-.018,-.003],[0,-.003]])
+      put((x+u)/2+along*dx-across*dy,(y+v)/2+along*dy+across*dx,h,white,1);
+    }
+   }
   }
   if(!pi)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(P.slice(0,pi),3));g.setAttribute('color',new THREE.BufferAttribute(C.slice(0,ci),4));g.computeVertexNormals();
   const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:surface?-2:-1,polygonOffsetUnits:surface?-2:-1}));m.renderOrder=surface?-1:-2;m.receiveShadow=true;m.userData={groundObject:surface?'streets':'streetEdges',settlement:spec.site||spec.id};world.add(m);
@@ -2452,8 +2537,8 @@ if(townShrubs.length){
  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=false;mesh.receiveShadow=true;mesh.userData.groundObject='townShrubs';world.add(mesh);
 }
 const buildingMaterial=new THREE.MeshLambertMaterial({color:0xb6bab4,vertexColors:true});
-if(d.display.airfield?.buildings.length)
- groundPlaceAirfieldBuildings(d.display.airfield.buildings,buildingMaterial,world,renderElevation,toX,toZ);
+if(airfields.length)
+ groundPlaceAirfieldBuildings(airfields.flatMap(field=>field.buildings),buildingMaterial,world,renderElevation,toX,toZ);
 for(const [spec,t] of townLayouts){const id=spec.site||spec.id;
  for(const [kind,items] of [['buildings',t.buildings],['hqFacilities',t.facilities]]){
   const groups={};for(const p of items)(groups[p.key]||(groups[p.key]=[])).push(p);

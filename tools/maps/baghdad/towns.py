@@ -157,8 +157,8 @@ def old_city_parts(ident, outline, residential, streets, density, places):
     return parts
 
 
-def build_towns(objects, water, surface, osm, osm_roads, areas, rings_for):
-    """Add the town layers while retaining the farm and water entries verbatim."""
+def build_towns(objects, water, surface, osm, osm_roads, areas, rings_for, new_airfields):
+    """Add town layers while keeping streets and buildings outside the airfields."""
     features = osm['elements']
     mapped = {e['id']: e for e in features if e['type'] == 'node'}
     airfield = union_all([p for e in features if e['id'] == 949531944
@@ -189,7 +189,7 @@ def build_towns(objects, water, surface, osm, osm_roads, areas, rings_for):
     ponds = union_all([Polygon(p) for p in water['ponds']])
     ring = add_ring(objects['roads'], waterline.union(ponds.buffer(.025)),
                     next(e for e in features if e['id'] == R4 and e['type'] == 'way'))
-    exclusion = waterline.buffer(.10).union(airfield.buffer(.12))
+    exclusion = waterline.buffer(.10).union(airfield.union(new_airfields).buffer(.12))
     tigris = next(r for r in water['rivers'] if r['id'] == 'tigris')
     bank = LineString(tigris['points'])
     # The two banks are selected by a point on each side of the river, independent
@@ -278,16 +278,18 @@ def build_towns(objects, water, surface, osm, osm_roads, areas, rings_for):
     district('tarmiyah', 'タルミーヤ', (49.25,75.91), 1, 40, .02, 0, landmarks=2, layout='roadside',
              polygon=union_all([p for e in features if e['id']==10744809 and e['type']=='relation' for p in areas(e)]))
 
-    def small_town(ident, name, node_id, center, layout, tier, count):
+    def small_town(ident, name, node_id, center, layout, tier, count, **options):
         place = mapped[node_id]
         settlements.append(dict(id=ident, name=name, x=center[0], y=center[1], type='市街地',
-                                culture='ME', tier=tier, layout=layout, count=count, damage=0, fires=0))
+                                culture='ME', tier=tier, layout=layout, count=count, damage=0, fires=0,
+                                **options))
         sources[ident] = dict(osmPlace=node_id, place=list(round_xy(project(place['lon'], place['lat']))))
 
-    small_town('taji', 'タージ', 2480100629, (35.83,58.30), 'organic', 1, 65)
+    small_town('taji', 'タージ', 2480100629, (35.83,58.30), 'organic', 1, 65, avoidAirfield='taji')
     small_town('mushahidah', 'アル・ムシャーヒダ', 2488483421, (35.85,72.51), 'roadside', 0, 19)
     fields = union_all([Polygon(s['polygon']) for s in surface if s['type'] == 'field'])
-    for i, part in enumerate(rings_for(TAJI_FRONTAGE.intersection(fields).buffer(.008), .008, .003)):
+    taji_frontage = TAJI_FRONTAGE.intersection(fields).buffer(.008).difference(new_airfields)
+    for i, part in enumerate(rings_for(taji_frontage, .008, .003)):
         paint_urban(f'taji-{i+1}', part)
     objects.update(settlements=settlements, districts=districts)
     # The painter runs backwards. Urban fill covers old farm patterns, while
