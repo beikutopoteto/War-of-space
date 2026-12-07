@@ -362,7 +362,7 @@ function groundForceReset(){
     op,list,byId,queue:[],log:[],
     nextCheck:-Infinity,nextPocketCheck:-Infinity,
     homesReady:false,supplyCache:null,pocketCache:null,
-    lastPocketSig:['','']
+    lastPocketSig:['',''],brokenPockets:new Set()
   };
 }
 function groundForceRecordMix(entry){
@@ -815,7 +815,38 @@ function groundForceSpawnOne(item,reason='respawn',fromQueue=false){
   return true;
 }
 
-/* 脱出攻撃（輪の中の自陣拠点が残り1つになったとき、1組につき一度だけ）。 */
+/* 脱出攻撃（輪の中の自陣拠点が残り1つになったとき、1つの輪につき一度だけ。上限は輪ごと）。 */
+function groundForceAllocateBreakout(entries,maxTotal=GROUND_BREAKOUT_MAX){
+  const items=entries.map(entry=>({
+    entry,
+    reserve:Math.max(0,groundForceReserve(entry)),
+    base:0,
+    rem:0
+  }));
+  const totalReserve=items.reduce((s,x)=>s+x.reserve,0);
+  const totalWant=Math.min(maxTotal,totalReserve);
+  const alloc=new Map();
+  if(totalWant<=0){
+    for(const x of items)alloc.set(x.entry,0);
+    return alloc;
+  }
+  let assigned=0;
+  for(const x of items){
+    if(x.reserve<=0)continue;
+    const exact=totalWant*x.reserve/totalReserve;
+    x.base=Math.floor(exact);
+    x.rem=exact-x.base;
+    assigned+=x.base;
+  }
+  const leftover=totalWant-assigned;
+  if(leftover>0){
+    const eligible=items.filter(x=>x.reserve>x.base);
+    eligible.sort((a,b)=>(b.reserve-a.reserve)||(b.rem-a.rem)||a.entry.def.id.localeCompare(b.entry.def.id));
+    for(let i=0;i<leftover&&i<eligible.length;i++)eligible[i].base++;
+  }
+  for(const x of items)alloc.set(x.entry,x.base);
+  return alloc;
+}
 function groundForceBreakoutKinds(entry,count){
   if(count<=0)return [];
   const board=[];
@@ -870,13 +901,15 @@ function groundForceBreakoutTarget(entry,team,pocketSite,pockets){
   if(nonEnemyHQ.length)return nearest(nonEnemyHQ);
   return nearest(outside);
 }
-function groundForceTriggerBreakout(entry,pocket,pockets){
+function groundForceTriggerBreakout(entry,pocket,pockets,wantOverride=null,deferRefresh=false){
   if(!entry||entry.hasSurrendered||entry.breakoutCount>=1)return 0;
   const siteId=pocket.sites[0];
   const site=groundSites.find(s=>s.id===siteId&&s.owner===entry.def.team);
   if(!site)return 0;
   entry.breakoutCount=1;
-  const want=Math.min(GROUND_BREAKOUT_MAX,Math.max(0,groundForceReserve(entry)));
+  entry.breakoutSince=null;
+  const maxWant=wantOverride==null?GROUND_BREAKOUT_MAX:Math.max(0,wantOverride);
+  const want=Math.min(maxWant,Math.max(0,groundForceReserve(entry)));
   let spawnedCount=0;
   if(want>0&&groundForceSiteCaptureIdle(site,entry.def.team)){
     const templates=groundForceBreakoutKinds(entry,want);
@@ -904,7 +937,7 @@ function groundForceTriggerBreakout(entry,pocket,pockets){
       if(groundForceSpawnOne(item,'breakout',false))spawnedCount++;
     }
   }
-  if(spawnedCount>0){
+  if(!deferRefresh&&spawnedCount>0){
     if(groundScriptState&&typeof groundScriptSnapshot==='function')groundScriptSnapshot();
     if(typeof groundUpdateSight==='function')groundUpdateSight();
     if(typeof buildRoster==='function')buildRoster();
@@ -924,6 +957,22 @@ function groundForceTriggerBreakout(entry,pocket,pockets){
     count:spawnedCount
   });
   return spawnedCount;
+}
+function groundForceTriggerPocketBreakout(entries,pocket,pockets){
+  const list=entries.filter(e=>e&&!e.hasSurrendered&&e.breakoutCount===0);
+  if(!list.length)return 0;
+  const alloc=groundForceAllocateBreakout(list,GROUND_BREAKOUT_MAX);
+  let totalSpawned=0;
+  for(const entry of list){
+    totalSpawned+=groundForceTriggerBreakout(entry,pocket,pockets,alloc.get(entry)??0,true);
+  }
+  if(totalSpawned>0){
+    if(groundScriptState&&typeof groundScriptSnapshot==='function')groundScriptSnapshot();
+    if(typeof groundUpdateSight==='function')groundUpdateSight();
+    if(typeof buildRoster==='function')buildRoster();
+    if(typeof updateRoster==='function')updateRoster();
+  }
+  return totalSpawned;
 }
 
 /* 降伏（輪の中の自陣拠点がなくなったとき、控えだけを兵力から引く）。 */
@@ -959,6 +1008,17 @@ function groundForceEncirclementStep(forceNow=false){
   const graph=st.supplyCache;
   if(!graph)return;
   const now=groundForceNow();
+  const confirmSec=op.groundPocketConfirmSec??GROUND_POCKET_CONFIRM_SEC;
+  const activeSinglePockets=new Set();
+  for(const team of [0,1]){
+    for(const p of pockets.teams[team].pockets.values()){
+      if(p.sites.length===1)activeSinglePockets.add(`${team}:${p.sites[0]}`);
+    }
+  }
+  for(const k of [...st.brokenPockets]){
+    if(!activeSinglePockets.has(k))st.brokenPockets.delete(k);
+  }
+  const pocketGroups=new Map();
   for(const entry of st.list){
     if(entry.def.approach||entry.hasSurrendered)continue;
     const loc=groundForceLocate(entry,graph,pockets);
@@ -969,8 +1029,16 @@ function groundForceEncirclementStep(forceNow=false){
       entry.pocketSites=loc.pocket.sites.slice();
       entry.surrenderSince=null;
       if(loc.pocket.sites.length===1&&entry.breakoutCount===0){
-        if(entry.breakoutSince==null)entry.breakoutSince=now;
-        if(now-entry.breakoutSince+1e-8>=(op.groundPocketConfirmSec??GROUND_POCKET_CONFIRM_SEC))groundForceTriggerBreakout(entry,loc.pocket,pockets);
+        const pKey=`${entry.def.team}:${loc.pocket.sites[0]}`;
+        if(st.brokenPockets.has(pKey)){
+          entry.breakoutCount=1;
+          entry.breakoutSince=null;
+        }else{
+          if(entry.breakoutSince==null)entry.breakoutSince=now;
+          let grp=pocketGroups.get(pKey);
+          if(!grp){grp={key:pKey,pocket:loc.pocket,entries:[]};pocketGroups.set(pKey,grp);}
+          grp.entries.push(entry);
+        }
       }else entry.breakoutSince=null;
     }else if(loc.compId!==null){
       entry.inPocket=false;
@@ -983,8 +1051,15 @@ function groundForceEncirclementStep(forceNow=false){
       entry.breakoutSince=null;
       if(entry.inPocket||noSitesLeft){
         if(entry.surrenderSince==null)entry.surrenderSince=now;
-        if(now-entry.surrenderSince+1e-8>=(op.groundPocketConfirmSec??GROUND_POCKET_CONFIRM_SEC))groundForceTriggerSurrender(entry);
+        if(now-entry.surrenderSince+1e-8>=confirmSec)groundForceTriggerSurrender(entry);
       }else entry.surrenderSince=null;
+    }
+  }
+  for(const grp of pocketGroups.values()){
+    const ready=grp.entries.some(e=>e.breakoutSince!=null&&now-e.breakoutSince+1e-8>=confirmSec);
+    if(ready){
+      groundForceTriggerPocketBreakout(grp.entries,grp.pocket,pockets);
+      st.brokenPockets.add(grp.key);
     }
   }
 }

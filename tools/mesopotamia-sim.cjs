@@ -24,9 +24,20 @@ async function runCase(page,profile,seed){
     window._simPocketClosedAt=null;
     window._simNextForceCheck=0;
     window._simForceCheckCount=0;
+    window._simLockSites=[];
     window._simStep=function(untilSec){
       while(gameSec<untilSec-1e-8&&!over){
         step(Math.min(.05,(untilSec-gameSec)/groundRuleSet().movement.timeScale));
+        if(window._simLockSites.length){
+          let changed=false;
+          for(const id of window._simLockSites){
+            const s=groundSites.find(x=>x.id===id);
+            if(!s)continue;
+            if(s.owner!==0)changed=true;
+            s.owner=0;s.contested=false;s.capturingTeam=null;s.progress=[0,0];
+          }
+          if(changed)groundSupplyRefresh();
+        }
         if(gameSec+1e-8>=window._simNextForceCheck&&typeof groundForceCheck==='function'){
           groundForceCheck();
           window._simForceCheckCount++;
@@ -82,8 +93,9 @@ async function runCase(page,profile,seed){
       groundSupplyRefresh();
     });
     await page.evaluate(()=>window._simStep(100));
-    // 4) t=100s: B を地球へ渡し、降伏を発火させる（脱出攻撃・降伏は状態が30ゲーム秒続いてから起きる）
+    // 4) t=100s: B を地球へ渡し、降伏を発火させる（脱出攻撃・降伏は状態が30ゲーム秒続いてから起きる。敵に再占領されないよう試しの台本で B を地球に保つ）
     await page.evaluate(()=>{
+      window._simLockSites=['B'];
       groundScriptApply({owner:{site:'B',team:0}});
       groundSupplyRefresh();
     });
@@ -167,10 +179,11 @@ async function runCase(page,profile,seed){
       if(profile==='pocket'){
         const mainResp=r.forceLog.find(x=>x.reason==='respawn'&&x.force==='enemyMain'&&x.inPocket);
         const mainBreak=r.forceLog.find(x=>x.reason==='breakout'&&!x.kind&&x.force==='enemyMain');
+        const pocketBreakTotal=r.forceLog.filter(x=>x.reason==='breakout'&&!x.kind&&x.site===mainBreak?.site).reduce((s,x)=>s+x.count,0);
         const mainSurr=r.forceLog.find(x=>x.reason==='surrender'&&x.force==='enemyMain');
         const mainSt=r.forces.find(x=>x.id==='enemyMain');
-        const ok=!!(mainResp&&mainBreak&&mainSurr&&mainResp.t<mainBreak.t&&mainBreak.t<mainSurr.t&&mainBreak.count>0&&mainSurr.troops>0&&mainSt.onBoard>0&&mainSt.queued===0&&r.forceCheckCount>0);
-        console.log(`  POCKET CHECK: ${ok?'PASS':'FAIL'} | respawn@${mainResp?.t}s(site=${mainResp?.site}) -> breakout@${mainBreak?.t}s(site=${mainBreak?.site},count=${mainBreak?.count},target=${mainBreak?.target}) -> surrender@${mainSurr?.t}s(troops=${mainSurr?.troops},onBoard=${mainSt?.onBoard},text=${mainSurr?.text})`);
+        const ok=!!(mainResp&&mainBreak&&mainSurr&&mainResp.t<mainBreak.t&&mainBreak.t<mainSurr.t&&mainBreak.count>0&&pocketBreakTotal<=12&&mainSurr.troops>0&&mainSt.onBoard>0&&mainSt.queued===0&&r.forceCheckCount>0);
+        console.log(`  POCKET CHECK: ${ok?'PASS':'FAIL'} | respawn@${mainResp?.t}s(site=${mainResp?.site}) -> breakout@${mainBreak?.t}s(site=${mainBreak?.site},count=${mainBreak?.count},pocketTotal=${pocketBreakTotal},target=${mainBreak?.target}) -> surrender@${mainSurr?.t}s(troops=${mainSurr?.troops},onBoard=${mainSt?.onBoard},text=${mainSurr?.text})`);
         if(!ok)process.exitCode=1;
       }
     }

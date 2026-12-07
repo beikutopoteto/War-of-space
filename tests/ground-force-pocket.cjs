@@ -366,8 +366,92 @@ test('同時刻に2つの組が降伏する',()=>{
   assert.equal(s1.queued,0);
   assert.equal(s2.queued,0);
   assert.equal(h.logs.length,2);
-  assert.equal(h.logs[0].text,'第1打撃群、約0.3万が降伏');
-  assert.equal(h.logs[1].text,'第3打撃群、約0.1万が降伏');
+  // 同じ輪 [N] の脱出攻撃（上限12）を控え 29:19 で割り振り → 8中隊・4中隊出撃、残り控え 4200・3000 が降伏
+  assert.equal(h.logs[0].text,'第1打撃群、約0.4万が降伏');
+  assert.equal(h.logs[1].text,'第3打撃群、約0.3万が降伏');
+});
+
+// 6c. 同じ輪に2つの組がいるとき、脱出攻撃の合計は上限以下で割り振りが控えの比になる
+test('同じ輪の2組は合計上限12以下で控えの比（端数は控えの多い組から）・輪で一度だけ',()=>{
+  // A: 控え 25 と 10（合計35）→ 12*25/35=8.57, 12*10/35=3.43 → 端数1は控えの多い f1 へ → 9 と 3（計12）
+  {
+    const h=makeHarness({
+      confirmSec:30,
+      forces:[
+        {id:'f1',team:1,name:'主力',echelon:'corps',troops:5200,respawnDelaySec:10},
+        {id:'f2',team:1,name:'守備隊',echelon:'brigade',troops:2200,respawnDelaySec:10}
+      ],
+      sites:[{id:'A',x:70,y:40,owner:0},{id:'B',x:45,y:40,owner:1}],
+      edges:[{a:'A',bNode:{id:'edgeE',x:80,y:40},owner:0},{a:'B',b:'A',owner:0}],
+      units:[
+        {team:1,force:'f1',kind:'infantry',at:[45,40],name:'主1'},
+        {team:1,force:'f2',kind:'vehicle',at:[45,41],name:'守1'}
+      ]
+    });
+    h.ctx.groundForceStep(true);
+    h.ctx.groundForceCheck();
+    // 30秒未満では出ない
+    h.ctx.gameSec=20;h.ctx.groundForceStep(false);h.ctx.groundForceCheck();
+    assert.equal(h.ctx.groundForceStatus().find(x=>x.id==='f1').breakoutCount,0);
+    assert.equal(h.ctx.groundForceStatus().find(x=>x.id==='f2').breakoutCount,0);
+    // 30秒到達で2組まとめて発火
+    h.ctx.gameSec=31;h.ctx.groundForceStep(false);h.ctx.groundForceCheck();
+    const s1=h.ctx.groundForceStatus().find(x=>x.id==='f1');
+    const s2=h.ctx.groundForceStatus().find(x=>x.id==='f2');
+    assert.equal(s1.breakoutCount,1);
+    assert.equal(s2.breakoutCount,1);
+    assert.equal(s1.onBoard-1,9,'f1 は 9 中隊出撃');
+    assert.equal(s2.onBoard-1,3,'f2 は 3 中隊出撃');
+    assert.equal((s1.onBoard-1)+(s2.onBoard-1),12,'輪の合計は上限 12');
+    const bLogs=h.ctx.groundForceLog().filter(x=>x.reason==='breakout'&&!x.kind);
+    assert.equal(bLogs.reduce((s,x)=>s+x.count,0),12);
+    // さらに30秒進めても二度目は出ない
+    h.ctx.gameSec=70;h.ctx.groundForceStep(false);h.ctx.groundForceCheck();
+    assert.equal(h.ctx.groundForceLog().filter(x=>x.reason==='breakout'&&!x.kind).length,2);
+  }
+  // B: 端数が控えの多い組に優先される（控え 100 と 5 → 11.43, 0.57 → 端数1は控えの多い f1 へ → 12 と 0）
+  {
+    const h=makeHarness({
+      forces:[
+        {id:'f1',team:1,name:'主力',echelon:'corps',troops:20200,respawnDelaySec:10},
+        {id:'f2',team:1,name:'小隊群',echelon:'brigade',troops:1200,respawnDelaySec:10}
+      ],
+      sites:[{id:'A',x:70,y:40,owner:0},{id:'B',x:45,y:40,owner:1}],
+      edges:[{a:'A',bNode:{id:'edgeE',x:80,y:40},owner:0},{a:'B',b:'A',owner:0}],
+      units:[
+        {team:1,force:'f1',kind:'infantry',at:[45,40],name:'主1'},
+        {team:1,force:'f2',kind:'infantry',at:[45,41],name:'小1'}
+      ]
+    });
+    h.ctx.groundForceStep(true);
+    h.ctx.groundForceCheck();
+    const s1=h.ctx.groundForceStatus().find(x=>x.id==='f1');
+    const s2=h.ctx.groundForceStatus().find(x=>x.id==='f2');
+    assert.equal(s1.onBoard-1,12,'端数は控えの多い f1 へ');
+    assert.equal(s2.onBoard-1,0,'f2 は 0 中隊');
+    assert.equal(s2.breakoutCount,1,'同じ脱出攻撃に含めたので breakoutCount=1');
+  }
+  // C: 控えの合計が上限12未満（5 と 3 → 計 8）なら全控えを出す
+  {
+    const h=makeHarness({
+      forces:[
+        {id:'f1',team:1,name:'主力',echelon:'corps',troops:1200,respawnDelaySec:10},
+        {id:'f2',team:1,name:'守備隊',echelon:'brigade',troops:800,respawnDelaySec:10}
+      ],
+      sites:[{id:'A',x:70,y:40,owner:0},{id:'B',x:45,y:40,owner:1}],
+      edges:[{a:'A',bNode:{id:'edgeE',x:80,y:40},owner:0},{a:'B',b:'A',owner:0}],
+      units:[
+        {team:1,force:'f1',kind:'infantry',at:[45,40],name:'主1'},
+        {team:1,force:'f2',kind:'infantry',at:[45,41],name:'守1'}
+      ]
+    });
+    h.ctx.groundForceStep(true);
+    h.ctx.groundForceCheck();
+    const s1=h.ctx.groundForceStatus().find(x=>x.id==='f1');
+    const s2=h.ctx.groundForceStatus().find(x=>x.id==='f2');
+    assert.equal(s1.onBoard-1,5);
+    assert.equal(s2.onBoard-1,3);
+  }
 });
 
 // 6b. 道が一瞬切れただけでは降伏しない（30 ゲーム秒続いてから）
