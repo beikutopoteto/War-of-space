@@ -1630,6 +1630,86 @@ function groundPlanTowns(d,buildingFoot,buildingHeights){
 }
 
 let groundBackground=null;
+// 局所キャンバスを地面メッシュに合成する。舗装と標示用の板は作らない。
+function groundAirfieldTexture({airfield,aeroway},roads,{edgeWidth,edgeColor,pavementColor}){
+ const points=[...airfield.boundary,...aeroway.flatMap(s=>s.pts)];
+ const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),scale=256;
+ const left=Math.min(...xs)-.25,top=Math.max(...ys)+.25;
+ const canvas=document.createElement('canvas');
+ const textureSize=km=>2**Math.ceil(Math.log2(km*scale));
+ canvas.width=textureSize(Math.max(...xs)-left+.25);
+ canvas.height=textureSize(top-Math.min(...ys)+.25);
+ const ctx=canvas.getContext('2d'),spanX=canvas.width/scale,spanY=canvas.height/scale;
+ ctx.setTransform(scale,0,0,-scale,-left*scale,top*scale);
+ function path(pts,closed=false){
+  ctx.beginPath();ctx.moveTo(...pts[0]);
+  for(let i=1;i<pts.length;i++)ctx.lineTo(...pts[i]);
+  if(closed)ctx.closePath();
+ }
+ function stroke(pts,width,color,cap='butt',closed=false){
+  path(pts,closed);ctx.lineCap=cap;ctx.lineJoin='round';
+  ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+ }
+ ctx.fillStyle='#a9a393';
+ for(const {pts} of aeroway.filter(s=>s.kind==='apron')){path(pts,true);ctx.fill();}
+ const taxiways=aeroway.filter(s=>s.kind==='taxiway');
+ for(const {pts,width} of taxiways)stroke(pts,width/1000,'#66625a','round');
+ for(const {pts} of taxiways)stroke(pts,.0016,'#c6a64c','round');
+ for(const {pts,width} of aeroway.filter(s=>s.kind==='stopway'))stroke(pts,width/1000,'#7a766c');
+ for(const {pts,width} of aeroway.filter(s=>s.kind==='runway')){
+  const [a,b]=[pts[0],pts.at(-1)],w=width/1000,length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  const dx=(b[0]-a[0])/length,dy=(b[1]-a[1])/length;
+  const at=(along,across=0)=>[a[0]+dx*along-dy*across,a[1]+dy*along+dx*across];
+  stroke(pts,w+.030,'#8d8779');stroke(pts,w,'#4f4c46');
+  ctx.setLineDash([.032,.026]);
+  stroke([at(.10),at(length-.10)],.005,'#e6e2d6');ctx.setLineDash([]);
+  for(const along of [.023,.045,.067,length-.023,length-.045,length-.067])
+   stroke([at(along,-w*.39),at(along,w*.39)],.005,'#e6e2d6');
+ }
+ stroke(airfield.boundary,.006,'#807665','butt',true);
+ // 地面キャンバスの一般道を上に出し、柵線も車道を横切る箇所で切る。
+ ctx.globalCompositeOperation='destination-out';
+ for(const road of roads)stroke(road.points,edgeWidth(road),'#fff','round');
+ ctx.globalCompositeOperation='source-over';
+ for(const road of roads.filter(r=>r.oneway)){
+  stroke(road.points,edgeWidth(road),edgeColor,'round');
+  stroke(road.points,road.widthKm,pavementColor,'round');
+  ctx.fillStyle='#e6e2d6';
+  for(let i=1;i<road.points.length;i++){
+   const [x,y]=road.points[i-1],[u,v]=road.points[i],length=Math.hypot(u-x,v-y);
+   if(length<.2)continue;
+   const dx=(u-x)/length,dy=(v-y)/length;
+   const at=(along,across)=>[(x+u)/2+along*dx-across*dy,(y+v)/2+along*dy+across*dx];
+   path([at(.016,0),at(0,.007),at(0,.003),at(-.018,.003),at(-.018,-.003),at(0,-.003),at(0,-.007)],true);
+   ctx.fill();
+  }
+ }
+ return {texture:new THREE.CanvasTexture(canvas),left,bottom:top-spanY,spanX,spanY};
+}
+
+function groundPlaceAirfieldBuildings(buildings,material,world,elevation,toX,toZ){
+ const shapes={
+  box:new THREE.BoxGeometry(1,1,1).translate(0,.5,0),
+  shelter:new THREE.CylinderGeometry(1,1,1,10,1,false,0,Math.PI).rotateZ(Math.PI/2).scale(1,1,.5),
+  tower:new THREE.LatheGeometry([[0,0],[.29,0],[.24,.66],[.48,.71],[.5,.91],[.38,1],[0,1]]
+   .map(([x,y])=>new THREE.Vector2(x,y)),8)
+ };
+ const dummy=new THREE.Object3D(),tint=new THREE.Color();
+ for(const [shape,geometry] of Object.entries(shapes)){
+  const items=buildings.filter(b=>b.shape===shape);
+  if(!items.length){geometry.dispose();continue;}
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(geometry.attributes.position.count*3).fill(1),3));
+  const mesh=new THREE.InstancedMesh(geometry,material,items.length);
+  for(const [i,{at:[x,y],size,yaw,color}] of items.entries()){
+   dummy.position.set(toX(x),elevation(x,y),toZ(y));
+   dummy.rotation.y=yaw;dummy.scale.set(...size);dummy.updateMatrix();
+   mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,tint.set(color));
+  }
+  mesh.castShadow=mesh.receiveShadow=true;
+  mesh.userData.groundObject='airfieldBuildings';world.add(mesh);
+ }
+}
+
 function groundSetup(id){
   groundTerrainId=id||null;groundDimensionCache=null;
   if(id){rebuildGroundRuleSet();groundSetupCoordinates();}
@@ -1644,6 +1724,7 @@ function groundSetup(id){
       if(o.isInstancedMesh)o.dispose();
       if(o.geometry)geometries.add(o.geometry);
       for(const g of o.userData.geometries||[])geometries.add(g);
+      if(o.userData.airfieldTexture)textures.add(o.userData.airfieldTexture);
       if(o.material){materials.add(o.material);if(o.material.map)textures.add(o.material.map);}
     });
     for(const g of geometries)g.dispose();
@@ -1767,6 +1848,8 @@ function polyPath(ctx,points,scale,append=false){if(!append)ctx.beginPath();poin
 function smoothPath(ctx,points,scale){ctx.beginPath();const n=points.length;for(let i=0;i<n;i++){const a=points[(i+n-1)%n],b=points[i],c=points[(i+1)%n],start=[(a[0]+b[0])/2,(a[1]+b[1])/2],end=[(b[0]+c[0])/2,(b[1]+c[1])/2];if(i===0)ctx.moveTo(px(start[0],scale),py(start[1],scale));ctx.quadraticCurveTo(px(b[0],scale),py(b[1],scale),px(end[0],scale),py(end[1],scale))}ctx.closePath()}
 function smoothOutline(points){const curve=new THREE.CatmullRomCurve3(points.map(([x,y])=>new THREE.Vector3(...onGround(x,y,.03))),true,'centripetal');return curve.getPoints(points.length*8).map(p=>[p.x,p.y,p.z])}
 function drawLine(ctx,points,width,color,scale){ctx.beginPath();points.forEach(([x,y],i)=>{const cx=px(x,scale),cy=py(y,scale);i?ctx.lineTo(cx,cy):ctx.moveTo(cx,cy)});ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=width*scale;ctx.strokeStyle=color;ctx.stroke()}
+const roadEdgeWidth=road=>road.widthKm==null ? .19 : road.widthKm+.012;
+const roadPavementWidth=road=>road.widthKm??TOWN_ART_PAVEMENT;
 const outlineControl=d.display.board.filter((_,i)=>i%3===0),outlineCurve=new THREE.CatmullRomCurve3(outlineControl.map(([x,y])=>new THREE.Vector3(x,y,0)),true,'centripetal'),boardOutline=outlineCurve.getPoints(320).map(p=>[p.x,p.y]);
 const textureLimit=Math.min(renderer.capabilities.maxTextureSize??GROUND_TEXTURE_MAX_SIZE,4096);
 const scale=margin?Math.min(dimensions.texture.scale,textureLimit/Math.max(renderW,renderH)):dimensions.texture.scale,canvas=document.createElement('canvas');
@@ -1873,6 +1956,9 @@ if(blendKm){
   ctx.restore();
  }
  ctx.restore();
+}
+if(d.display.airfield){
+ polyPath(ctx,d.display.airfield.boundary,scale);ctx.fillStyle='#c9bc9e';ctx.fill();
 }
 // 盤外まで広い盤は小さな点描を繰り返し使い、全面サイズのキャンバスでの多数の描画を避ける。
 const noisePalette=['rgba(58,79,47,.12)','rgba(230,218,164,.15)','rgba(74,68,43,.09)'];
@@ -2113,14 +2199,14 @@ if(scenery?.oilPads?.length){
 }
 // 地図の幹線も町の道も、全てのふち → 全ての路面の順に描く。
 for(const t of townLayouts.values())for(const r of t.roads.filter(r=>!r.map))drawLine(ctx,r.drawPoints??r.pts,roadWidth(t,r,false),EDGE[r.cls],scale);
-for(const road of d.objects.roads)drawLine(ctx,road.points,.19,EDGE.art,scale);
+for(const road of d.objects.roads)drawLine(ctx,road.points,roadEdgeWidth(road),EDGE.art,scale);
 for(const road of scenery?.roads??[])drawLine(ctx,road,.19,EDGE.art,scale);
 for(const t of townLayouts.values())for(const r of t.roads.filter(r=>!r.map)){const pts=r.drawPoints??r.pts,{points,L}=denseRoad(pts),colorAt=roadColors(t,r);
  // 同色の路面は折れ線を一度だけ描く。色が変わる接続端だけ細分する。
  drawLine(ctx,pts,roadWidth(t,r,true),SURF[r.cls],scale);
  for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];if(a.s>=FADE&&L-b.s>=FADE)continue;const ca=colorAt(a.s,L).getHexString(),cb=colorAt(b.s,L).getHexString();if(ca===cb&&ca===SURF[r.cls].slice(1))continue;
   const gradient=ctx.createLinearGradient(px(a.p[0],scale),py(a.p[1],scale),px(b.p[0],scale),py(b.p[1],scale));gradient.addColorStop(0,'#'+ca);gradient.addColorStop(1,'#'+cb);drawLine(ctx,[a.p,b.p],roadWidth(t,r,true),gradient,scale);}}
-for(const road of d.objects.roads)drawLine(ctx,road.points,TOWN_ART_PAVEMENT,SURF.art,scale);
+for(const road of d.objects.roads)drawLine(ctx,road.points,roadPavementWidth(road),SURF.art,scale);
 for(const road of scenery?.roads??[])drawLine(ctx,road,TOWN_ART_PAVEMENT,SURF.art,scale);
 // 橋は川を直角に渡る向きに描く（前は東西向き固定で、南北に流れる川では川に沿って見えた。2026-12-07）
 for(const bridge of d.objects.bridges){
@@ -2177,6 +2263,25 @@ if(scenery){
  for(let i=0;i<pos.count;i++)pos.setY(i,elevation(pos.getX(i)+W/2,H/2-pos.getZ(i)));
 }
 geometry.computeVertexNormals();const groundMesh=new THREE.Mesh(geometry,new THREE.MeshLambertMaterial({map:texture,transparent:true,alphaTest:.1,side:THREE.DoubleSide}));groundMesh.receiveShadow=true;groundMesh.renderOrder=-3;world.add(groundMesh);   // 半透明の組でいちばん先（町の道の帯 -2・-1 がその上）
+if(d.display.aeroway){
+ const {texture:airfieldTexture,left,bottom,spanX,spanY}=groundAirfieldTexture(d.display,d.objects.roads,{
+  edgeWidth:roadEdgeWidth,edgeColor:EDGE.art,pavementColor:SURF.art
+ });
+ const uv=new THREE.Vector4(canvas.width/scale/spanX,canvas.height/scale/spanY,
+  (-margin-left)/spanX,(H+margin-canvas.height/scale-bottom)/spanY);
+ groundMesh.userData.airfieldTexture=airfieldTexture;
+ groundMesh.material.onBeforeCompile=shader=>{
+  shader.uniforms.airfieldMap={value:airfieldTexture};
+  shader.uniforms.airfieldUV={value:uv};
+  shader.fragmentShader='uniform sampler2D airfieldMap;\nuniform vec4 airfieldUV;\n'+shader.fragmentShader.replace(
+   '#include <map_fragment>',`#include <map_fragment>
+   vec2 airportUV=vUv*airfieldUV.xy+airfieldUV.zw;
+   if(all(greaterThan(airportUV,vec2(0.0)))&&all(lessThan(airportUV,vec2(1.0)))){
+    vec4 paving=texture2D(airfieldMap,airportUV);
+    diffuseColor.rgb=mix(diffuseColor.rgb,paving.rgb,paving.a);
+   }`);
+ };
+}
 
 // Animated specular flecks are masked to the sea and excluded from dry ground.
 const waterMask=document.createElement('canvas');waterMask.width=canvas.width;waterMask.height=canvas.height;const wm=waterMask.getContext('2d');seaPath(wm,renderSea,scale);wm.fillStyle='#fff';wm.fill('evenodd');if(!scenery){wm.globalCompositeOperation='destination-in';polyPath(wm,boardOutline,scale);wm.fill();}const waterMaskTexture=new THREE.CanvasTexture(waterMask);const waterMaterial=groundWaterMaterial=new THREE.ShaderMaterial({uniforms:{mask:{value:waterMaskTexture},time:{value:0},haze:{value:scenery?.00145:0},natural:{value:scenery?.harbor?1:0}},vertexShader:'varying vec2 vUv; varying float depth; void main(){vUv=uv;vec4 p=modelViewMatrix*vec4(position+vec3(0.0,0.008,0.0),1.0);depth=-p.z;gl_Position=projectionMatrix*p;}',fragmentShader:'uniform sampler2D mask; uniform float time; uniform float haze; uniform float natural; varying vec2 vUv; varying float depth; void main(){float m=texture2D(mask,vUv).a;if(m<0.01)discard; float a=sin(vUv.x*780.0+vUv.y*280.0+time*.65); float b=sin(vUv.y*620.0-vUv.x*120.0-time*.43); float glint=pow(max(0.0,a*b),13.0); if(natural>0.5){float drift=sin(vUv.x*1970.0+vUv.y*3060.0+time*.31);glint=pow(max(0.0,.5*a+.31*b+.19*drift),9.0)*.38;}gl_FragColor=vec4(.68,.86,.84,m*glint*.25*exp(-haze*haze*depth*depth));}',transparent:true,depthWrite:false});const waterLayer=new THREE.Mesh(geometry,waterMaterial);waterLayer.visible=seaMode==='real';world.add(waterLayer);
@@ -2347,6 +2452,8 @@ if(townShrubs.length){
  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=false;mesh.receiveShadow=true;mesh.userData.groundObject='townShrubs';world.add(mesh);
 }
 const buildingMaterial=new THREE.MeshLambertMaterial({color:0xb6bab4,vertexColors:true});
+if(d.display.airfield?.buildings.length)
+ groundPlaceAirfieldBuildings(d.display.airfield.buildings,buildingMaterial,world,renderElevation,toX,toZ);
 for(const [spec,t] of townLayouts){const id=spec.site||spec.id;
  for(const [kind,items] of [['buildings',t.buildings],['hqFacilities',t.facilities]]){
   const groups={};for(const p of items)(groups[p.key]||(groups[p.key]=[])).push(p);

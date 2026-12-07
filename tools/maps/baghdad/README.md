@@ -15,6 +15,7 @@ python3 hires.py
 python3 hires.py --towns
 python3 osm.py --pbf data/iraq.osm.pbf roads
 python3 osm.py --pbf data/iraq.osm.pbf towns
+python3 osm.py --pbf data/iraq.osm.pbf aeroway
 python3 gen.py
 python3 preview.py
 python3 preview.py --roads
@@ -27,7 +28,7 @@ node --check ../../../data/terrain/baghdad.js
 - `geo.py` が取得・変換・図で共通の座標式を定義する。`gen.py` は `data/terrain/baghdad.js`、`out/design.json` と道路接続の集計 `out/roads-check.json` を書き出す。`preview.py` は衛星画像に地形を重ねた `out/baghdad-overlay.png`、`--roads` を付けると道路を重ねた `out/baghdad-roads-overlay.png` を作る。
 - `data/` と `out/` はローカル用。macOS の Python が証明書エラーを出す場合は、システムの CA ファイルがある環境で `SSL_CERT_FILE=/etc/ssl/cert.pem python3 hires.py` のように指定できる。
 
-`data/` に OSM の JSON 5点・標高格子・衛星モザイクが残っていれば、取得を省いて `python3 gen.py` から再開できる。旧市街の生活道路を含まない旧版の `osm-towns.json` は、既存の PBF から `osm.py --pbf data/iraq.osm.pbf towns` で作り直す。市街の重ね図は `out/design.json` と `out/town-source.json` を使う。`hires.py --towns` は市街の細部用のズーム13画像だけ取得し、地形の生成には影響しない。
+`data/` に OSM の JSON 6点・標高格子・衛星モザイクが残っていれば、取得を省いて `python3 gen.py` から再開できる。旧市街の生活道路を含まない旧版の `osm-towns.json` は、既存の PBF から `osm.py --pbf data/iraq.osm.pbf towns` で作り直す。市街の重ね図は `out/design.json` と `out/town-source.json` を使う。`hires.py --towns` は市街の細部用のズーム13画像だけ取得し、地形の生成には影響しない。
 
 ## 今回と同じ OSM スナップショットを使う
 
@@ -38,11 +39,14 @@ curl -fL --retry 3 https://download.geofabrik.de/asia/iraq/iraq-261205.osm.pbf -
 python3 osm.py --pbf data/iraq.osm.pbf
 python3 osm.py --pbf data/iraq.osm.pbf roads
 python3 osm.py --pbf data/iraq.osm.pbf towns
+python3 osm.py --pbf data/iraq.osm.pbf aeroway
 ```
 
 `roads` は盤＋2 km の `motorway`、`trunk`、`primary`、`secondary`、`tertiary` とそのランプ、自動車道の橋・渡り場タグ、郊外の橋へつなぐ一部の下位道路を `data/osm-roads.json` に抽出する。道路の交点を判別するために元のノード ID を保持する。`roads.py` が採用する経路を組み立て、盤の境界で切る。同じ PBF が手元にあれば `curl` は飛ばせる。
 
 `towns` は同じ PBF から住宅・商業・工業用地、集落の位置、0.5 km 格子の建物ウェイ件数、飛行場と計画道路、両岸の旧市街周辺の生活道路を `data/osm-towns.json` に抽出する。`towns.py` は衛星写真から引いた輪郭とこれらを重ね、町・旧市街の分散型の部分・仮の2099年の拡張・環状道路の西側区間を生成する。ユースフィーヤの道沿いの町は `osm-roads.json` の地元の街路を使う。
+
+`aeroway` は飛行場関連のウェイと軍用地を盤 km に投影し、OSM の幅（m）を保って `data/osm-aeroway.json` に書く。`airport.py` がバグダッド国際空港の形を選び、2099年の拡張と空港道路を生成する。
 
 日付付きの抽出が公開期間を過ぎた場合は [Geofabrik の Iraq ダウンロードページ](https://download.geofabrik.de/asia/iraq.html) から現行版を取得する。OSM や衛星サービス側の更新で地形の数や色は変わり得る。
 

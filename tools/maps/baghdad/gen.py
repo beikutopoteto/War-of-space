@@ -12,6 +12,7 @@ from shapely import STRtree, contains_xy, make_valid, union_all
 from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
 from shapely.ops import linemerge, polygonize, split
 
+from airport import build_airport
 from geo import CELL_KM, DATA, HERE, KX, KY, LAT0, LON0, OUT, SIZE, lonlat, project
 from roads import build_roads, road_report
 from towns import build_towns
@@ -364,7 +365,7 @@ def emit(data, cells):
         count = sum(1 for _ in group)
         runs.append(f'{kind}{count if count > 1 else ""}')
     header = """/* 第二章 第2節「オペレーション・メソポタミア」地形。設計図は docs/terrain/baghdad.md。
-   tools/maps/baghdad/gen.py で生成。水・土地利用・道路 © OpenStreetMap contributors (ODbL)。 */
+   tools/maps/baghdad/gen.py で生成。水・土地利用・道路・飛行場 © OpenStreetMap contributors (ODbL)。 */
 (function(){
  let cached;
  Object.defineProperty(window.WOS_TERRAIN,'baghdad',{enumerable:true,get(){return cached||(cached=create());}});
@@ -435,6 +436,7 @@ def main():
         'sites': [],
     }
     towns = build_towns(data['objects'], water, surface, read_osm('towns'), read_osm('roads'), areas, rings_for)
+    data['display'].update(build_airport(roads))
     urban = union_all([Polygon(district['polygon']) for district in data['objects']['districts']
                        if district['kind'] == 'urban'])
     # Draw the arterial surface at the same detail as the streets at the T junctions.

@@ -1,4 +1,4 @@
-"""Extract OSM water, land cover and roads for the Baghdad board."""
+"""Extract OSM water, land cover, roads and aeroways for the Baghdad board."""
 import argparse
 from collections import Counter
 import json
@@ -67,6 +67,14 @@ def extract(pbf, parts):
 
     class Extractor(osmium.SimpleHandler):
         def way(self, way):
+            if 'aeroway' in elements:
+                kind = way.tags.get('aeroway') or ('military' if way.tags.get('landuse') == 'military' else None)
+                if kind:
+                    points = [project(p['lon'], p['lat']) for p in geometry(way.nodes)]
+                    if len(points) == len(way.nodes) and any(0 < x < SIZE and 0 < y < SIZE for x, y in points):
+                        name = way.tags.get('name:en') or way.tags.get('name') or way.tags.get('ref', '')
+                        elements['aeroway'].append(dict(kind=kind, name=name, width=way.tags.get('width', ''),
+                                                        pts=[[round(x, 3), round(y, 3)] for x, y in points]))
             highway = way.tags.get('highway')
             if 'towns' in elements:
                 if way.is_closed() and way.tags.get('building') not in (None, 'no'):
@@ -150,6 +158,10 @@ def extract(pbf, parts):
     for part, features in elements.items():
         if not features:
             raise RuntimeError(f'Empty PBF extract for {part}')
+        if part == 'aeroway':
+            (DATA / 'osm-aeroway.json').write_text(json.dumps(features, ensure_ascii=False), encoding='utf-8')
+            print(f'{part}: {len(features)} ways · {timestamp}')
+            continue
         payload = dict(elements=features, osm3s=dict(timestamp_osm_base=timestamp), source='Geofabrik Iraq PBF')
         if part == 'towns':
             payload['oldCityStreets'] = local_streets
@@ -165,9 +177,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     DATA.mkdir(exist_ok=True)
     parts = args.parts or SELECTORS
-    allowed = (*SELECTORS, 'roads', 'towns') if args.pbf else SELECTORS
+    allowed = (*SELECTORS, 'roads', 'towns', 'aeroway') if args.pbf else SELECTORS
     if any(part not in allowed for part in parts):
-        parser.error('PART must be channels, water or cover (roads and towns require --pbf)')
+        parser.error('PART must be channels, water or cover (roads, towns and aeroway require --pbf)')
     if args.pbf:
         extract(args.pbf, parts)
     else:

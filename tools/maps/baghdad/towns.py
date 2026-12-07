@@ -209,7 +209,7 @@ def build_towns(objects, water, surface, osm, osm_roads, areas, rings_for):
         paved.append(dict(id=f'urban-{ident}', type='urban', **{'as':'平地'}, polygon=polygon))
 
     def district(ident, name, center, tier, count, angle, damage, *, landmarks=None,
-                 polygon=None, industrial=False, facilities=(), layout='grid', focus=()):
+                 polygon=None, industrial=False, layout='grid', focus=()):
         nonlocal used
         if polygon is None:
             traced = Polygon(TRACES[ident])
@@ -227,7 +227,7 @@ def build_towns(objects, water, surface, osm, osm_roads, areas, rings_for):
             current, expanded = (p.intersection(bank_side) for p in (current, expanded))
         if ident in ('karkh','dora'):
             expanded = expanded.intersection(ring_inside)
-        excluded = used.buffer(.003).union(exclusion if ident != 'baghdad-airport' else waterline)
+        excluded = used.buffer(.003).union(exclusion)
         simplified = expanded.simplify(.055, preserve_topology=True)
         outline = open_holes(largest(simplified.difference(excluded)))
         ring_coords = [list(round_xy(p)) for p in list(outline.exterior.coords)[:-1]]
@@ -256,8 +256,6 @@ def build_towns(objects, water, surface, osm, osm_roads, areas, rings_for):
             spec['detail'] = dict(landmarks=landmarks)
         if industrial:
             spec['industrial'] = True
-        if facilities:
-            spec['facilities'] = list(facilities)
         settlements.append(spec)
         districts.append(dict(id=ident, name=name, kind='industrial' if industrial else 'urban',
                               polygon=ring_coords))
@@ -279,10 +277,6 @@ def build_towns(objects, water, surface, osm, osm_roads, areas, rings_for):
              focus=((37.59,11.29,.7),))
     district('tarmiyah', 'タルミーヤ', (49.25,75.91), 1, 40, .02, 0, landmarks=2, layout='roadside',
              polygon=union_all([p for e in features if e['id']==10744809 and e['type']=='relation' for p in areas(e)]))
-    district('baghdad-airport', 'バグダッド国際空港', (35.82,31.18), 1, 23, -1.05, 0,
-             landmarks=0, polygon=Polygon([(35.42,31.65),(35.77,32.12),(36.16,32.51),(36.69,32.14),
-                                            (37.03,31.45),(36.7,30.7),(36.19,30.57),(35.81,31.08)]),
-             industrial=True, facilities=('airfield',))
 
     def small_town(ident, name, node_id, center, layout, tier, count):
         place = mapped[node_id]
