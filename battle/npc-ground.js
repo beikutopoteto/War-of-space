@@ -1652,6 +1652,41 @@ function npcGroundGroupOf(f){
   }
   return null;
 }
+function npcGroundForceOrder(forceId,spec){
+  if(!npcGroundState||!forceId||!spec?.zone)return 0;
+  const ids=new Set();
+  let team=null;
+  for(const f of fleets){
+    if(f.force===forceId&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundApproach&&!f.groundDrone&&!f.groundConvoy){
+      ids.add(f.id);team=f.team;
+    }
+  }
+  if(!ids.size||team==null)return 0;
+  let updated=0;
+  for(const c of npcGroundState.commanders.values()){
+    if(c.team!==team)continue;
+    if(!c.groups)npcGroundSyncGroups(c);
+    if(!c.groups?.length)continue;
+    let first=true;
+    for(const bg of c.groups){
+      let has=false;
+      for(const id of bg.unitIds)if(ids.has(id)){has=true;break;}
+      if(!has)continue;
+      bg.role=first?'main':'sub';first=false;
+      bg.target=spec.zone;
+      bg.from=op.groundHQ?.[team]??null;
+      bg.restAt=null;
+      bg.startedAt=gameSec;
+      bg.power0=Math.max(npcGroundGroupMetrics(c,bg).power,.1);
+      if(bg.commander&&bg.commander!==c){
+        bg.commander.groupGoal={type:spec.type||'seize',ordered:true,local:true,zones:[spec.zone],from:bg.from};
+      }
+      updated++;
+    }
+    if(updated&&c.brain)c.brain.nextThink=gameSec+npcGroundBrainConfig(c).thinkSec;
+  }
+  return updated;
+}
 function npcGroundSyncGroups(c){
   const B=npcGroundBrainConfig(c);
   if(!c.brain)c.brain={nextThink:-Infinity,waves:1,dirty:true,nextId:1,lastIntent:null};

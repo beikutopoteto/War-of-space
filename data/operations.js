@@ -2192,13 +2192,13 @@ WOS_DATA.operations.push((()=>{
           {say:['バグダッド守備隊','東岸から輪を押している！ 敵の背中はこっちが引っ張る、西の内周は持ちこたえてくれ！']}
         ]},
         {id:'reliefWave1',when:{at:1260},do:[
-          {spawn:{team:1,approach:westApproach,units:[
+          {forceSurge:{force:'westRelief',approach:westApproach,units:[
             enemy('西方救援 第1 歩兵中隊','infantry',-8,41.3,'ground',{force:'westRelief'}),
             enemy('西方救援 第2 戦車中隊','vehicle',-9,41.3,'ground',{force:'westRelief'}),
             enemy('西方救援 第3 戦車中隊','vehicle',-10,41.3,'ground',{force:'westRelief'}),
             enemy('西方救援 第4 自走砲中隊','artillery',-11,41.3,'ground',{force:'westRelief'})
           ]}},
-          {spawn:{team:1,approach:southApproach,units:[
+          {forceSurge:{force:'southRelief',approach:southApproach,units:[
             enemy('南方救援 第1 歩兵中隊','infantry',47.3,-8,'ground',{force:'southRelief'}),
             enemy('南方救援 第2 戦車中隊','vehicle',47.3,-9,'ground',{force:'southRelief'}),
             enemy('南方救援 第3 重歩兵中隊','heavyInfantry',47.3,-10,'ground',{force:'southRelief'})
@@ -2207,11 +2207,23 @@ WOS_DATA.operations.push((()=>{
           {say:['リコ軍曹','西のファルージャ方面と南のヒッラ方面から敵反応。外周の第1・第2打撃群が交戦に入りました。……こちらは内周を離れず、合流を防いでください。']}
         ]},
         {id:'reliefMain',when:{at:1380},do:[
-          {forceSurge:{force:'enemyMain'}},
+          {forceSurge:{force:'enemyMain',order:{type:'seize',zone:'F'}}},
           {forceSurge:{force:'westRelief',approach:swApproach,units:[
+            enemy('解囲主攻 第1 戦車中隊','vehicle',-8,34.0,'ground',{force:'westRelief'}),
+            enemy('解囲主攻 第2 戦車中隊','vehicle',-9,34.0,'ground',{force:'westRelief'}),
+            enemy('解囲主攻 第3 重歩兵中隊','heavyInfantry',-10,34.0,'ground',{force:'westRelief'}),
+            enemy('解囲主攻 第4 突撃中隊','mechanicalAssault',-11,34.0,'ground',{force:'westRelief'}),
+            enemy('解囲主攻 第5 自走砲中隊','artillery',-12,34.0,'ground',{force:'westRelief'}),
             enemy('解囲主攻 陸戦W.A.S.中隊','was',-13,34.0,'ground',{force:'westRelief'})
           ]}},
-          {forceSurge:{force:'southRelief',approach:southApproach}},
+          {forceSurge:{force:'westRelief',approach:westApproach,units:[
+            enemy('10号線足止め 第1 戦車中隊','vehicle',-8,41.3,'ground',{force:'westRelief'}),
+            enemy('10号線足止め 第2 戦車中隊','vehicle',-9,41.3,'ground',{force:'westRelief'})
+          ]}},
+          {forceSurge:{force:'southRelief',approach:southApproach,units:[
+            enemy('8号線足止め 第1 戦車中隊','vehicle',47.3,-8,'ground',{force:'southRelief'}),
+            enemy('8号線足止め 第2 戦車中隊','vehicle',47.3,-9,'ground',{force:'southRelief'})
+          ]}},
           {intent:{team:1,type:'seize',zones:['F','A']}},
           {objective:'【緊急命令】飛行場 F の南に新前線を築き、翌09.25 10:00まで解囲主攻を阻止して飛行場 F と東岸本営 A を保持せよ'},
           {say:['リコ軍曹','少佐、待ってください……西の救援が南西から回り込んでいます！ 10号線と8号線にも敵戦車。……司令部から緊急入電です！']},
