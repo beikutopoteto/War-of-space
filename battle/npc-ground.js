@@ -1643,6 +1643,15 @@ function npcGroundFormGroups(c,units){
     return make(id,cmd,b);
   });
 }
+function npcGroundGroupOf(f){
+  if(!npcGroundState)return null;
+  for(const c of npcGroundState.commanders.values()){
+    if(c.team!==f.team||!c.groups)continue;
+    const g=c.groups.find(g=>g.unitIds.has(f.id));
+    if(g)return {key:c.key,groupId:g.id};
+  }
+  return null;
+}
 function npcGroundSyncGroups(c){
   const B=npcGroundBrainConfig(c);
   if(!c.brain)c.brain={nextThink:-Infinity,waves:1,dirty:true,nextId:1,lastIntent:null};
@@ -1656,7 +1665,21 @@ function npcGroundSyncGroups(c){
   c.groups=c.groups.filter(g=>g.unitIds.size>0);
   if(c.groups.length!==beforeCount)c.brain.dirty=true;
   const assigned=new Set(c.groups.flatMap(g=>[...g.unitIds]));
-  const fresh=pool.filter(f=>!assigned.has(f.id)).sort((a,b)=>a.id-b.id);
+  const freshAll=pool.filter(f=>!assigned.has(f.id)).sort((a,b)=>a.id-b.id);
+  const fresh=[];
+  for(const f of freshAll){
+    const inh=f.groundInheritGroup;
+    if(inh&&inh.key===c.key){
+      const target=c.groups.find(g=>g.id===inh.groupId);
+      delete f.groundInheritGroup;
+      if(target){
+        target.unitIds.add(f.id);
+        if(target.commander!==c)target.commander.unitIds.add(f.id);
+        continue;
+      }
+    }
+    fresh.push(f);
+  }
   if(fresh.length){
     // 未所属（増援など）を近接塊に分ける
     const chunks=[],left=new Set(fresh);

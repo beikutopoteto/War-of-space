@@ -2059,6 +2059,19 @@ WOS_DATA.operations.push((()=>{
       {site:'C',owner:1},{site:'D',owner:1},{site:'E',owner:1},
       {site:'F',owner:1,captureSec:20},{site:'N',owner:0,captureSec:20},{site:'S',owner:0,captureSec:20}
     ],
+    groundForces:[
+      {id:'strike1',team:0,name:'第1打撃群',echelon:'corps',troops:35000,respawnDelaySec:30},
+      {id:'strike2',team:0,name:'第2打撃群',echelon:'corps',troops:35000,respawnDelaySec:30},
+      {id:'strike3',team:0,name:'第3打撃群',echelon:'division',troops:15000,respawnDelaySec:30},
+      {id:'baghdadGuard',team:0,name:'バグダッド守備隊',echelon:'division',troops:20000,respawnDelaySec:30},
+      {id:'eastArty',team:0,name:'東岸砲兵群',echelon:'division',troops:10000,respawnDelaySec:30},
+      {id:'enemyMain',team:1,name:'敵主力',echelon:'corps',troops:70000,respawnDelaySec:30},
+      {id:'enemyReserve',team:1,name:'機甲予備',echelon:'division',troops:15000,respawnDelaySec:30,approach:westApproach},
+      {id:'tajiGuard',team:1,name:'タージの守備隊',echelon:'brigade',troops:5000,respawnDelaySec:30},
+      {id:'mahmudiyaGuard',team:1,name:'マフムーディーヤの守備隊',echelon:'brigade',troops:5000,respawnDelaySec:30},
+      {id:'westRelief',team:1,name:'西の救援',echelon:'division',troops:15000,respawnDelaySec:30,approach:westApproach},
+      {id:'southRelief',team:1,name:'南の救援',echelon:'brigade',troops:5000,respawnDelaySec:30,approach:southApproach}
+    ],
     view:{targetKm:[42,42],dist:245,dir:[0,1,.75],max:650},
     npc:{
       0:{side:'ally',doctrine:'earth',level:'standard',intent:{type:'hold',zones:['A','N','S']}},
@@ -2077,54 +2090,54 @@ WOS_DATA.operations.push((()=>{
       unit('第1 支援攻撃航空隊','attack',37.2,74.2,'low',{groundAirborneAtStart:true})
     ],
     groundAllies:[
-      // 第1打撃群＋中央アジア新兵師団（北橋頭堡 N）
-      unit('第1打撃 第1 強化歩兵中隊','infantry',34.4,73.6,'ground',{platoons:3}),
-      unit('第1打撃 第2 重強化歩兵中隊','heavyInfantry',34.9,72.5,'ground',{platoons:3}),
-      unit('第1打撃 第3 主力戦車中隊','vehicle',36.8,72.8,'ground',{platoons:3}),
-      unit('第1打撃 第4 装甲兵員輸送車中隊','apc',37.5,73.4,'ground',{platoons:3}),
-      unit('新兵師団 第1 強化歩兵中隊','infantry',38.2,73.8,'ground',{platoons:3}),
-      unit('新兵師団 第2 主力戦車中隊','vehicle',38.5,74.6,'ground',{platoons:3}),
-      // 第2打撃群（南橋頭堡 S）
-      unit('第2打撃 第1 強化歩兵中隊','infantry',54.6,12.8,'ground',{platoons:3}),
-      unit('第2打撃 第2 主力戦車中隊','vehicle',55.6,12.2,'ground',{platoons:3}),
-      unit('第2打撃 第3 装甲兵員輸送車中隊','apc',54.2,13.6,'ground',{platoons:3}),
-      unit('第2打撃 第4 自走砲中隊','artillery',56.2,12.8,'ground',{platoons:3}),
-      unit('第2打撃 第5 重強化歩兵中隊','heavyInfantry',53.5,12.4,'ground',{platoons:3}),
-      // バグダッド守備隊＋東岸砲兵群（東岸 A）
-      unit('東岸守備 第1 強化歩兵中隊','infantry',52.6,39.6,'ground',{platoons:2}),
-      unit('東岸守備 第2 重強化歩兵中隊','heavyInfantry',53.2,40.8,'ground',{platoons:2}),
-      unit('東岸守備 第3 強化歩兵中隊','infantry',54.4,39.2,'ground',{platoons:2}),
-      unit('東岸砲兵 第1 自走砲中隊','artillery',55.8,41.6,'ground',{platoons:2}),
-      unit('東岸砲兵 第2 自走砲中隊','artillery',56.2,40.4,'ground',{platoons:2}),
-      // 第3打撃群（東岸予備）
-      unit('第3打撃 第1 強化歩兵中隊','infantry',55.2,42.8,'ground',{platoons:2}),
-      unit('第3打撃 第2 主力戦車中隊','vehicle',56.0,42.4,'ground',{platoons:2})
+      // 第1打撃群＋中央アジア新兵師団（北橋頭堡 N・6中隊）
+      unit('第1打撃 第1 強化歩兵中隊','infantry',34.4,73.6,'ground',{platoons:3,force:'strike1'}),
+      unit('第1打撃 第2 重強化歩兵中隊','heavyInfantry',34.9,72.5,'ground',{platoons:3,force:'strike1'}),
+      unit('第1打撃 第3 主力戦車中隊','vehicle',36.8,72.8,'ground',{platoons:3,force:'strike1'}),
+      unit('第1打撃 第4 装甲兵員輸送車中隊','apc',37.5,73.4,'ground',{platoons:3,force:'strike1'}),
+      unit('新兵師団 第1 強化歩兵中隊','infantry',38.2,73.8,'ground',{platoons:3,force:'strike1'}),
+      unit('新兵師団 第2 主力戦車中隊','vehicle',38.5,74.6,'ground',{platoons:3,force:'strike1'}),
+      // 第2打撃群（南橋頭堡 S・5中隊）
+      unit('第2打撃 第1 強化歩兵中隊','infantry',54.6,12.8,'ground',{platoons:3,force:'strike2'}),
+      unit('第2打撃 第2 主力戦車中隊','vehicle',55.6,12.2,'ground',{platoons:3,force:'strike2'}),
+      unit('第2打撃 第3 装甲兵員輸送車中隊','apc',54.2,13.6,'ground',{platoons:3,force:'strike2'}),
+      unit('第2打撃 第4 自走砲中隊','artillery',56.2,12.8,'ground',{platoons:3,force:'strike2'}),
+      unit('第2打撃 第5 重強化歩兵中隊','heavyInfantry',53.5,12.4,'ground',{platoons:3,force:'strike2'}),
+      // バグダッド守備隊（東岸 A・3中隊）＋東岸砲兵群（2中隊）
+      unit('東岸守備 第1 強化歩兵中隊','infantry',52.6,39.6,'ground',{platoons:2,force:'baghdadGuard'}),
+      unit('東岸守備 第2 重強化歩兵中隊','heavyInfantry',53.2,40.8,'ground',{platoons:2,force:'baghdadGuard'}),
+      unit('東岸守備 第3 強化歩兵中隊','infantry',54.4,39.2,'ground',{platoons:2,force:'baghdadGuard'}),
+      unit('東岸砲兵 第1 自走砲中隊','artillery',55.8,41.6,'ground',{platoons:2,force:'eastArty'}),
+      unit('東岸砲兵 第2 自走砲中隊','artillery',56.2,40.4,'ground',{platoons:2,force:'eastArty'}),
+      // 第3打撃群（東岸予備・2中隊）
+      unit('第3打撃 第1 強化歩兵中隊','infantry',55.2,42.8,'ground',{platoons:2,force:'strike3'}),
+      unit('第3打撃 第2 主力戦車中隊','vehicle',56.0,42.4,'ground',{platoons:2,force:'strike3'})
     ],
     enemies:[
-      // バグダッド西部 B 主力（9中隊）
-      enemy('市街主力 第1 歩兵中隊','infantry',48.0,39.8),
-      enemy('市街主力 第2 歩兵中隊','infantry',49.2,37.0),
-      enemy('市街主力 第3 重歩兵中隊','heavyInfantry',47.6,39.2),
-      enemy('市街主力 第4 重歩兵中隊','heavyInfantry',46.8,37.8),
-      enemy('市街主力 第5 戦車中隊','vehicle',47.2,40.2),
-      enemy('市街主力 第6 戦車中隊','vehicle',48.4,36.6),
-      enemy('市街主力 第7 自走砲中隊','artillery',44.5,39.8),
-      enemy('市街主力 第8 対空砲中隊','mobileAA',44.8,41.0),
-      enemy('バグダッド防空 第1 戦闘航空隊','fighter',43.5,38.5,'low'),
+      // バグダッド西部 B 主力（9中隊・敵主力）
+      enemy('市街主力 第1 歩兵中隊','infantry',48.0,39.8,'ground',{force:'enemyMain'}),
+      enemy('市街主力 第2 歩兵中隊','infantry',49.2,37.0,'ground',{force:'enemyMain'}),
+      enemy('市街主力 第3 重歩兵中隊','heavyInfantry',47.6,39.2,'ground',{force:'enemyMain'}),
+      enemy('市街主力 第4 重歩兵中隊','heavyInfantry',46.8,37.8,'ground',{force:'enemyMain'}),
+      enemy('市街主力 第5 戦車中隊','vehicle',47.2,40.2,'ground',{force:'enemyMain'}),
+      enemy('市街主力 第6 戦車中隊','vehicle',48.4,36.6,'ground',{force:'enemyMain'}),
+      enemy('市街主力 第7 自走砲中隊','artillery',44.5,39.8,'ground',{force:'enemyMain'}),
+      enemy('市街主力 第8 対空砲中隊','mobileAA',44.8,41.0,'ground',{force:'enemyMain'}),
+      enemy('バグダッド防空 第1 戦闘航空隊','fighter',43.5,38.5,'low',{force:'enemyMain'}),
       // タージ C 守備隊（3中隊・二線級）
-      enemy('タージ守備 第1 歩兵中隊','infantry',35.5,58.2,'ground',{platoons:2}),
-      enemy('タージ守備 第2 歩兵中隊','infantry',34.8,57.2,'ground',{platoons:2}),
-      enemy('タージ守備 第3 戦車中隊','vehicle',36.0,56.8,'ground',{platoons:2}),
-      // アブ・グレイブ D 守備隊（3中隊）
-      enemy('アブ・グレイブ 第1 歩兵中隊','infantry',29.8,36.2),
-      enemy('アブ・グレイブ 第2 戦車中隊','vehicle',28.8,35.6),
-      enemy('アブ・グレイブ 第3 重歩兵中隊','heavyInfantry',30.6,35.8),
+      enemy('タージ守備 第1 歩兵中隊','infantry',35.5,58.2,'ground',{platoons:2,force:'tajiGuard'}),
+      enemy('タージ守備 第2 歩兵中隊','infantry',34.8,57.2,'ground',{platoons:2,force:'tajiGuard'}),
+      enemy('タージ守備 第3 戦車中隊','vehicle',36.0,56.8,'ground',{platoons:2,force:'tajiGuard'}),
+      // アブ・グレイブ D 守備隊（3中隊・敵主力の一部）
+      enemy('アブ・グレイブ 第1 歩兵中隊','infantry',29.8,36.2,'ground',{force:'enemyMain'}),
+      enemy('アブ・グレイブ 第2 戦車中隊','vehicle',28.8,35.6,'ground',{force:'enemyMain'}),
+      enemy('アブ・グレイブ 第3 重歩兵中隊','heavyInfantry',30.6,35.8,'ground',{force:'enemyMain'}),
       // マフムーディーヤ E 守備隊（2中隊・二線級）
-      enemy('マフムーディーヤ 第1 歩兵中隊','infantry',47.8,8.8,'ground',{platoons:2}),
-      enemy('マフムーディーヤ 第2 戦車中隊','vehicle',46.8,8.2,'ground',{platoons:2}),
-      // バグダッド飛行場 F 守備隊（2中隊）
-      enemy('飛行場守備 第1 歩兵中隊','infantry',35.2,31.8),
-      enemy('飛行場守備 第2 対空砲中隊','mobileAA',35.8,31.2)
+      enemy('マフムーディーヤ 第1 歩兵中隊','infantry',47.8,8.8,'ground',{platoons:2,force:'mahmudiyaGuard'}),
+      enemy('マフムーディーヤ 第2 戦車中隊','vehicle',46.8,8.2,'ground',{platoons:2,force:'mahmudiyaGuard'}),
+      // バグダッド飛行場 F 守備隊（2中隊・敵主力の一部）
+      enemy('飛行場守備 第1 歩兵中隊','infantry',35.2,31.8,'ground',{force:'enemyMain'}),
+      enemy('飛行場守備 第2 対空砲中隊','mobileAA',35.8,31.2,'ground',{force:'enemyMain'})
     ],
     groundScript:{
       objective:'北翼を突破してバグダッド飛行場 F を占領し、翌09.25 10:00まで飛行場 F と東岸本営 A を保持せよ',
@@ -2148,11 +2161,11 @@ WOS_DATA.operations.push((()=>{
         ]},
         {id:'enemyReserve',when:{at:360},do:[
           {spawn:{team:1,approach:westApproach,units:[
-            enemy('機甲予備 第1 戦車中隊','vehicle',-8,41.3),
-            enemy('機甲予備 第2 戦車中隊','vehicle',-9,41.3),
-            enemy('機甲予備 第3 重歩兵中隊','heavyInfantry',-10,41.3),
-            enemy('機甲予備 第4 突撃中隊','mechanicalAssault',-11,41.3),
-            enemy('機甲予備 陸戦W.A.S.中隊','was',-12,41.3)
+            enemy('機甲予備 第1 戦車中隊','vehicle',-8,41.3,'ground',{force:'enemyReserve'}),
+            enemy('機甲予備 第2 戦車中隊','vehicle',-9,41.3,'ground',{force:'enemyReserve'}),
+            enemy('機甲予備 第3 重歩兵中隊','heavyInfantry',-10,41.3,'ground',{force:'enemyReserve'}),
+            enemy('機甲予備 第4 突撃中隊','mechanicalAssault',-11,41.3,'ground',{force:'enemyReserve'}),
+            enemy('機甲予備 陸戦W.A.S.中隊','was',-12,41.3,'ground',{force:'enemyReserve'})
           ]}},
           {intent:{team:1,type:'seize',zones:['C','A']}},
           {say:['リコ軍曹','少佐、南方に大規模な装甲反応！ 照合します……市街西方の敵機甲予備です。陸戦型 W.A.S. も混じっています。']},
@@ -2180,36 +2193,25 @@ WOS_DATA.operations.push((()=>{
         ]},
         {id:'reliefWave1',when:{at:1260},do:[
           {spawn:{team:1,approach:westApproach,units:[
-            enemy('西方救援 第1 歩兵中隊','infantry',-8,41.3),
-            enemy('西方救援 第2 戦車中隊','vehicle',-9,41.3),
-            enemy('西方救援 第3 戦車中隊','vehicle',-10,41.3),
-            enemy('西方救援 第4 自走砲中隊','artillery',-11,41.3)
+            enemy('西方救援 第1 歩兵中隊','infantry',-8,41.3,'ground',{force:'westRelief'}),
+            enemy('西方救援 第2 戦車中隊','vehicle',-9,41.3,'ground',{force:'westRelief'}),
+            enemy('西方救援 第3 戦車中隊','vehicle',-10,41.3,'ground',{force:'westRelief'}),
+            enemy('西方救援 第4 自走砲中隊','artillery',-11,41.3,'ground',{force:'westRelief'})
           ]}},
           {spawn:{team:1,approach:southApproach,units:[
-            enemy('南方救援 第1 歩兵中隊','infantry',47.3,-8),
-            enemy('南方救援 第2 戦車中隊','vehicle',47.3,-9),
-            enemy('南方救援 第3 重歩兵中隊','heavyInfantry',47.3,-10)
+            enemy('南方救援 第1 歩兵中隊','infantry',47.3,-8,'ground',{force:'southRelief'}),
+            enemy('南方救援 第2 戦車中隊','vehicle',47.3,-9,'ground',{force:'southRelief'}),
+            enemy('南方救援 第3 重歩兵中隊','heavyInfantry',47.3,-10,'ground',{force:'southRelief'})
           ]}},
           {intent:{team:1,type:'seize',zones:['D','E','F','A']}},
           {say:['リコ軍曹','西のファルージャ方面と南のヒッラ方面から敵反応。外周の第1・第2打撃群が交戦に入りました。……こちらは内周を離れず、合流を防いでください。']}
         ]},
         {id:'reliefMain',when:{at:1380},do:[
-          {spawn:{team:1,approach:swApproach,units:[
-            enemy('解囲主攻 第1 戦車中隊','vehicle',-8,34.0),
-            enemy('解囲主攻 第2 戦車中隊','vehicle',-9,34.0),
-            enemy('解囲主攻 第3 重歩兵中隊','heavyInfantry',-10,34.0),
-            enemy('解囲主攻 第4 突撃中隊','mechanicalAssault',-11,34.0),
-            enemy('解囲主攻 第5 自走砲中隊','artillery',-12,34.0),
-            enemy('解囲主攻 陸戦W.A.S.中隊','was',-13,34.0)
+          {forceSurge:{force:'enemyMain'}},
+          {forceSurge:{force:'westRelief',approach:swApproach,units:[
+            enemy('解囲主攻 陸戦W.A.S.中隊','was',-13,34.0,'ground',{force:'westRelief'})
           ]}},
-          {spawn:{team:1,approach:westApproach,units:[
-            enemy('10号線足止め 第1 戦車中隊','vehicle',-8,41.3),
-            enemy('10号線足止め 第2 戦車中隊','vehicle',-9,41.3)
-          ]}},
-          {spawn:{team:1,approach:southApproach,units:[
-            enemy('8号線足止め 第1 戦車中隊','vehicle',47.3,-8),
-            enemy('8号線足止め 第2 戦車中隊','vehicle',47.3,-9)
-          ]}},
+          {forceSurge:{force:'southRelief',approach:southApproach}},
           {intent:{team:1,type:'seize',zones:['F','A']}},
           {objective:'【緊急命令】飛行場 F の南に新前線を築き、翌09.25 10:00まで解囲主攻を阻止して飛行場 F と東岸本営 A を保持せよ'},
           {say:['リコ軍曹','少佐、待ってください……西の救援が南西から回り込んでいます！ 10号線と8号線にも敵戦車。……司令部から緊急入電です！']},

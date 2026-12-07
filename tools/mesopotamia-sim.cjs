@@ -63,8 +63,9 @@ async function runCase(page,profile,seed){
     const aOwner=groundSites.find(s=>s.id==='A')?.owner;
     const fOwner=groundSites.find(s=>s.id==='F')?.owner;
     const reason=aOwner!==0?'A陥落':mine===0?'自軍全滅':(fOwner!==0&&gameSec>=1740-0.2)?'期限F未占領':'F喪失/その他';
+    const forces=typeof groundForceStatus==='function'?groundForceStatus():[];
     return {over,outcome,sec:+gameSec.toFixed(1),clock:clockStr(),owned,aOwner,fOwner,mine,allies,enemies,
-      reason,captures:window._simCaptures,triInfo};
+      reason,captures:window._simCaptures,triInfo,forces};
   },triInfo);
 }
 
@@ -80,6 +81,17 @@ async function runCase(page,profile,seed){
       rows.push(r);
       const tri=r.triInfo?` | tri=${r.triInfo.triangles}`:'';
       console.log(`${r.profile.padEnd(4)} | seed=${r.seed} | ${r.outcome===true?'WIN ':r.outcome===false?'LOSE':'OPEN'} | t=${String(r.sec).padStart(6)}s (${r.clock}) | ${r.reason} | A=${r.aOwner} F=${r.fOwner} owned=[${r.owned}] | me=${r.mine} ally=${r.allies} enemy=${r.enemies}${tri} | captures=${r.captures.map(c=>`${c.t}:${c.site}->${c.owner}`).join(',')}`);
+      if(r.forces?.length){
+        const sum=t=>{
+          const list=r.forces.filter(x=>x.team===t);
+          return {troops:list.reduce((s,x)=>s+x.troops,0),left:list.reduce((s,x)=>s+x.left,0)};
+        };
+        const e0=sum(0),e1=sum(1);
+        console.log(`  forces seed=${r.seed} | 地球 ${e0.left}/${e0.troops} | 敵 ${e1.left}/${e1.troops}`);
+        for(const x of r.forces){
+          console.log(`    [${x.team===0?'地球':'敵'}] ${x.name} (${x.id}/${x.echelon}): ${x.left}/${x.troops} (lost=${x.troops-x.left}, onBoard=${x.onBoard}, seen=${x.seen})`);
+        }
+      }
     }
     if(errors.length)throw new Error(errors.join('\n'));
   }finally{

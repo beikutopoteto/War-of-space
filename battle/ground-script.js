@@ -41,6 +41,7 @@ let groundScriptState=null;
 function groundScriptReset(){
   groundScriptClearMarks();
   groundScriptState=null;
+  groundForceReset();
   if(!op.ground)return;
   groundScriptState={op,initial:[0,0],registered:new Set(),held:new Map(),done:Object.create(null),flags:Object.create(null),
     intents:{},marks:[],exits:[],pending:[],spawned:[],objective:op.groundScript?.objective??op.win?.text??'',
@@ -140,6 +141,7 @@ function groundScriptSpawn(spec){
     const f=makeFleet(spec.team,groundUnitSpec({...unit,...opts,at}));
     fleets.push(f);groundInitUnit(f,!!approach);
     if(approach){
+      f.groundForceApproach=approach;
       const path=f.groundApproach=groundScriptApproach(f,{...approach,path:[at,...approach.path.slice(1)]});
       // 既存の移動列が使う経路も同じにして、体ごとに前の体の道をたどらせる。
       f.order={type:'move',dest:path.points.at(-1),path};
@@ -167,6 +169,7 @@ function groundScriptApply(a){
       r.pending.push({spec,due,marks});
     }else groundScriptSpawn(a.spawn);
   }
+  if(a.forceSurge)groundForceSurge(a.forceSurge);
   if(a.say){logEvent(...a.say);}
   if(a.objective!==undefined)r.objective=a.objective;
   if(a.setWin!==undefined)r.overrides.win=a.setWin;
@@ -206,6 +209,7 @@ function groundScriptStep(dt){
   const r=groundScriptState;
   for(const p of [...r.pending])if(gameSec+1e-8>=p.due){groundScriptSpawn(p.spec);r.pending.splice(r.pending.indexOf(p),1);}
   groundScriptExitStep();
+  groundForceStep();
   const state=groundScriptSnapshot();state.eventsDue=state.time+1e-8>=r.nextEvent;
   const script=groundScriptCurrent(),answer=groundScriptEval(script,state);
   if(answer.end){groundScriptFinish(answer.end,answer.why);return;}
@@ -242,4 +246,207 @@ function groundScriptDraw(){
     el.textContent=m.label+(m.warning?` あと ${Math.max(0,Math.ceil(m.expires-gameSec-1e-8))} 秒`:'');
     el.style.transform=`translate(${p.x}px,${p.y-18}px) translate(-50%,-100%)`;
   }
+}
+
+/* 大部隊の控え（残機）と出直し。op.groundForces がある作戦でのみ動く（1中隊＝200人）。 */
+const GROUND_COMPANY_TROOPS=200;
+const GROUND_RESPAWN_DELAY_SEC=30;
+let groundForceState=null;
+
+function groundForceReset(){
+  groundForceState=null;
+  if(!op?.ground||!op.groundForces?.length)return;
+  const list=[],byId=new Map();
+  for(const def of op.groundForces){
+    const entry={def,lost:0,seen:def.team===0};
+    list.push(entry);byId.set(def.id,entry);
+  }
+  groundForceState={op,list,byId,queue:[],nextCheck:-Infinity};
+}
+function groundForceMarkSeen(forceId){
+  const entry=groundForceState?.byId.get(forceId);
+  if(entry)entry.seen=true;
+}
+function groundForceActiveCount(forceId){
+  let n=0;
+  for(const f of fleets){
+    if(f.force===forceId&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundDrone&&!f.groundConvoy)n++;
+  }
+  return n;
+}
+function groundForceReserveCount(entry){
+  const left=Math.max(0,entry.def.troops-entry.lost*GROUND_COMPANY_TROOPS);
+  const leftCompanies=Math.floor(left/GROUND_COMPANY_TROOPS);
+  const active=groundForceActiveCount(entry.def.id);
+  let queued=0;
+  for(const q of groundForceState.queue)if(q.force===entry.def.id)queued++;
+  return Math.max(0,leftCompanies-active-queued);
+}
+function groundForceOnDestroyed(f){
+  if(!groundForceState||!f||!f.force||f.groundForceCounted)return;
+  if(f.groundDrone||f.groundConvoy)return;
+  if(f.team===0&&!f.ally&&!f.ward)return;
+  const entry=groundForceState.byId.get(f.force);
+  if(!entry||entry.def.team!==f.team)return;
+  f.groundForceCounted=true;
+  entry.lost++;
+  if(groundForceReserveCount(entry)<1)return;
+  const delay=entry.def.respawnDelaySec??GROUND_RESPAWN_DELAY_SEC;
+  groundForceState.queue.push({
+    force:entry.def.id,
+    team:f.team,
+    due:(typeof gameSec==='undefined'?0:gameSec)+delay,
+    lostPos:f.pos.clone(),
+    approach:f.groundForceApproach||entry.def.approach||null,
+    inheritGroup:typeof npcGroundGroupOf==='function'?npcGroundGroupOf(f):null,
+    spec:{
+      name:f.name,
+      kind:f.groundKind,
+      band:f.groundSpawnBand||f.band||'ground',
+      platoons:f.groundPlatoons,
+      force:f.force,
+      stance:f.stance||'engage',
+      ...(f.ally?{ally:true,ward:true}:{}),
+      ...(f.groundHoldSite?{groundHoldSite:f.groundHoldSite}:{})
+    }
+  });
+}
+function groundForceSiteSafe(s,team){
+  if(!s||s.owner!==team)return false;
+  const enemy=1-team;
+  if(s.contested||s.capturingTeam===enemy||(s.progress?.[enemy]||0)>1e-6)return false;
+  for(const f of fleets){
+    if(f.team!==enemy||!f.alive||f.hpPool<=0||f.embarked||f.groundDrone||f.groundConvoy||groundAbsent(f))continue;
+    const inside=s.area?groundCaptureIncludes(s,groundMapX(f.pos.x),groundMapY(f.pos.z)):groundDistanceTo(f,s)<=s.captureRadius;
+    if(inside)return false;
+  }
+  return true;
+}
+function groundForcePickSite(team,lostPos){
+  let best=null,bestDist=Infinity;
+  for(const s of groundSites){
+    if(!groundForceSiteSafe(s,team))continue;
+    const d=lostPos?s.pos.distanceToSquared(lostPos):0;
+    if(d<bestDist){bestDist=d;best=s;}
+  }
+  return best;
+}
+function groundForceSpawnPoint(site,kind){
+  const moveKind=groundMoveKind({groundKind:kind});
+  if(moveKind==='air')return [site.x,site.y];
+  const rMax=Math.min(2.2,(site.captureRadius/GROUND_SCALE)*.65);
+  const offsets=[[0,0]];
+  for(const r of [rMax*.45,rMax*.85])for(let i=0;i<8;i++){
+    const a=i*Math.PI/4;offsets.push([Math.cos(a)*r,Math.sin(a)*r]);
+  }
+  let fallback=null;
+  for(const [dx,dy] of offsets){
+    const x=site.x+dx,y=site.y+dy;
+    if(!groundPass(x,y,moveKind))continue;
+    if(!fallback)fallback=[x,y];
+    const p=groundPoint(x,y);
+    const crowded=fleets.some(f=>f.alive&&!f.embarked&&!groundAbsent(f)&&f.pos.distanceToSquared(p)<(.6*GROUND_SCALE)**2);
+    if(!crowded)return [x,y];
+  }
+  return fallback||[site.x,site.y];
+}
+function groundForceSpawnOne(item){
+  const approach=item.approach;
+  let at;
+  if(approach){
+    at=item.spec.at??approach.path[0];
+  }else{
+    const site=groundForcePickSite(item.team,item.lostPos);
+    if(!site)return false;
+    at=groundForceSpawnPoint(site,item.spec.kind);
+  }
+  const f=makeFleet(item.team,groundUnitSpec({...item.spec,at}));
+  fleets.push(f);groundInitUnit(f,!!approach);
+  if(approach){
+    f.groundForceApproach=approach;
+    const path=f.groundApproach=groundScriptApproach(f,{...approach,path:[at,...approach.path.slice(1)]});
+    f.order={type:'move',dest:path.points.at(-1),path};
+    f.heading.copy(path.points[1]).sub(path.points[0]).setY(0).normalize();f.march.copy(f.heading);
+    f.groundMovedAt=gameSec;
+    groundTrailMark(f);
+  }
+  if(item.team===1&&op.npc?.[1])f.stance='engage';
+  if(item.inheritGroup)f.groundInheritGroup=item.inheritGroup;
+  if(groundScriptState)groundScriptState.spawned.push(f.id);
+  return true;
+}
+function groundForceStep(forceNow=false){
+  const st=groundForceState;
+  if(!st||!st.queue.length)return;
+  if(!forceNow&&gameSec+1e-8<st.nextCheck)return;
+  st.nextCheck=gameSec+1;
+  let spawned=false;
+  const remain=[];
+  for(const item of st.queue){
+    if(gameSec+1e-8<item.due){remain.push(item);continue;}
+    if(groundForceSpawnOne(item))spawned=true;
+    else remain.push(item);
+  }
+  st.queue=remain;
+  if(spawned){
+    if(groundScriptState)groundScriptSnapshot();
+    groundUpdateSight();buildRoster();updateRoster();
+  }
+}
+function groundForceSurge(spec){
+  const st=groundForceState;
+  if(!st||!spec?.force)return;
+  const entry=st.byId.get(spec.force);
+  if(!entry)return;
+  for(const item of st.queue){
+    if(item.force!==spec.force)continue;
+    item.due=gameSec;
+    if(spec.approach)item.approach=spec.approach;
+  }
+  groundForceStep(true);
+  if(!spec.units?.length)return;
+  let spawned=false;
+  for(const u of spec.units){
+    if(groundForceReserveCount(entry)<1)break;
+    const dup=fleets.some(f=>f.force===spec.force&&f.alive&&f.hpPool>0&&!f.groundExited&&f.name===u.name);
+    if(dup)continue;
+    const approach=spec.approach||entry.def.approach||null;
+    const ok=groundForceSpawnOne({
+      force:spec.force,
+      team:entry.def.team,
+      due:gameSec,
+      lostPos:null,
+      approach,
+      inheritGroup:null,
+      spec:{...u,force:spec.force,...(entry.def.team===0?{ally:true,ward:true,stance:'engage'}:{})}
+    });
+    if(ok)spawned=true;
+  }
+  if(spawned){
+    if(groundScriptState)groundScriptSnapshot();
+    groundUpdateSight();buildRoster();updateRoster();
+  }
+}
+function groundForceStatus(){
+  if(!groundForceState||groundForceState.op!==op)return [];
+  return groundForceState.list.map(entry=>{
+    const d=entry.def;
+    let onBoard=0,seen=entry.seen;
+    for(const f of fleets){
+      if(f.force!==d.id)continue;
+      if(d.team===1&&f.everSeen)seen=true;
+      if(f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundApproach&&!f.groundDrone&&!f.groundConvoy)onBoard++;
+    }
+    if(seen)entry.seen=true;
+    return {
+      id:d.id,
+      team:d.team,
+      name:d.name,
+      echelon:d.echelon,
+      troops:d.troops,
+      left:Math.max(0,d.troops-entry.lost*GROUND_COMPANY_TROOPS),
+      onBoard,
+      seen
+    };
+  });
 }

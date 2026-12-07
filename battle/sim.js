@@ -180,6 +180,7 @@ function damage(t,amt,src,groundImpact=null,groundBody=null,groundHit=null){
 function destroyFleet(f,src,showGroundLoss=true){
   if(op.ground)groundTransportDestroyed(f,src);
   f.alive=false; f.el.remove(); dropArrow(f.arrow); f.arrow=null;
+  if(op.ground&&typeof groundForceOnDestroyed==='function')groundForceOnDestroyed(f);
   if(!op.ground)burst(f.pos,TEAM_COL[colOf(f)],40,10,1.3);
   else if(showGroundLoss&&!f.bodies)groundVisualLoss(f,f.pos);
   unselect(f);

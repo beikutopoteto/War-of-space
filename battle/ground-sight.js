@@ -317,7 +317,10 @@ function groundUpdateSight(watchContact=false){
     }
     // seen は宇宙と同じ「相手に発見されている」。表示は青から見た赤だけを隠す。
     t.seen=t.groundVisible[enemy];
-    if(t.seen)t.everSeen=true;
+    if(t.seen){
+      t.everSeen=true;
+      if(t.team===1&&t.force&&typeof groundForceMarkSeen==='function')groundForceMarkSeen(t.force);
+    }
     if(watchContact&&!groundFirstContact&&t.team===1&&t.seen){groundFirstContact=true;}
     const contact=t.groundContacts[enemy];
     t.lastPos=contact?contact.pos.clone():null;t.lostAt=contact?contact.at:-1e9;

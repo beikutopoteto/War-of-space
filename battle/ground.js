@@ -2522,7 +2522,7 @@ function groundInitUnit(f,approaching=false){
   // 古い地上作戦が指定する高高度は、W.A.S. が使える低高度へ収める。
   if(f.groundKind==='was'&&f.band==='high')f.band='low';
   if(f.groundKind==='fighter'&&!groundTrainingEnemy(f)&&!groundStaticTarget(f))f.band='high';
-  f.band=groundBands(f).includes(f.band)?f.band:groundBands(f)[0]; f.bandTo=null; f.bandLeft=0;
+  f.band=groundBands(f).includes(f.band)?f.band:groundBands(f)[0]; f.groundSpawnBand=f.band; f.bandTo=null; f.bandLeft=0;
   // 兵科変更・追加で元の配置が通れなくなった時は、同じ出発点付近の通行可能なセルへ置く。
   if(!approaching&&!groundPass(groundMapX(f.pos.x),groundMapY(f.pos.z),groundMoveKind(f))){
     const size=WOS_TERRAIN[op.ground].meta.cellKm;let best=null,dist=Infinity;
@@ -3113,6 +3113,7 @@ function groundMechanicalWear(f,dt){
   if(!want){
     // 人間の小隊長の損害とは分け、機械部の稼働終了として扱う。
     groundTransportDestroyed(f,f);groundClearOrders(f);f.alive=false;f.el.remove();unselect(f);
+    if(typeof groundForceOnDestroyed==='function')groundForceOnDestroyed(f);
     logEvent(`${f.name} 稼働終了`,'機械部の消耗により、この中隊は行動を終了しました。');
   }
 }
