@@ -696,3 +696,29 @@ function toggleUi(){ const off=document.body.classList.toggle('noui'); vUi.setAt
 function toggleLabels(){ const off=document.body.classList.toggle('nolabels'); vLb.setAttribute('aria-pressed',String(!off)); }
 vUi.addEventListener('click',toggleUi); vLb.addEventListener('click',toggleLabels);
 addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT') return; if(e.key==='h'||e.key==='H') toggleUi(); if(e.key==='l'||e.key==='L') toggleLabels(); });
+
+/* 兵力の欄（ユーザー承認 2026-12-08、見本3）: groundForces のある作戦だけ、作戦概要を開くと文と実況の代わりに
+   左に地球連合・右に惑星共和国（推定）の組ごとの残り兵力を出す。見つけていない敵の組は出さず、見つけたら足す。1秒に1回 */
+function groundStrengthUpdate(){
+  const on=!!(typeof op!=='undefined'&&op&&op.ground&&op.groundForces&&typeof groundForceStatus==='function');
+  let box=document.getElementById('str');
+  document.body.classList.toggle('hasStr',on);
+  if(!on){ if(box) box.remove(); return; }
+  if(!briefEl.classList.contains('open')) return;
+  if(!box){ box=document.createElement('div'); box.id='str'; briefEl.insertBefore(box,document.getElementById('log')); }
+  const list=groundForceStatus();
+  const man=v=>(v/1e4).toFixed(2)+'万', cap=v=>(+(v/1e4).toFixed(1))+'万';
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const ech={corps:'XXX',division:'XX',brigade:'X'};
+  const col=(team,title)=>{
+    const rows=list.filter(r=>r.team===team&&(team===0||r.seen));
+    const total=rows.reduce((a,r)=>a+Math.max(0,r.left),0);
+    return `<div class="sd ${team===0?'ea':'en'}"><div class="sh">${title}<span class="tot">総軍 ${team===0?'':'約'}${team===0?man(total):cap(total)}</span></div>`+
+      rows.map(r=>{ const left=Math.max(0,r.left), pct=r.troops>0?Math.round(left/r.troops*100):0;
+        return `<div class="r"><span class="n"><span class="e">${ech[r.echelon]||''}</span>${esc(r.name)}</span><span class="v">${man(left)}<small> / ${cap(r.troops)}</small></span><span class="bar"><i style="width:${pct}%"></i></span></div>`; }).join('')+'</div>';
+  };
+  const html=col(0,'地球連合')+col(1,'惑星共和国（推定）');
+  if(box._html!==html){ box.innerHTML=html; box._html=html; }
+}
+setInterval(groundStrengthUpdate,1000);
+briefEl.addEventListener('click',()=>setTimeout(groundStrengthUpdate,0));
