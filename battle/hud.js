@@ -453,7 +453,7 @@ addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT'||e.repeat) return;
     return;
   }
   if(e.code==='Escape'){
-    if(groundForceSelectedId){groundForceSelect(null);return;}
+    if(typeof groundForceSelectedId!=='undefined'&&groundForceSelectedId){groundForceSelect(null);return;}   // 試しは hud.js の一部だけを読むので typeof で確かめる
     if(op.ground&&(groundSupplyAiming||groundWorkAiming||groundStrikeAiming)){groundClearAiming();groundHud();return;}
     if(op.ground&&orderTargets().filter(f=>f.team===0).map(groundSupplyCancelFocus).some(Boolean)){groundHud();return;}
     openPause();return;
