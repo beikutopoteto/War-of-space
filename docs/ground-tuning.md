@@ -108,3 +108,16 @@
 - 台本アクション `forceSurge` で、控えの範囲内で追加中隊を投入（`units`、進入路が塞がっていれば待機列へ積む）、出直し待ちを即時化（`rushQueue` または `units`/`order` 未指定時）、あるいは新しく出さずに盤上中隊の戦術組へ攻撃任務を付与（`order`、`npcGroundForceOrder`）できる。状態取得は `groundForceStatus()`（敵の `seen` は霧の索敵で一度でも発見されたら true、`inPocketKnown` は地球は `inPocket`・敵は `inPocket` かつ最後に見えた位置が敵の輪の中にあるときのみ true）、出直し・投入の記録は `groundForceLog()`。
 - **表示だけの組（`respawn:false`、2026-12-08）**: `groundForces` の定義に `respawn:false` を付けると、撃破で帳簿が減るだけで出直し・脱出攻撃・降伏を起こさない（戦いの数値・AI を変えずに兵力の欄だけ出す。ホルムズ撤退 `gulfWar3` で使用、演習には入れない）。格は 20 中隊以上 `division`（XX）、6 以上 `brigade`（X）、それ未満 `battalion`（II）。
 - **兵力の欄の包囲札と地図表示（2026-12-08）**: `battle/ground-sight.js` で敵中隊ごとに地球側視界で最後に見えた位置（`lastSeenPos`）と時刻（`lastSeenAt`）を保持する。`battle/hud.js` の `#str` は包囲下の組に琥珀札（地球「包囲下」、敵「包囲下（推定）」）を出し、行クリックで 4 km 連結の最大まとまり中心へ `flyTo` 移動し、`#groundForceMap` SVG（カメラ移動時または 1 秒に 1 回更新）に中隊輪・38 px 拡張凸包・`#groundForceLabel` を描く。包囲された組は未選択でも薄い琥珀破線（不透明度 0.45）で囲い、敵の未発見中隊は描かず、見えなくなった中隊は最後に見えた位置に点線輪と最終確認時刻を出す。
+
+## 敵の溜まり解消・3本軸と占領維持（2026-12-08、ホルムズ撤退）
+- **西（F・G 付近）に溜まる原因**:
+  1. F・E・D 確保後（14:31〜18:00）に攻撃候補が空になると、全戦術組（BG）が `guard->D` となり、余剰隊の予備置き場 `defaultSpot` が自陣側の `F` に選ばれて 10〜16 中隊が `reserve:F:wait` で滞留した。
+  2. 各 BG が `local:true` でも本営 H を `must` に含むため、BG ごとに1中隊ずつ合計3〜4中隊が `hold:H:wait` で本営へ戻っていた。
+  3. 進撃軸（経由点）の仕組みがなく、18:00 以降も全 BG が海沿い・中央寄りから直行して北回り（西部幹線〜ブルガン油田道路〜B）が常に 0 中隊だった。
+- **ワフラ E 守備隊撃破後に自陣へ戻る原因**:
+  1. 戦闘・長距離移動で補給が低下し、占領完了前に BG 単位の `waveCutSupply`（0.4）や個別隊の `pullSupply`（0.2）で自陣側（F・G）へ撤収・再編が発火した。
+  2. 占領直後に `guard->E` になっても、`local` の `spot` が `defaultSpot`（F）だったため余剰隊が一斉に `reserve:F` へ帰還し、さらに新規進入組からも `hold:H` で本営へ戻る隊が出ていた。
+- **直し方（`battle/npc-core.js`・`battle/npc-ground.js`・`data/operations.js`）**:
+  - 作戦データ（`op.npc[team].axes` または `intent.axes`）に `{id, stage, targets, via}` を書ける汎用形式を追加（未指定の作戦の挙動は変えない）。`gulfWar3` に `north`（E→西部幹線→ブルガン油田道路→B→A）・`center`（D→306号線→C→A）・`coast`（F→40号線→30号線→C→A）の3軸を設定。
+  - `axes` があるときは `noBaseGuard:true` で本営への重複守備を止め、全 BG を中隊数の少ない軸へ均等に振り分け（0中隊の軸があれば余剰 BG を振替）、`stage` 確保後の前進時は道路上の `via` を `order({type:'move', dest, via})` に渡す。増援・出直しも空いている軸の組を優先する。攻撃目標が空の待機時（15:00〜18:00）も各軸の `stage`（E・D・F）へ分散展開する。
+  - 占領維持: 目標拠点の付近（半径 3.5 倍以内）に占領可能隊がおり敵守備がいない間は、補給・士気が尽きた場合（補給 ≤ 2%・士気 ≤ 15%）を除き `depleted`／`refit` で下げず占領を終えさせる。また `local` の `spot` に担当拠点を優先し、`axes` 作戦時の BG 補給交代閾値を 0.2（仮）に緩和した。

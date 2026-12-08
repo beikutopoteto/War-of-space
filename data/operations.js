@@ -1865,7 +1865,11 @@ WOS_DATA.operations.push((()=>{
     view:{targetKm:[58,38],dist:235,dir:[0,1,.75],max:650},
     npc:{
       0:{side:'ally',doctrine:'earth',level:'standard',fixedHold:true,intent:{type:'hold',zones:['F','D','E','C','A']}},
-      1:{doctrine:'mars',level:'hard',intent:{type:'seize',zones:['F','E','D']}}
+      1:{doctrine:'mars',level:'hard',intent:{type:'seize',zones:['F','E','D']},axes:[
+        {id:'north',stage:'E',targets:['E','B','A'],via:[[39.5,22.18],[28.91,29.75],[26.12,51.14],[39.0,56.8],[47.0,66.34]]},
+        {id:'center',stage:'D',targets:['D','C','A'],via:[[47.27,38.69],[54.77,54.64]]},
+        {id:'coast',stage:'F',targets:['F','C','A'],via:[[69.23,36.6],[63.68,48.86],[60.87,52.23]]}
+      ]}
     },
     quick:[
       unit('第1 強化歩兵中隊','infantry',60.5,49.5),
