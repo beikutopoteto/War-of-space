@@ -151,7 +151,8 @@ window.WOS_GROUND_RULES = {
     }
   },
   // 索敵の距離・高さは戦闘単位。空の部隊が支援機を探知する距離は20 km（80戦闘単位）。距離・高さは仮値。
-  sight: { site:30, basic:30, scout:40, concealment:{scout:.5,drone:.5}, supportAircraft:100, highSupportTarget:80, forest:.6, eyeHeight:.35, heightGain:.3, heightForMax:1.2, rayStep:.5, fogStep:2, fogEvery:.5, fogAlpha:110 },
+  sight: { site:30, basic:30, scout:30,   // 斥候の視界 4→3 km（ユーザー決定 2026-12-08）
+    concealment:{scout:.5,drone:.5}, supportAircraft:100, highSupportTarget:80, forest:.6, eyeHeight:.35, heightGain:.3, heightForMax:1.2, rayStep:.5, fogStep:2, fogEvery:.5, fogAlpha:110 },
   // 地点攻撃の試作値。距離は戦闘単位。散布は着弾中心の最大ずれ、威力は unitTypes の dmg。
   // 2026-11-17決定の最大値で遊ぶ。initialは将来の研究用データだけで、現在は参照しない。
   // dmgScale は地点攻撃の弾だけに掛ける威力の倍率（対地の直射は unitTypes の weapons を参照）。間接の砲撃は2倍（ユーザー決定 2026-11-17）。
@@ -306,7 +307,8 @@ window.WOS_GROUND_RULES = {
     // #511。時刻はゲーム秒。機体数と射程・電池はユーザー決定、ほかの性能は仮。
     drone: {
       name:'ドローン',airframes:3,rangeKm:15,researchRangeKm:50,batterySec:60,
-      speedKmPerSecond:1,heightKm:.25,sightKm:2,orbitKm:.5,chargeSec:30,
+      speedKmPerSecond:3,heightKm:.25,sightKm:4,   // 速さ1→3・視界の半径2→4 km（ユーザー決定 2026-12-08）
+      orbitKm:.5,chargeSec:30,
       diveInterval:.25,otherHit:.1, // ユーザー決定 2026-11-27
       diveHeightKm:.05,diveOffsetKm:.025,seaAAKm:3, // 仮。落下を始める高さと手前の距離、艦の近接対空。
       replenishSec:30,replenishSupply:.5,aaHit:.5,

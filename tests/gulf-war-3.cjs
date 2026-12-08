@@ -382,7 +382,7 @@ function nodeChecks(){
 
   check('増援は指定時刻に盤外へ出現し、シュアイバ沖通過前の通信は05:00',`(()=>{
     setupGulfWar3();
-    for(const [id,at,start,count] of [['flank',255,[40,-8],4],['wave2',450,[86,-12],3],['flankReserve',680,[40,-8],1]]){
+    for(const [id,at,start,count] of [['flank',255,[40,-8],2],['wave2',450,[86,-12],2],['flankReserve',680,[40,-8],1]]){
       gameSec=at-.5;groundScriptStep(.05);
       if(groundScriptState.done[id]!==undefined)return false;
       const before=fleets.length;
@@ -405,7 +405,7 @@ function nodeChecks(){
     gameSec=75;groundScriptStep(.05);
     const [f]=wave(),c=npcGroundState.commanders.get(1);
     const player=fleets.find(u=>u.team===0&&!u.ally);
-    if(wave().length!==3||groundMapX(f.pos.x)!==86||groundMapY(f.pos.z)!==-12||
+    if(wave().length!==2||groundMapX(f.pos.x)!==86||groundMapY(f.pos.z)!==-12||
       !groundAbsent(f)||groundSeenBy(1,f)||groundCaptureCounts(f)||groundFireSolution(f,player)||
       npcGroundSituation(c).units.some(u=>u.id===f.id))return false;
     const start=f.pos.clone();
