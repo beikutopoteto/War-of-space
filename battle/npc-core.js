@@ -284,7 +284,7 @@ function npcThink(c,sit){
     // 下げるのは、休めば戻るもの（士気・補給）が減ったときだけ。戻らない耐久が減った隊は、攻めに使わず守りと予備に回す。
     const mo=u.morale??1, su=u.supply??1; u.worn=(u.health??1)<D.pull;
     const curTask=m.task&&c.tasks.get(m.task);
-    const finishingCap=curTask?.type==='seize'&&!isOwn(curTask.zone)&&away(u,curTask.zone)<=(zById.get(curTask.zone)?.r||0)*2.5&&(E.get(curTask.zone)?.foe||0)<=.1;
+    const finishingCap=curTask?.type==='seize'&&!isOwn(curTask.zone)&&away(u,curTask.zone)<=(zById.get(curTask.zone)?.r||0)*2.5&&(E.get(curTask.zone)?.foe||0)<=Math.max(.1,(E.get(curTask.zone)?.own||0)/1.5); // 優勢（味方が敵の1.5倍以上）なら占領を終えるまで補給で下げない（ユーザー決定 2026-12-09）
     if(m.refit&&(mo>=D.resume&&su>=D.resume||t-m.refitAt>D.refitMax)){ m.refit=false; if(t-m.refitAt>D.refitMax)m.block=t+D.refitMax; }
     else if(!m.refit&&(mo<D.pullMorale||(su<D.pullSupply&&(!finishingCap||su<=.02)))&&safe.length&&t>=m.block){ m.refit=true; m.refitAt=t; }
     if(u.free===false){ if(u.busy&&m.task)keepers.push(u); else assign.set(u.id,null); continue; }

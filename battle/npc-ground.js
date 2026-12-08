@@ -1980,6 +1980,9 @@ function npcGroundBrainThink(c,sit){
   let waveChanged=false;
   const readyReserves=c.groups.filter(bg=>(bg.role==='reserve'||bg.role==='guard')&&bg.restAt==null&&metrics.get(bg).canCapture);
   const remainTargets=others.filter(z=>!G.zones?.length||G.zones.includes(z.id));
+  // 拠点の円の中に、まだ見えている（または少し前に見た）敵の地上部隊が残っているか。占領の前後とも、残りを倒すか追い出すまで離れない（ユーザー決定 2026-12-09）
+  const enemyInside=z=>!!z&&sit.contacts.some(e=>e.age<=30&&Math.hypot(e.x-z.x,e.z-z.z)<=z.r*1.2&&
+    (()=>{const f=fleets.find(f=>f.id===e.id);return !f||f.band!=='air'&&!f.embarked;})());
   for(const bg of c.groups){
     const m=metrics.get(bg);
     if(bg.restAt!=null){
@@ -1989,12 +1992,16 @@ function npcGroundBrainThink(c,sit){
       continue;
     }
     if(bg.role!=='main'&&bg.role!=='sub')continue;
-    const captured=bg.target!=null&&isOwn(bg.target);
-    const tz=bg.target!=null?zById.get(bg.target):null;
-    // 拠点の守備隊を倒して占領できる状態なら、占領を終えるまで補給低下で下げない（士気・補給が尽きた場合は除く）。
-    const finishingCapture=!captured&&!!tz&&m.canCapture&&m.supply>.02&&m.morale>.15&&
+    const tz=bg.target!=null?zById.get(bg.target):null,inside=enemyInside(tz);
+    // 占領しても円の中に敵が残っていれば、次へ進まずに掃討を続ける
+    const captured=bg.target!=null&&isOwn(bg.target)&&!inside;
+    bg.mopUp=(bg.role==='main'||bg.role==='sub')&&bg.target!=null&&isOwn(bg.target)&&inside;
+    // 拠点の円で優勢（占領を進めている、または守りがいない）なら、占領と掃討を終えるまで補給低下で下げない（士気・補給が尽きた場合は除く）。
+    const site=tz&&groundSites.find(s=>s.id===tz.id);
+    const finishingCapture=!!tz&&(bg.mopUp||!isOwn(bg.target))&&m.canCapture&&m.supply>.02&&m.morale>.15&&
       m.units.some(f=>(groundCanCapture(f)||groundCaptureCounts(f))&&npcGroundInZone(f,tz,3.5))&&
-      !fleets.some(e=>npcGroundVisibleEnemy(c.team,e)&&npcGroundInZone(e,tz,1.5));
+      (!inside||site?.leading===c.team);
+    bg.capturing=finishingCapture;
     const supCut=axes?Math.min(B.waveCutSupply,.2):B.waveCutSupply;
     const depleted=!finishingCapture&&t-(bg.startedAt??-1e9)>=c.D.commit&&(m.power<bg.power0*B.waveCutPower||m.supply<supCut||!m.canCapture);
     if(captured){
@@ -2107,9 +2114,10 @@ function npcGroundBrainThink(c,sit){
         for(const bg of c.groups){
           if(assigned.has(bg)||bg.restAt!=null)continue;
           const ax=bg.axis&&axisById.get(bg.axis);
-          if((bg.role==='main'||bg.role==='sub')&&ax&&bg.target&&cand.some(z=>z.id===bg.target)&&attackers.length<attackCap){
+          if((bg.role==='main'||bg.role==='sub')&&ax&&bg.target&&(cand.some(z=>z.id===bg.target)||bg.mopUp)&&attackers.length<attackCap){
             const expected=axisTarget(ax,cand);
-            if(!expected||expected.id===bg.target){
+            // 占領・掃討の途中は、軸の次の目標が変わっても今の拠点を続ける
+            if(!expected||expected.id===bg.target||bg.capturing||bg.mopUp){
               attackers.push(bg);usedTargets.add(bg.target);assigned.add(bg);
               axisLoad.set(ax.id,axisLoad.get(ax.id)+bg.unitIds.size);
               axisGroups.get(ax.id).push(bg);
@@ -2162,7 +2170,7 @@ function npcGroundBrainThink(c,sit){
         // 継続中の攻め戦闘団を維持（コロコロ目標を変えない）
         for(const bg of c.groups){
           if(assigned.has(bg)||bg.restAt!=null)continue;
-          if((bg.role==='main'||bg.role==='sub')&&bg.target&&cand.some(z=>z.id===bg.target)&&attackers.length<attackCap){
+          if((bg.role==='main'||bg.role==='sub')&&bg.target&&(cand.some(z=>z.id===bg.target)||bg.mopUp)&&attackers.length<attackCap){
             attackers.push(bg);usedTargets.add(bg.target);assigned.add(bg);
           }
         }
@@ -2232,6 +2240,8 @@ function npcGroundBrainThink(c,sit){
     const noBase=!!axes&&bg.target!==base?.id;
     const axisVia=ax?.via?.length&&bg.target!==ax.stage?ax.via:null;
     if(G.type==='withdraw')cmd.groupGoal={type:'withdraw',zones:G.zones||[bg.target]};
+    // 占領したが中に敵が残る拠点は、その拠点に留まって守りの形で掃討する
+    else if(bg.mopUp)cmd.groupGoal={type:'hold',local:true,zones:[bg.target],style:'firm',...(noBase?{noBaseGuard:true}:{})};
     else if(bg.role==='main'||bg.role==='sub')cmd.groupGoal={type:'seize',ordered:true,local:true,zones:[bg.target],from:bg.from,...(noBase?{noBaseGuard:true}:{}),...(axisVia?{axisId:ax.id,axisVia}:{})};
     else if(bg.role==='reserve')cmd.groupGoal={type:'hold',local:true,reserveOnly:true,zones:[bg.target],style:'firm',...(noBase?{noBaseGuard:true}:{})};
     else cmd.groupGoal={type:'hold',local:true,zones:[bg.target],style:bg.restAt!=null?'firm':(G.style||c.D.defense),...(noBase?{noBaseGuard:true}:{})};
