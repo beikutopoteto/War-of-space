@@ -319,7 +319,11 @@ function groundUpdateSight(watchContact=false){
     t.seen=t.groundVisible[enemy];
     if(t.seen){
       t.everSeen=true;
-      if(t.team===1&&t.force&&typeof groundForceMarkSeen==='function')groundForceMarkSeen(t.force);
+      if(t.team===1){
+        t.lastSeenPos=t.pos.clone();
+        t.lastSeenAt=gameSec;
+        if(t.force&&typeof groundForceMarkSeen==='function')groundForceMarkSeen(t.force);
+      }
     }
     if(watchContact&&!groundFirstContact&&t.team===1&&t.seen){groundFirstContact=true;}
     const contact=t.groundContacts[enemy];

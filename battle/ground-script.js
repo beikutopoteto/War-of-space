@@ -615,7 +615,7 @@ function groundForceOnDestroyed(f){
   }else{
     entry.lost++;
   }
-  if(entry.hasSurrendered||groundForceReserve(entry)<1)return;
+  if(entry.def.respawn===false||entry.hasSurrendered||groundForceReserve(entry)<1)return;
   const delay=entry.def.respawnDelaySec??GROUND_RESPAWN_DELAY_SEC;
   groundForceLedgerEnqueue(entry,{
     force:entry.def.id,
@@ -767,7 +767,7 @@ function groundForceSpawnPoint(site,kind){
 }
 function groundForceSpawnOne(item,reason='respawn',fromQueue=false){
   const entry=groundForceState?.byId.get(item.force)||null;
-  if(entry?.hasSurrendered)return false;
+  if(entry?.def.respawn===false||entry?.hasSurrendered)return false;
   const approach=item.approach;
   let at,picked=null;
   if(approach){
@@ -1021,6 +1021,10 @@ function groundForceEncirclementStep(forceNow=false){
   const pocketGroups=new Map();
   for(const entry of st.list){
     if(entry.def.approach||entry.hasSurrendered)continue;
+    if(entry.def.respawn===false){
+      entry.inPocket=false;entry.pocketComp=null;entry.pocketSites=[];
+      continue;
+    }
     const loc=groundForceLocate(entry,graph,pockets);
     if(!loc)continue;
     if(loc.pocket){
@@ -1077,7 +1081,7 @@ function groundForceStep(forceNow=false){
   const remain=[];
   for(const item of st.queue){
     const entry=st.byId.get(item.force);
-    if(entry?.hasSurrendered)continue;
+    if(entry?.def.respawn===false||entry?.hasSurrendered)continue;
     if(now+1e-8<item.due){remain.push(item);continue;}
     if(groundForceSpawnOne(item,'respawn',true))spawned=true;
     else remain.push(item);
@@ -1134,24 +1138,45 @@ function groundForceSurge(spec){
     npcGroundForceOrder(spec.force,spec.order);
   }
 }
+function groundForcePointInPocket(team,pos,graph,pockets){
+  if(!pos||!graph||!pockets)return false;
+  const tg=graph.teams[team],tp=pockets.teams[team];
+  if(!tp||!tp.pockets.size)return false;
+  const mx=groundMapX(pos.x),my=groundMapY(pos.z);
+  const s=typeof groundCircleAt==='function'?groundCircleAt(mx,my):null;
+  if(s&&s.owner===team&&tp.siteToPocket.has(s.id))return true;
+  if(typeof groundRoadAt==='function'){
+    const e=groundRoadAt(mx,my);
+    if(e&&e.open&&(e.owner===team||e.contested)&&tp.pockets.has(tg.comp[e.a]))return true;
+  }
+  return false;
+}
 function groundForceLog(){
   return groundForceState?.log?groundForceState.log.slice():[];
 }
 function groundForceStatus(){
   if(!groundForceState||groundForceState.op!==op)return [];
+  const graph=groundForceState.supplyCache,pockets=groundForceState.pocketCache;
   return groundForceState.list.map(entry=>{
     const d=entry.def;
-    let seen=entry.seen;
+    let seen=entry.seen,seenInPocket=false;
     for(const f of fleets){
       if(f.force!==d.id)continue;
-      if(d.team===1&&f.everSeen)seen=true;
+      if(d.team===1&&f.everSeen){
+        seen=true;
+        if(entry.inPocket&&groundForceCountsUnit(f,d.id)&&f.lastSeenPos&&groundForcePointInPocket(1,f.lastSeenPos,graph,pockets)){
+          seenInPocket=true;
+        }
+      }
     }
     if(seen)entry.seen=true;
+    const inPocketKnown=d.team===0?entry.inPocket:(entry.inPocket&&seenInPocket);
     return {
       id:d.id,
       team:d.team,
       name:d.name,
       echelon:d.echelon,
+      respawn:d.respawn!==false,
       troops:entry.troops,
       lost:entry.lost,
       surrendered:entry.surrendered,
@@ -1160,6 +1185,8 @@ function groundForceStatus(){
       queued:entry.queued,
       reserve:groundForceReserve(entry),
       inPocket:entry.inPocket,
+      inPocketKnown,
+      pocketSites:inPocketKnown?entry.pocketSites.slice():[],
       breakoutCount:entry.breakoutCount,
       hasSurrendered:entry.hasSurrendered,
       seen

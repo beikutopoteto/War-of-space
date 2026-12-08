@@ -525,6 +525,61 @@ test('groundForceCheck は不変条件違反で例外を出す',()=>{
   assert.throws(()=>h.ctx.groundForceCheck(),/groundForceCheck failed.*force=enemyMain/);
 });
 
+// 9. respawn:false は出直さない・脱出攻撃しない・降伏しない（表示だけの組）
+test('respawn:false は撃破で減るだけで出直し・脱出・降伏を起こさない',()=>{
+  const h=makeHarness({
+    forces:[{id:'disp',team:1,name:'第1梯団',echelon:'battalion',troops:600,respawn:false}],
+    sites:[{id:'A',x:70,y:40,owner:0},{id:'B',x:45,y:40,owner:1}],
+    edges:[{a:'A',bNode:{id:'edgeE',x:80,y:40},owner:0},{a:'B',b:'A',owner:0}],
+    units:[
+      {team:1,force:'disp',kind:'infantry',at:[45,40],name:'梯1'},
+      {team:1,force:'disp',kind:'vehicle',at:[45,41],name:'梯2'}
+    ]
+  });
+  h.ctx.groundForceStep(true);
+  h.ctx.groundForceCheck();
+  let st=h.ctx.groundForceStatus()[0];
+  assert.equal(st.respawn,false);
+  assert.equal(st.inPocket,false,'respawn:false は包囲判定の対象外');
+  assert.equal(st.breakoutCount,0,'respawn:false は脱出攻撃しない');
+  assert.equal(st.onBoard,2);
+  h.killUnit(h.fleets[0]);
+  h.ctx.gameSec=60;
+  h.ctx.groundForceStep(false);
+  h.ctx.groundForceCheck();
+  st=h.ctx.groundForceStatus()[0];
+  assert.equal(st.queued,0,'撃破しても出直し待ちに積まない');
+  assert.equal(st.left,400,'帳簿は200減るだけ');
+  h.setSite('B',{owner:0});
+  h.ctx.gameSec=120;
+  h.ctx.groundForceStep(false);
+  h.ctx.groundForceCheck();
+  st=h.ctx.groundForceStatus()[0];
+  assert.equal(st.hasSurrendered,false,'respawn:false は降伏を起こさない');
+  assert.equal(h.logs.length,0);
+});
+
+// 10. 敵の包囲下（推定）は霧を守る（最後に見えた位置が敵の輪の中のときだけ inPocketKnown=true）
+test('敵の inPocketKnown は最後に見えた位置が敵の輪の中のときだけ true',()=>{
+  const h=makeHarness({
+    forces:[{id:'enemyMain',team:1,name:'敵主力',echelon:'corps',troops:4000}],
+    sites:[{id:'A',x:70,y:40,owner:0},{id:'B',x:45,y:40,owner:1}],
+    edges:[{a:'A',bNode:{id:'edgeE',x:80,y:40},owner:0},{a:'B',b:'A',owner:0}],
+    units:[{team:1,force:'enemyMain',kind:'infantry',at:[45,40],name:'主1'}]
+  });
+  h.ctx.groundForceStep(true);
+  assert.equal(h.ctx.groundForceStatus()[0].inPocket,true);
+  assert.equal(h.ctx.groundForceStatus()[0].inPocketKnown,false,'一度も見えていない敵は包囲下（推定）にしない');
+  // 輪の外(Aの近く)で最後に見たことにしても inPocketKnown は false
+  h.fleets[0].everSeen=true;
+  h.fleets[0].lastSeenPos=vec(70,40);
+  h.fleets[0].lastSeenAt=10;
+  assert.equal(h.ctx.groundForceStatus()[0].inPocketKnown,false,'最後に見えた位置が輪の外なら false');
+  // 輪の中(B)で最後に見たなら true
+  h.fleets[0].lastSeenPos=vec(45,40);
+  assert.equal(h.ctx.groundForceStatus()[0].inPocketKnown,true,'最後に見えた位置が輪の中なら true');
+});
+
 const failed=results.filter(r=>!r.ok);
 for(const r of results){
   console.log(`${r.ok?'PASS':'FAIL'} | ${r.name}${r.ok?'':`\n  ${r.error}`}`);

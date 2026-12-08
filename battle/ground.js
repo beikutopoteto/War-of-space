@@ -395,6 +395,7 @@ function groundConfigure(active){
   if(typeof camera!=='undefined'&&camera){camera.far=active?Math.max(3000,Math.max(groundDimensions().widthWorld,groundDimensions().heightWorld)*5):3000;camera.updateProjectionMatrix?.();}
   if(typeof groundPlanReset==='function')groundPlanReset();
   if(typeof groundAirPatrolReset==='function')groundAirPatrolReset();
+  if(typeof groundForceMapReset==='function')groundForceMapReset();
   groundRangesClear();
   groundBridgeNoGoClear();
   document.getElementById('groundCommandBar').hidden=!active;
@@ -2750,6 +2751,7 @@ function groundDraw(realDt,mix=1){
   groundStrikeDraw(); groundFxDraw(now); groundTransportDraw(); groundSupplyDraw(); groundScriptDraw();
   if(typeof groundPlanDraw==='function')groundPlanDraw();
   if(typeof groundAirPatrolDraw==='function')groundAirPatrolDraw();
+  if(typeof groundForceMapDraw==='function')groundForceMapDraw();
   if(typeof groundAreaDraw==='function')groundAreaDraw();
   if(typeof groundMapDraw==='function')groundMapDraw();
 }
