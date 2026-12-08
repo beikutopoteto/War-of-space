@@ -377,7 +377,7 @@ function nodeChecks(){
 
   check('増援は指定時刻に盤外へ出現し、シュアイバ沖通過前の通信は05:00',`(()=>{
     setupGulfWar3();
-    for(const [id,at,start,count] of [['flank',255,[40,-8],4],['wave2',450,[86,-12],4],['wave3',600,[86,-12],6],['flankReserve',680,[40,-8],5]]){
+    for(const [id,at,start,count] of [['flank',255,[40,-8],4],['wave2',450,[86,-12],3],['flankReserve',680,[40,-8],1]]){
       gameSec=at-.5;groundScriptStep(.05);
       if(groundScriptState.done[id]!==undefined)return false;
       const before=fleets.length;

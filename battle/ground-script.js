@@ -277,6 +277,18 @@ function groundForceReserve(entry){
   return Math.floor(groundForceLeft(entry)/GROUND_COMPANY_TROOPS)-entry.onBoard-entry.queued;
 }
 function groundForceReserveCount(entry){return groundForceReserve(entry);}
+function groundForceMaxOnBoard(entry,now=groundForceNow()){
+  const def=entry?.def;
+  if(!def)return Infinity;
+  if(Array.isArray(def.maxOnBoardAt)&&def.maxOnBoardAt.length){
+    let cap=def.maxOnBoard??0,bestSec=-Infinity;
+    for(const [sec,n] of def.maxOnBoardAt){
+      if(now+1e-8>=sec&&sec>=bestSec){bestSec=sec;cap=n;}
+    }
+    return cap;
+  }
+  return def.maxOnBoard??Infinity;
+}
 function groundForceLedgerSpawn(entry,fromQueue=false){
   if(fromQueue)entry.queued--;
   entry.onBoard++;
@@ -309,19 +321,22 @@ function groundForceCheck(){
     const id=entry.def.id;
     const left=groundForceLeft(entry);
     const maxCompanies=Math.floor(left/GROUND_COMPANY_TROOPS);
+    const maxOnBoard=groundForceMaxOnBoard(entry);
     const actualOnBoard=groundForceActiveCount(id);
     let actualQueued=0;
     for(const q of st.queue)if(q.force===id)actualQueued++;
     const fail=why=>{
       const vals=JSON.stringify({
         troops:entry.troops,lost:entry.lost,surrendered:entry.surrendered,left,
-        onBoard:entry.onBoard,actualOnBoard,queued:entry.queued,actualQueued,
+        onBoard:entry.onBoard,actualOnBoard,maxOnBoard:Number.isFinite(maxOnBoard)?maxOnBoard:null,
+        queued:entry.queued,actualQueued,
         hasSurrendered:entry.hasSurrendered,breakoutCount:entry.breakoutCount
       });
       throw new Error(`groundForceCheck failed at t=${t}s force=${id}: ${why} ${vals}`);
     };
     if(entry.troops<0||entry.lost<0||entry.surrendered<0||entry.onBoard<0||entry.queued<0||left<0)fail('negative value');
     if(entry.onBoard+entry.queued>maxCompanies)fail('onBoard+queued exceeds floor(left/200)');
+    if(entry.onBoard>maxOnBoard)fail('onBoard exceeds maxOnBoard');
     if(actualOnBoard!==entry.onBoard)fail('onBoard mismatch with fleets');
     if(actualQueued!==entry.queued)fail('queued mismatch with queue');
     if(entry.hasSurrendered&&entry.queued!==0)fail('surrendered force has queued items');
@@ -615,7 +630,8 @@ function groundForceOnDestroyed(f){
   }else{
     entry.lost++;
   }
-  if(entry.def.respawn===false||entry.hasSurrendered||groundForceReserve(entry)<1)return;
+  const cap=groundForceMaxOnBoard(entry);
+  if(entry.def.respawn===false||entry.hasSurrendered||groundForceReserve(entry)<1||entry.onBoard+entry.queued>=cap)return;
   const delay=entry.def.respawnDelaySec??GROUND_RESPAWN_DELAY_SEC;
   groundForceLedgerEnqueue(entry,{
     force:entry.def.id,
@@ -768,6 +784,7 @@ function groundForceSpawnPoint(site,kind){
 function groundForceSpawnOne(item,reason='respawn',fromQueue=false){
   const entry=groundForceState?.byId.get(item.force)||null;
   if(entry?.def.respawn===false||entry?.hasSurrendered)return false;
+  if(entry&&entry.onBoard>=groundForceMaxOnBoard(entry))return false;
   const approach=item.approach;
   let at,picked=null;
   if(approach){
@@ -909,7 +926,9 @@ function groundForceTriggerBreakout(entry,pocket,pockets,wantOverride=null,defer
   entry.breakoutCount=1;
   entry.breakoutSince=null;
   const maxWant=wantOverride==null?GROUND_BREAKOUT_MAX:Math.max(0,wantOverride);
-  const want=Math.min(maxWant,Math.max(0,groundForceReserve(entry)));
+  const cap=groundForceMaxOnBoard(entry);
+  const capRoom=Number.isFinite(cap)?Math.max(0,cap-entry.onBoard):Infinity;
+  const want=Math.min(maxWant,capRoom,Math.max(0,groundForceReserve(entry)));
   let spawnedCount=0;
   if(want>0&&groundForceSiteCaptureIdle(site,entry.def.team)){
     const templates=groundForceBreakoutKinds(entry,want);
@@ -1111,7 +1130,8 @@ function groundForceSurge(spec){
   if(spec.units?.length){
     let spawned=false;
     for(const u of spec.units){
-      if(groundForceReserve(entry)<1)break;
+      const cap=groundForceMaxOnBoard(entry);
+      if(groundForceReserve(entry)<1||entry.onBoard+entry.queued>=cap)break;
       const dup=fleets.some(f=>f.force===spec.force&&f.alive&&f.hpPool>0&&!f.groundExited&&f.name===u.name);
       if(dup)continue;
       const approach=spec.approach||entry.def.approach||null;
@@ -1125,7 +1145,7 @@ function groundForceSurge(spec){
         spec:{...u,force:spec.force,...(entry.def.team===0?{ally:true,ward:true,stance:'engage'}:{})}
       };
       if(groundForceSpawnOne(item,'surge',false))spawned=true;
-      else groundForceLedgerEnqueue(entry,item);
+      else if(entry.onBoard+entry.queued<cap)groundForceLedgerEnqueue(entry,item);
     }
     if(spawned){
       if(groundScriptState&&typeof groundScriptSnapshot==='function')groundScriptSnapshot();
@@ -1182,6 +1202,7 @@ function groundForceStatus(){
       surrendered:entry.surrendered,
       left:groundForceLeft(entry),
       onBoard:entry.onBoard,
+      maxOnBoard:Number.isFinite(groundForceMaxOnBoard(entry))?groundForceMaxOnBoard(entry):null,
       queued:entry.queued,
       reserve:groundForceReserve(entry),
       inPocket:entry.inPocket,

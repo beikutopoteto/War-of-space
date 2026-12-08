@@ -1856,13 +1856,11 @@ WOS_DATA.operations.push((()=>{
       {id:'guardC',team:0,name:'ミナー・アブドラ守備隊',echelon:'battalion',troops:600,respawn:false},
       {id:'guardA',team:0,name:'シュアイバ港守備隊',echelon:'battalion',troops:200,respawn:false},
       {id:'gulfAirDef',team:0,name:'湾岸防空',echelon:'battalion',troops:400,respawn:false},
-      {id:'echelon1',team:1,name:'第1梯団',echelon:'brigade',troops:2400,respawn:false},
-      {id:'echelon2',team:1,name:'第2梯団',echelon:'battalion',troops:600,respawn:false},
-      {id:'flank',team:1,name:'迂回隊',echelon:'battalion',troops:800,respawn:false},
-      {id:'echelon3',team:1,name:'第3梯団',echelon:'battalion',troops:800,respawn:false},
-      {id:'echelon4',team:1,name:'第4梯団',echelon:'brigade',troops:1200,respawn:false},
-      {id:'flankReserve',team:1,name:'迂回予備',echelon:'battalion',troops:1000,respawn:false},
-      {id:'wasGuard',team:1,name:'陸戦W.A.S.・親衛隊',echelon:'battalion',troops:800,respawn:false}
+      {id:'enemyMain',team:1,name:'敵主攻（40号線）',echelon:'brigade',troops:2000,maxOnBoard:8,respawnDelaySec:15,approach:coastApproach},
+      {id:'enemySub',team:1,name:'敵助攻（サバ南東）',echelon:'battalion',troops:1000,maxOnBoard:4,respawnDelaySec:15,approach:coastApproach},
+      {id:'enemyFollow',team:1,name:'敵後続梯団',echelon:'brigade',troops:1500,maxOnBoardAt:[[75,3],[450,6],[600,7]],respawnDelaySec:15,approach:coastApproach},
+      {id:'enemyFlank',team:1,name:'敵迂回隊',echelon:'battalion',troops:1000,maxOnBoardAt:[[255,4],[680,5]],respawnDelaySec:15,approach:flankApproach},
+      {id:'wasGuard',team:1,name:'陸戦W.A.S.・親衛隊',echelon:'battalion',troops:800,maxOnBoardAt:[[780,4]],respawnDelaySec:15,approach:coastApproach}
     ],
     view:{targetKm:[58,38],dist:235,dir:[0,1,.75],max:650},
     npc:{
@@ -1880,18 +1878,18 @@ WOS_DATA.operations.push((()=>{
       unit('第1 支援攻撃航空隊','attack',63.4,49.5,'low',{groundAirborneAtStart:true})
     ],
     groundAllies:[
-      unit('守備第1 強化歩兵中隊','infantry',70.2,29.2,'ground',{platoons:3,groundHoldSite:'F',force:'guardF'}),
-      unit('守備第2 重強化歩兵中隊','heavyInfantry',71.2,30.6,'ground',{platoons:3,groundHoldSite:'F',force:'guardF'}),
-      unit('守備第3 強化歩兵中隊','infantry',47.0,38.0,'ground',{platoons:2,groundHoldSite:'D',force:'guardD'}),
-      unit('守備第4 主力戦車中隊','vehicle',48.2,37.4,'ground',{platoons:2,groundHoldSite:'D',force:'guardD'}),
-      unit('守備第5 強化歩兵中隊','infantry',43.4,16.8,'ground',{platoons:2,groundHoldSite:'E',force:'guardE'}),
-      unit('守備第6 自走砲中隊','artillery',57.0,56.6,'ground',{platoons:3,groundHoldSite:'C',force:'guardC'}),
-      unit('守備第7 強化歩兵中隊','infantry',58.9,55.4,'ground',{platoons:4,groundHoldSite:'C',force:'guardC'}),
-      unit('守備第8 港湾防衛中隊','heavyInfantry',56.0,63.4,'ground',{platoons:4,groundHoldSite:'A',force:'guardA'}),
+      unit('守備第1 強化歩兵中隊','infantry',70.51,30.0,'ground',{platoons:3,groundHoldSite:'F',force:'guardF'}),
+      unit('守備第2 重強化歩兵中隊','heavyInfantry',70.97,30.84,'ground',{platoons:3,groundHoldSite:'F',force:'guardF'}),
+      unit('守備第3 強化歩兵中隊','infantry',47.3,38.69,'ground',{platoons:2,groundHoldSite:'D',force:'guardD'}),
+      unit('守備第4 主力戦車中隊','vehicle',48.21,39.0,'ground',{platoons:2,groundHoldSite:'D',force:'guardD'}),
+      unit('守備第5 強化歩兵中隊','infantry',42.92,16.11,'ground',{platoons:2,groundHoldSite:'E',force:'guardE'}),
+      unit('守備第6 自走砲中隊','artillery',57.48,56.49,'ground',{platoons:3,groundHoldSite:'C',force:'guardC'}),
+      unit('守備第7 強化歩兵中隊','infantry',58.4,56.1,'ground',{platoons:4,groundHoldSite:'C',force:'guardC'}),
+      unit('守備第8 港湾防衛中隊','heavyInfantry',55.8,64.0,'ground',{platoons:4,groundHoldSite:'A',force:'guardA'}),
       // 2026-12-07 ユーザー決定: C に自走対空砲、操作できない友軍の戦闘機2隊（数・位置は仮）
-      unit('守備第9 自走対空砲中隊','mobileAA',57.8,57.6,'ground',{platoons:2,groundHoldSite:'C',force:'guardC'}),
-      unit('湾岸防空 第1 戦闘航空隊','fighter',58.5,60.5,'low',{force:'gulfAirDef'}),
-      unit('湾岸防空 第2 戦闘航空隊','fighter',60.0,59.0,'low',{force:'gulfAirDef'})
+      unit('守備第9 自走対空砲中隊','mobileAA',59.03,56.88,'ground',{platoons:2,groundHoldSite:'C',force:'guardC'}),
+      unit('湾岸防空 第1 戦闘航空隊','fighter',56.4,64.0,'low',{groundAirborneAtStart:true,force:'gulfAirDef'}),
+      unit('湾岸防空 第2 戦闘航空隊','fighter',58.4,56.1,'low',{groundAirborneAtStart:true,force:'gulfAirDef'})
     ],
     groundConvoy:{
       startSec:convoyStart,durationSec:273,
@@ -1925,18 +1923,18 @@ WOS_DATA.operations.push((()=>{
         ]}
     ],
     enemies:[
-      enemy('先遣第1 歩兵中隊','infantry',72.6,22.4,'ground',{force:'echelon1'}),
-      enemy('先遣第2 戦車中隊','vehicle',73.4,21.4,'ground',{force:'echelon1'}),
-      enemy('先遣第3 重歩兵中隊','heavyInfantry',71.0,22.0,'ground',{force:'echelon1'}),
-      enemy('先遣第4 歩兵中隊','infantry',60.0,24.5,'ground',{force:'echelon1'}),
-      enemy('先遣第5 戦車中隊','vehicle',61.0,23.6,'ground',{force:'echelon1'}),
-      enemy('先遣第1 斥候中隊','scout',58.8,25.4,'ground',{force:'echelon1'}),
-      enemy('先遣第6 突撃中隊','mechanicalAssault',62.4,23.0,'ground',{force:'echelon1'}),
-      enemy('国境第4 歩兵中隊','infantry',76.0,12.6,'ground',{force:'echelon1'}),
-      enemy('国境第5 戦車中隊','vehicle',77.0,11.4,'ground',{force:'echelon1'}),
-      enemy('国境第6 自走砲中隊','artillery',79.5,9.6,'ground',{force:'echelon1'}),
-      enemy('国境第7 対空砲中隊','mobileAA',80.4,8.4,'ground',{force:'echelon1'}),
-      enemy('湾岸第1 戦闘航空隊','fighter',82.5,5.0,'low',{force:'echelon1'})
+      enemy('先遣第1 歩兵中隊','infantry',72.2,23.8,'ground',{force:'enemyMain'}),
+      enemy('先遣第2 戦車中隊','vehicle',73.0,23.2,'ground',{force:'enemyMain'}),
+      enemy('先遣第3 重歩兵中隊','heavyInfantry',71.2,23.6,'ground',{force:'enemyMain'}),
+      enemy('先遣第4 歩兵中隊','infantry',57.5,27.5,'ground',{force:'enemySub'}),
+      enemy('先遣第5 戦車中隊','vehicle',58.4,26.8,'ground',{force:'enemySub'}),
+      enemy('先遣第1 重歩兵中隊','heavyInfantry',56.6,28.0,'ground',{force:'enemySub'}),
+      enemy('先遣第6 突撃中隊','mechanicalAssault',59.2,26.2,'ground',{force:'enemySub'}),
+      enemy('国境第4 戦車中隊','vehicle',72.8,22.0,'ground',{force:'enemyMain'}),
+      enemy('国境第5 戦車中隊','vehicle',73.6,21.4,'ground',{force:'enemyMain'}),
+      enemy('国境第6 自走砲中隊','artillery',74.2,20.6,'ground',{force:'enemyMain'}),
+      enemy('国境第7 重歩兵中隊','heavyInfantry',71.8,22.2,'ground',{force:'enemyMain'}),
+      enemy('湾岸第1 戦闘航空隊','fighter',75.0,20.0,'low',{force:'enemyMain'})
     ],
     groundScript:{
       objective:'翌06:00に撤退船団の最後尾がシュアイバ沖通過点（仮）を通過するまで敵を遅滞せよ。突破されても部隊は港 A・北方道路より逃げ切れる',
@@ -1945,19 +1943,19 @@ WOS_DATA.operations.push((()=>{
       lose:{any:[{lost:'A',team:0},{playerWiped:true}]},
       events:[
         {id:'wave1',when:{at:75},do:[
-          {spawn:{team:1,approach:coastApproach,units:[
-            enemy('第2梯団 歩兵中隊','infantry',86,-12,'ground',{force:'echelon2'}),
-            enemy('第2梯団 戦車中隊','vehicle',85.6,-13.0,'ground',{force:'echelon2'}),
-            enemy('第2梯団 重歩兵中隊','heavyInfantry',86.3,-14.1,'ground',{force:'echelon2'})
+          {forceSurge:{force:'enemyFollow',approach:coastApproach,units:[
+            enemy('第2梯団 歩兵中隊','infantry',86,-12,'ground'),
+            enemy('第2梯団 戦車中隊','vehicle',85.6,-13.0,'ground'),
+            enemy('第2梯団 重歩兵中隊','heavyInfantry',86.3,-14.1,'ground')
           ]}},
           {say:['リコ軍曹','南の国境外に機械化部隊の反応。ズールへ向かう後続みたいです。']}
         ]},
         {id:'flank',when:{at:255},do:[
-          {spawn:{team:1,approach:flankApproach,units:[
-            enemy('迂回第1 歩兵中隊','infantry',40,-8,'ground',{force:'flank'}),
-            enemy('迂回第2 戦車中隊','vehicle',40.4,-9.0,'ground',{force:'flank'}),
-            enemy('迂回第3 重歩兵中隊','heavyInfantry',39.7,-10.1,'ground',{force:'flank'}),
-            enemy('迂回第4 突撃中隊','mechanicalAssault',40.2,-11.2,'ground',{force:'flank'})
+          {forceSurge:{force:'enemyFlank',approach:flankApproach,units:[
+            enemy('迂回第1 歩兵中隊','infantry',40,-8,'ground'),
+            enemy('迂回第2 戦車中隊','vehicle',40.4,-9.0,'ground'),
+            enemy('迂回第3 重歩兵中隊','heavyInfantry',39.7,-10.1,'ground'),
+            enemy('迂回第4 突撃中隊','mechanicalAssault',40.2,-11.2,'ground')
           ]}},
           {say:['リコ軍曹','南西の国境外に敵影。アル・ワフラの農園を経て、こちらの背後に回る構えのようです。']}
         ]},
@@ -1965,32 +1963,32 @@ WOS_DATA.operations.push((()=>{
           {say:['中東方面司令部','機動予備をサバ・アル・アハマドへ進出させ、306号線を閉塞せよ。アル・ワフラ守備隊は農園にて敵を遅滞せよ。']}
         ]},
         {id:'wave2',when:{at:450},do:[
-          {spawn:{team:1,approach:coastApproach,units:[
-            enemy('第3梯団 歩兵中隊','infantry',86,-12,'ground',{force:'echelon3'}),
-            enemy('第3梯団 戦車中隊','vehicle',85.6,-13.0,'ground',{platoons:3,force:'echelon3'}),
-            enemy('第3梯団 自走砲中隊','artillery',86.3,-14.1,'ground',{force:'echelon3'}),
-            enemy('湾岸第2 戦闘航空隊','fighter',85.8,-15.2,'low',{force:'echelon3'})
+          {forceSurge:{force:'enemyFollow',approach:coastApproach,units:[
+            enemy('第3梯団 戦車中隊','vehicle',86,-12,'ground'),
+            enemy('第3梯団 自走砲中隊','artillery',85.6,-13.0,'ground'),
+            enemy('第3梯団 重歩兵中隊','heavyInfantry',86.3,-14.1,'ground'),
+            enemy('湾岸第2 戦闘航空隊','fighter',85.8,-15.2,'low')
           ]}},
           {say:['リコ軍曹','南の国境外に新たな縦隊。40号線の敵主攻に合流するようです。']}
         ]},
         {id:'wave3',when:{at:600},do:[
-          {spawn:{team:1,approach:coastApproach,units:[
-            enemy('第4梯団 歩兵中隊','infantry',86,-12,'ground',{force:'echelon4'}),
-            enemy('第4梯団 戦車中隊','vehicle',85.6,-13.0,'ground',{platoons:3,force:'echelon4'}),
-            enemy('第4梯団 重歩兵中隊','heavyInfantry',86.3,-14.1,'ground',{force:'echelon4'}),
-            enemy('第4梯団 自走砲中隊','artillery',85.8,-15.2,'ground',{force:'echelon4'}),
-            enemy('第4梯団 重歩兵第2中隊','heavyInfantry',86.2,-16.3,'ground',{platoons:2,force:'echelon4'}),
-            enemy('湾岸第1 攻撃航空隊','attack',85.7,-17.4,'low',{force:'echelon4'})
+          {forceSurge:{force:'enemyFollow',rushQueue:true,approach:coastApproach,units:[
+            enemy('湾岸第1 攻撃航空隊','attack',86,-12,'low'),
+            enemy('第4梯団 戦車中隊','vehicle',85.6,-13.0,'ground'),
+            enemy('第4梯団 重歩兵中隊','heavyInfantry',86.3,-14.1,'ground'),
+            enemy('第4梯団 自走砲中隊','artillery',85.8,-15.2,'ground'),
+            enemy('第4梯団 戦車第2中隊','vehicle',86.2,-16.3,'ground'),
+            enemy('第4梯団 歩兵中隊','infantry',85.7,-17.4,'ground')
           ]}},
           {say:['リコ軍曹','南の国境外に後続部隊。照合しました。戦車と自走砲を確認しました。']}
         ]},
         {id:'flankReserve',when:{at:680},do:[
-          {spawn:{team:1,approach:flankApproach,units:[
-            enemy('迂回予備 歩兵中隊','infantry',40,-8,'ground',{force:'flankReserve'}),
-            enemy('迂回予備 重歩兵中隊','heavyInfantry',40.4,-9,'ground',{force:'flankReserve'}),
-            enemy('迂回予備 戦車中隊','vehicle',39.7,-10.1,'ground',{force:'flankReserve'}),
-            enemy('迂回予備 自走砲中隊','artillery',40.2,-11.2,'ground',{force:'flankReserve'}),
-            enemy('迂回予備 補給中隊','supply',39.9,-12.3,'ground',{force:'flankReserve'})
+          {forceSurge:{force:'enemyFlank',rushQueue:true,approach:flankApproach,units:[
+            enemy('迂回予備 戦車中隊','vehicle',40,-8,'ground'),
+            enemy('迂回予備 重歩兵中隊','heavyInfantry',40.4,-9,'ground'),
+            enemy('迂回予備 自走砲中隊','artillery',39.7,-10.1,'ground'),
+            enemy('迂回予備 突撃中隊','mechanicalAssault',40.2,-11.2,'ground'),
+            enemy('迂回予備 歩兵中隊','infantry',39.9,-12.3,'ground')
           ]}}
         ]},
         {id:'secondLine',when:{all:[{lost:'F',team:0},{not:{flag:'outerDefense'}}]},do:[
@@ -1998,11 +1996,11 @@ WOS_DATA.operations.push((()=>{
           {say:['中東方面司令部','アッ・ズールを放棄する。守備隊はミナー・アブドラへ後退せよ。大隊前衛はアリー・サバーフ市街、機動予備はアハマディ丘陵を確保せよ。']}
         ]},
         {id:'wasClimax',when:{at:780},do:[
-          {spawn:{team:1,approach:coastApproach,units:[
-            enemy('第1 陸戦W.A.S.中隊','was',86,-12,'ground',{force:'wasGuard'}),
-            enemy('第2 陸戦W.A.S.中隊','was',85.6,-13.0,'ground',{force:'wasGuard'}),
-            enemy('親衛 歩兵中隊','infantry',86.3,-14.1,'ground',{force:'wasGuard'}),
-            enemy('親衛 重歩兵中隊','heavyInfantry',85.8,-15.2,'ground',{force:'wasGuard'})
+          {forceSurge:{force:'wasGuard',approach:coastApproach,units:[
+            enemy('第1 陸戦W.A.S.中隊','was',86,-12,'ground'),
+            enemy('第2 陸戦W.A.S.中隊','was',85.6,-13.0,'ground'),
+            enemy('親衛 戦車中隊','vehicle',86.3,-14.1,'ground'),
+            enemy('親衛 重歩兵中隊','heavyInfantry',85.8,-15.2,'ground')
           ]}},
           {say:['南部守備隊','南の国境外に陸戦型 W.A.S. を確認！ 消耗分の補填を終えて投入してきたぞ！']},
           {say:['リコ軍曹','識別、照合しました。……少佐、第二線への到達が早まりそうです。港湾外周への後退に備えてください。']}
@@ -2011,7 +2009,8 @@ WOS_DATA.operations.push((()=>{
           {intent:{team:1,type:'seize',zones:['F','E','D','C','B']}}
         ]},
         {id:'enemyPortAssault',when:{at:900},do:[
-          {intent:{team:1,type:'seize',zones:['A']}}
+          {intent:{team:1,type:'seize',zones:['A']}},
+          {forceSurge:{force:'wasGuard',order:{type:'seize',zone:'A'}}}
         ]},
         {id:'outerDefense',when:{all:[{at:720},{inside:{team:1,at:[58.4,56.1],radiusKm:6,land:true}}]},do:[
           {flag:'outerDefense'},

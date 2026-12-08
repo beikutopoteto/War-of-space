@@ -580,6 +580,77 @@ test('敵の inPocketKnown は最後に見えた位置が敵の輪の中のと�
   assert.equal(h.ctx.groundForceStatus()[0].inPocketKnown,true,'最後に見えた位置が輪の中なら true');
 });
 
+// 11. maxOnBoard: 上限まで埋まっていれば後ろに溜めず、撃破で空きができたら出直す
+test('maxOnBoard は上限超過を防ぎ、後ろに溜めず撃破後にだけ出直す',()=>{
+  const h=makeHarness({
+    forces:[{id:'main',team:1,name:'主攻',echelon:'brigade',troops:2000,maxOnBoard:2,respawnDelaySec:10}],
+    sites:[{id:'A',x:70,y:40,owner:0},{id:'H',x:20,y:40,owner:1}],
+    edges:[{a:'H',bNode:{id:'edgeW',x:0,y:40},owner:1},{a:'A',bNode:{id:'edgeE',x:80,y:40},owner:0}],
+    units:[
+      {team:1,force:'main',kind:'infantry',at:[20,40],name:'主1'},
+      {team:1,force:'main',kind:'vehicle',at:[20,41],name:'主2'}
+    ]
+  });
+  h.ctx.groundForceStep(true);
+  h.ctx.groundForceCheck();
+  // 上限 2 で埋まっている状態で surge しても増えず、キューにも溜めない
+  h.ctx.groundForceSurge({force:'main',units:[{name:'主3',kind:'infantry'},{name:'主4',kind:'vehicle'}]});
+  h.ctx.groundForceCheck();
+  let st=h.ctx.groundForceStatus()[0];
+  assert.equal(st.onBoard,2);
+  assert.equal(st.maxOnBoard,2);
+  assert.equal(st.queued,0,'上限満杯のとき後ろに溜めない');
+  assert.equal(st.reserve,8);
+  // 1中隊撃破すると空きができ、10秒後に出直す
+  h.killUnit(h.fleets[0]);
+  h.ctx.groundForceCheck();
+  st=h.ctx.groundForceStatus()[0];
+  assert.equal(st.onBoard,1);
+  assert.equal(st.queued,1);
+  h.ctx.gameSec=12;
+  h.ctx.groundForceStep(false);
+  h.ctx.groundForceCheck();
+  st=h.ctx.groundForceStatus()[0];
+  assert.equal(st.onBoard,2);
+  assert.equal(st.queued,0);
+  assert.equal(st.reserve,7);
+});
+
+// 12. maxOnBoardAt: 時刻で上限が上がり、groundForceCheck が上限超過で例外を出す
+test('maxOnBoardAt は時刻ごとに上限を切り替え、超過は groundForceCheck で検出する',()=>{
+  const h=makeHarness({
+    hq:{0:'A',1:'H'},
+    forces:[{id:'follow',team:1,name:'後続梯団',echelon:'brigade',troops:1600,maxOnBoardAt:[[75,2],[450,4]],respawnDelaySec:10}],
+    sites:[{id:'A',x:70,y:40,owner:0},{id:'H',x:20,y:40,owner:1}],
+    edges:[{a:'H',bNode:{id:'edgeW',x:0,y:40},owner:1},{a:'A',bNode:{id:'edgeE',x:80,y:40},owner:0}],
+    units:[]
+  });
+  h.ctx.groundForceStep(true);
+  h.ctx.groundForceCheck();
+  assert.equal(h.ctx.groundForceStatus()[0].maxOnBoard,0,'開始時刻前は上限 0');
+  // 75秒前は surge しても出さない・溜めない
+  h.ctx.groundForceSurge({force:'follow',units:[{name:'後1',kind:'infantry'}]});
+  h.ctx.groundForceCheck();
+  assert.equal(h.ctx.groundForceStatus()[0].onBoard,0);
+  assert.equal(h.ctx.groundForceStatus()[0].queued,0);
+  // 75秒で上限 2 → 3中隊渡しても 2中隊だけ出し、残りは溜めない
+  h.ctx.gameSec=75;
+  h.ctx.groundForceSurge({force:'follow',units:[{name:'後1',kind:'infantry'},{name:'後2',kind:'vehicle'},{name:'後3',kind:'artillery'}]});
+  h.ctx.groundForceCheck();
+  assert.equal(h.ctx.groundForceStatus()[0].maxOnBoard,2);
+  assert.equal(h.ctx.groundForceStatus()[0].onBoard,2);
+  assert.equal(h.ctx.groundForceStatus()[0].queued,0);
+  // 450秒で上限 4 → 追加で 2中隊入る
+  h.ctx.gameSec=450;
+  h.ctx.groundForceSurge({force:'follow',units:[{name:'後3',kind:'artillery'},{name:'後4',kind:'heavyInfantry'}]});
+  h.ctx.groundForceCheck();
+  assert.equal(h.ctx.groundForceStatus()[0].maxOnBoard,4);
+  assert.equal(h.ctx.groundForceStatus()[0].onBoard,4);
+  // 時刻を戻して onBoard > maxOnBoard にすると groundForceCheck が例外を出す
+  h.ctx.gameSec=75;
+  assert.throws(()=>h.ctx.groundForceCheck(),/onBoard exceeds maxOnBoard/);
+});
+
 const failed=results.filter(r=>!r.ok);
 for(const r of results){
   console.log(`${r.ok?'PASS':'FAIL'} | ${r.name}${r.ok?'':`\n  ${r.error}`}`);
