@@ -332,12 +332,15 @@ function groundUpdateSight(watchContact=false){
   if(!watchContact)groundRememberTerritory();
 }
 const GROUND_FOG_VIEW_SCALE=4;
+const groundFogViewScale=()=>(typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT)?2:GROUND_FOG_VIEW_SCALE;
 function groundSightInit(){
   const d=groundData(),r=groundRuleSet().sight,canvas=document.createElement('canvas');
   canvas.width=Math.ceil(d.meta.widthKm*GROUND_SCALE/r.fogStep);canvas.height=Math.ceil(d.meta.heightKm*GROUND_SCALE/r.fogStep);
   // 見える・見えないは 0.5 km の升で決まり、そのまま貼ると境目が階段になる。4倍に引き伸ばし、升1つ分ほどぼかして貼る（ユーザー決定 2026-12-03）。
-  const view=document.createElement('canvas');view.width=canvas.width*GROUND_FOG_VIEW_SCALE;view.height=canvas.height*GROUND_FOG_VIEW_SCALE;
-  const texture=new THREE.CanvasTexture(view),geo=new THREE.PlaneGeometry(d.meta.widthKm,d.meta.heightKm,groundDimensions().mesh.segmentsX,groundDimensions().mesh.segmentsZ);
+  const view=document.createElement('canvas'),viewScale=groundFogViewScale();view.width=canvas.width*viewScale;view.height=canvas.height*viewScale;
+  const lightFog=typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT,meshGrid=groundDimensions().mesh;
+  const fogSegX=lightFog?Math.max(1,Math.ceil(meshGrid.segmentsX/4)):meshGrid.segmentsX,fogSegZ=lightFog?Math.max(1,Math.ceil(meshGrid.segmentsZ/4)):meshGrid.segmentsZ;
+  const texture=new THREE.CanvasTexture(view),geo=new THREE.PlaneGeometry(d.meta.widthKm,d.meta.heightKm,fogSegX,fogSegZ);
   geo.rotateX(-Math.PI/2);const p=geo.attributes.position;
   for(let i=0;i<p.count;i++)p.setY(i,groundElevation(groundMapX(p.getX(i)*GROUND_SCALE),groundMapY(p.getZ(i)*GROUND_SCALE))/GROUND_SCALE+.04);
   const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide}));
@@ -404,6 +407,6 @@ function groundFogDraw(force=false){
     }
   }
   fog.ctx.putImageData(fog.pixels,0,0);
-  const v=fog.viewCtx;v.clearRect(0,0,fog.view.width,fog.view.height);v.filter=`blur(${GROUND_FOG_VIEW_SCALE*.6}px)`;v.imageSmoothingEnabled=true;
+  const v=fog.viewCtx;v.clearRect(0,0,fog.view.width,fog.view.height);v.filter=`blur(${groundFogViewScale()*.6}px)`;v.imageSmoothingEnabled=true;
   v.drawImage(fog.canvas,0,0,fog.view.width,fog.view.height);v.filter='none';fog.texture.needsUpdate=true;
 }

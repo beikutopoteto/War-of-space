@@ -15,15 +15,16 @@ let groundTerrainId=null, groundDimensionCache=null;
 function groundData(){ return WOS_TERRAIN[groundTerrainId||(typeof op!=='undefined'&&op.ground)||'exercise2']; }
 // 仮の性能上限。距離の尺度（4 world/km）とデータの物体密度は変えない。
 const GROUND_MESH_MAX_SEGMENTS=512, GROUND_TEXTURE_MAX_SIZE=2048;
+const groundLight=()=>typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT;
 function groundDimensions(){
-  const d=groundData(),widthKm=d.meta.widthKm,heightKm=d.meta.heightKm;
-  if(groundDimensionCache?.data===d&&groundDimensionCache.widthKm===widthKm&&groundDimensionCache.heightKm===heightKm)return groundDimensionCache;
+  const d=groundData(),widthKm=d.meta.widthKm,heightKm=d.meta.heightKm,light=groundLight();
+  if(groundDimensionCache?.data===d&&groundDimensionCache.widthKm===widthKm&&groundDimensionCache.heightKm===heightKm&&groundDimensionCache.light===light)return groundDimensionCache;
   const widthWorld=widthKm*GROUND_SCALE,heightWorld=heightKm*GROUND_SCALE;
   const spacing=Math.max(1,2**Math.ceil(Math.log2(Math.max(widthWorld,heightWorld)/GROUND_MESH_MAX_SEGMENTS)));
   const segmentsX=Math.max(1,Math.ceil(widthWorld/spacing)),segmentsZ=Math.max(1,Math.ceil(heightWorld/spacing));
-  const textureScale=Math.min(24,GROUND_TEXTURE_MAX_SIZE/Math.max(widthKm,heightKm));
+  const textureScale=Math.min(light?12:24,(light?GROUND_TEXTURE_MAX_SIZE/2:GROUND_TEXTURE_MAX_SIZE)/Math.max(widthKm,heightKm));
   const mesh=Object.freeze({originX:-widthWorld/2,originZ:-heightWorld/2,stepX:widthWorld/segmentsX,stepZ:heightWorld/segmentsZ,segmentsX,segmentsZ,verticesX:segmentsX+1,verticesZ:segmentsZ+1});
-  return groundDimensionCache=Object.freeze({data:d,widthKm,heightKm,widthWorld,heightWorld,halfWidthWorld:widthWorld/2,halfHeightWorld:heightWorld/2,halfWidthKm:widthKm/2,halfHeightKm:heightKm/2,
+  return groundDimensionCache=Object.freeze({data:d,light,widthKm,heightKm,widthWorld,heightWorld,halfWidthWorld:widthWorld/2,halfHeightWorld:heightWorld/2,halfWidthKm:widthKm/2,halfHeightKm:heightKm/2,
     minX:-widthWorld/2,maxX:widthWorld/2,minZ:-heightWorld/2,maxZ:heightWorld/2,mesh,
     texture:Object.freeze({scale:textureScale,width:Math.ceil(widthKm*textureScale),height:Math.ceil(heightKm*textureScale)})});
 }
@@ -1636,8 +1637,9 @@ function groundPlanTowns(d,buildingFoot,buildingHeights){
 let groundBackground=null;
 // 舗装と柵を局所キャンバスに描き、地面メッシュに合成する。
 function groundAirfieldTiles(airfields,paving){
+ const light=groundLight();
  return airfields.map(field=>{
-  const aeroway=paving.filter(s=>s.airfield===field.id),scale=field.pixelsPerKm;
+  const aeroway=paving.filter(s=>s.airfield===field.id),scale=light?field.pixelsPerKm/2:field.pixelsPerKm;
   const points=[...field.boundary,...aeroway.flatMap(s=>s.pts)];
   const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
   const left=Math.min(...xs)-.25,top=Math.max(...ys)+.25;
@@ -1744,24 +1746,30 @@ function groundPlaceAirfieldBuildings(buildings,material,world,elevation,toX,toZ
 
 // Decorative vegetation baked against the final town plan by tools/maps/baghdad.
 function groundDetailVegetation(spec,world,elevation,toX,toZ){
- const dummy=new THREE.Object3D(),tint=new THREE.Color();
+ const dummy=new THREE.Object3D(),tint=new THREE.Color(),light=groundLight();
  const random=townRng(29251),colors=[0x737e58,0x9da26f,0x869064,0x8e805f,0x778c78];
  for(const [kind,items] of Object.entries(spec.plants)){
   const geo=groundShapeGeo(kind);
+  const cap=light?Math.ceil(items.length/2):items.length;
   const mesh=new THREE.InstancedMesh(geo,
-   new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:!!geo.attributes.color}),items.length);
+   new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:!!geo.attributes.color}),cap);
   mesh.userData.groundObject='detailVegetation';mesh.receiveShadow=true;
+  let kept=0;
   for(const [i,[mx,my,ms,angle]] of items.entries()){
    const x=mx/10000,y=my/10000,s=ms/10000,rot=angle/100;
    const rounded=kind==='baghdadShrub',shrub=rounded||kind==='detailLowShrub';
    const h=shrub?s*(rounded?.88+.12*random():.48+.28*random()):s;
    const lift=kind==='detailReeds'?.078*s:0;
    const color=shrub?colors[i%colors.length]:kind==='detailReeds'?0xb2aa63:0xffffff;
+   const shade=.82+random()*.18;
+   if(light&&i%2)continue;
    dummy.position.set(toX(x),elevation(x,y)+lift,toZ(y));
    dummy.rotation.set(0,rot,0);dummy.scale.set(s,h,s);dummy.updateMatrix();
-   mesh.setMatrixAt(i,dummy.matrix);
-   mesh.setColorAt(i,tint.setHex(color).multiplyScalar(.82+random()*.18));
+   mesh.setMatrixAt(kept,dummy.matrix);
+   mesh.setColorAt(kept,tint.setHex(color).multiplyScalar(shade));
+   kept++;
   }
+  mesh.count=kept;
   world.add(mesh);
  }
 }
@@ -1823,7 +1831,8 @@ function groundSetup(id){
   sun.intensity=active?1.1:1.6; sun.castShadow=active; rim.visible=!active;
   if(!active){ scene.background=new THREE.Color(0x05080f); return; }
   const dimensions=groundDimensions(),shadowScale=Math.max(1,dimensions.widthWorld/192,dimensions.heightWorld/144);
-  sun.position.set(-144*shadowScale,72*shadowScale,-104*shadowScale); sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-140*shadowScale,right:140*shadowScale,top:120*shadowScale,bottom:-120*shadowScale,near:.5,far:440*shadowScale}); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias=-.0003;
+  const shadowSize=groundLight()?1024:2048;
+  sun.position.set(-144*shadowScale,72*shadowScale,-104*shadowScale); sun.shadow.mapSize.set(shadowSize,shadowSize); Object.assign(sun.shadow.camera,{left:-140*shadowScale,right:140*shadowScale,top:120*shadowScale,bottom:-120*shadowScale,near:.5,far:440*shadowScale}); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias=-.0003;
   if(!groundBackground){ const bg=document.createElement('canvas'); bg.width=512; bg.height=512; const c=bg.getContext('2d'),gradient=c.createRadialGradient(256,230,0,256,230,360); gradient.addColorStop(0,'#122c42'); gradient.addColorStop(.5,'#071422'); gradient.addColorStop(1,'#020913'); c.fillStyle=gradient; c.fillRect(0,0,512,512); groundBackground=new THREE.CanvasTexture(bg); }
   scene.background=groundBackground;
   const d=groundData(),W=d.meta.widthKm,H=d.meta.heightKm,seaMode='real',inside=groundInside,segmentDistance=groundDistance,elevation=(x,y)=>groundElevation(x,y)/GROUND_SCALE,toX=x=>groundWorldX(x)/GROUND_SCALE,toZ=y=>groundWorldZ(y)/GROUND_SCALE;
@@ -1881,9 +1890,9 @@ function groundSetup(id){
   function roadColors(t,r){const own=new THREE.Color(SURF[r.cls]),j0=r.arterialEnds?.[0]?'art':joinAt(t,r,r.pts[0]),j1=r.arterialEnds?.[1]?'art':joinAt(t,r,r.pts[r.pts.length-1]),c0=j0&&new THREE.Color(SURF[j0]),c1=j1&&new THREE.Color(SURF[j1]);
    return (s,L,c=new THREE.Color())=>{c.copy(own);if(c0&&s<FADE)c.lerp(c0,1-s/FADE);if(c1&&L-s<FADE)c.lerp(c1,1-(L-s)/FADE);return c;};
   }
-  const denseRoadCache=new WeakMap();
+  const denseRoadCache=new WeakMap(),denseRoadStep=groundLight()?.20:.03;
   function denseRoad(pts){if(denseRoadCache.has(pts))return denseRoadCache.get(pts);const out=[{p:pts[0],s:0}],L=townLen(pts);let acc=0;
-   for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(len/.03));for(let k=1;k<=n;k++)out.push({p:[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],s:acc+len*k/n});acc+=len;}const result={points:out,L};denseRoadCache.set(pts,result);return result;
+   for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(len/denseRoadStep));for(let k=1;k<=n;k++)out.push({p:[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],s:acc+len*k/n});acc+=len;}const result={points:out,L};denseRoadCache.set(pts,result);return result;
   }
 const scenery=d.scenery,margin=scenery?.marginKm??0,renderW=W+2*margin,renderH=H+2*margin;
 const renderCoast=scenery?.coast??d.water.coast,renderSea=scenery?.sea??d.water.sea;
@@ -1930,7 +1939,8 @@ const roadEdgeWidth=road=>road.widthKm==null ? .19 : road.widthKm+.012;
 const roadPavementWidth=road=>road.widthKm??TOWN_ART_PAVEMENT;
 const groundRoads=d.objects.roads.filter(r=>!r.detail),airfields=d.display.airfields??[];
 const outlineControl=d.display.board.filter((_,i)=>i%3===0),outlineCurve=new THREE.CatmullRomCurve3(outlineControl.map(([x,y])=>new THREE.Vector3(x,y,0)),true,'centripetal'),boardOutline=outlineCurve.getPoints(320).map(p=>[p.x,p.y]);
-const textureLimit=Math.min(renderer.capabilities.maxTextureSize??GROUND_TEXTURE_MAX_SIZE,4096);
+const light=groundLight();
+const textureLimit=Math.min(renderer.capabilities.maxTextureSize??GROUND_TEXTURE_MAX_SIZE,light?2048:4096);
 const scale=margin?Math.min(dimensions.texture.scale,textureLimit/Math.max(renderW,renderH)):dimensions.texture.scale,canvas=document.createElement('canvas');
 canvas.width=Math.ceil(renderW*scale);canvas.height=Math.ceil(renderH*scale);
 const ctx=canvas.getContext('2d');ctx.fillStyle=scenery?'#b9ae8d':'#988e64';ctx.fillRect(0,0,canvas.width,canvas.height);
@@ -2311,7 +2321,7 @@ if(scenery){
 ctx.restore();
 const texture=new THREE.CanvasTexture(canvas);texture.anisotropy=renderer.capabilities.getMaxAnisotropy();
 // 戦闘範囲の頂点は当たり判定と共通。周囲だけ粗い格子で描く。
-const coreX=dimensions.mesh.segmentsX,coreZ=dimensions.mesh.segmentsZ;
+const coreX=light?Math.max(1,Math.ceil(dimensions.mesh.segmentsX/2)):dimensions.mesh.segmentsX,coreZ=light?Math.max(1,Math.ceil(dimensions.mesh.segmentsZ/2)):dimensions.mesh.segmentsZ;
 const geometry=scenery?new THREE.BufferGeometry():new THREE.PlaneGeometry(W,H,coreX,coreZ);
 if(scenery){
  const outerSteps=Math.ceil(margin/scenery.meshStepKm),positions=[],uvs=[],indices=[];
@@ -2378,7 +2388,7 @@ if(airfields.length){
 }
 
 // Animated specular flecks are masked to the sea and excluded from dry ground.
-const waterMask=document.createElement('canvas');waterMask.width=canvas.width;waterMask.height=canvas.height;const wm=waterMask.getContext('2d');seaPath(wm,renderSea,scale);wm.fillStyle='#fff';wm.fill('evenodd');if(!scenery){wm.globalCompositeOperation='destination-in';polyPath(wm,boardOutline,scale);wm.fill();}const waterMaskTexture=new THREE.CanvasTexture(waterMask);const waterMaterial=groundWaterMaterial=new THREE.ShaderMaterial({uniforms:{mask:{value:waterMaskTexture},time:{value:0},haze:{value:scenery?.00145:0},natural:{value:scenery?.harbor?1:0}},vertexShader:'varying vec2 vUv; varying float depth; void main(){vUv=uv;vec4 p=modelViewMatrix*vec4(position+vec3(0.0,0.008,0.0),1.0);depth=-p.z;gl_Position=projectionMatrix*p;}',fragmentShader:'uniform sampler2D mask; uniform float time; uniform float haze; uniform float natural; varying vec2 vUv; varying float depth; void main(){float m=texture2D(mask,vUv).a;if(m<0.01)discard; float a=sin(vUv.x*780.0+vUv.y*280.0+time*.65); float b=sin(vUv.y*620.0-vUv.x*120.0-time*.43); float glint=pow(max(0.0,a*b),13.0); if(natural>0.5){float drift=sin(vUv.x*1970.0+vUv.y*3060.0+time*.31);glint=pow(max(0.0,.5*a+.31*b+.19*drift),9.0)*.38;}gl_FragColor=vec4(.68,.86,.84,m*glint*.25*exp(-haze*haze*depth*depth));}',transparent:true,depthWrite:false});const waterLayer=new THREE.Mesh(geometry,waterMaterial);waterLayer.visible=seaMode==='real';world.add(waterLayer);
+const waterMask=document.createElement('canvas'),waterMaskScale=light?scale*.5:scale;waterMask.width=light?Math.ceil(canvas.width/2):canvas.width;waterMask.height=light?Math.ceil(canvas.height/2):canvas.height;const wm=waterMask.getContext('2d');seaPath(wm,renderSea,waterMaskScale);wm.fillStyle='#fff';wm.fill('evenodd');if(!scenery){wm.globalCompositeOperation='destination-in';polyPath(wm,boardOutline,waterMaskScale);wm.fill();}const waterMaskTexture=new THREE.CanvasTexture(waterMask);if(light){waterMaskTexture.generateMipmaps=false;waterMaskTexture.minFilter=THREE.LinearFilter;}const waterMaterial=groundWaterMaterial=new THREE.ShaderMaterial({uniforms:{mask:{value:waterMaskTexture},time:{value:0},haze:{value:scenery?.00145:0},natural:{value:scenery?.harbor?1:0}},vertexShader:'varying vec2 vUv; varying float depth; void main(){vUv=uv;vec4 p=modelViewMatrix*vec4(position+vec3(0.0,0.008,0.0),1.0);depth=-p.z;gl_Position=projectionMatrix*p;}',fragmentShader:'uniform sampler2D mask; uniform float time; uniform float haze; uniform float natural; varying vec2 vUv; varying float depth; void main(){float m=texture2D(mask,vUv).a;if(m<0.01)discard; float a=sin(vUv.x*780.0+vUv.y*280.0+time*.65); float b=sin(vUv.y*620.0-vUv.x*120.0-time*.43); float glint=pow(max(0.0,a*b),13.0); if(natural>0.5){float drift=sin(vUv.x*1970.0+vUv.y*3060.0+time*.31);glint=pow(max(0.0,.5*a+.31*b+.19*drift),9.0)*.38;}gl_FragColor=vec4(.68,.86,.84,m*glint*.25*exp(-haze*haze*depth*depth));}',transparent:true,depthWrite:false});const waterGeometry=light?(()=>{const g=new THREE.PlaneBufferGeometry(renderW,renderH,1,1);g.rotateX(-Math.PI/2);const u=g.attributes.uv,ux=renderW*scale/canvas.width,vy=renderH*scale/canvas.height;u.setXY(0,0,1);u.setXY(1,ux,1);u.setXY(2,0,1-vy);u.setXY(3,ux,1-vy);return g;})():geometry;const waterLayer=new THREE.Mesh(waterGeometry,waterMaterial);waterLayer.visible=seaMode==='real';world.add(waterLayer);
 
 // 景観だけの集落。建物とヤシを各1描画にまとめ、索敵・遮蔽に登録しない。
 if(scenery?.settlements?.length){
@@ -2394,10 +2404,13 @@ if(scenery?.settlements?.length){
    const x=site.x+cos*u-sin*v,y=site.y+sin*u+cos*v;
    if(renderWet(x,y))continue;
    const height=.035+random()*.04;
+   const rot=house?-site.angle:random()*Math.PI;
+   const sx=house?.07+random()*.11:.07+random()*.03,sz=house?.07+random()*.11:sx;
+   if(light&&i%2)continue;
    dummy.position.set(toX(x),renderElevation(x,y)+(house?height/2:0),toZ(y));
-   dummy.rotation.y=house?-site.angle:random()*Math.PI;
-   if(house)dummy.scale.set(.07+random()*.11,height,.07+random()*.11);
-   else dummy.scale.setScalar(.07+random()*.03);
+   dummy.rotation.y=rot;
+   if(house)dummy.scale.set(sx,height,sz);
+   else dummy.scale.setScalar(sx);
    dummy.updateMatrix();
    if(house)houses.setMatrixAt(houseIndex++,dummy.matrix);
    else palms.setMatrixAt(palmIndex++,dummy.matrix);
@@ -2410,13 +2423,13 @@ if(scenery?.settlements?.length){
 
 function rng(seed){return function(){seed=seed*16807%2147483647;return (seed-1)/2147483646}}
 // Reeds are a surface detail and appear only on wet cells.
-function populateReeds(){const spec=d.objects.reeds,random=rng(spec.seed),polys=d.surface.filter(s=>spec.coverIds.includes(s.id)).map(s=>s.polygon),mesh=new THREE.InstancedMesh(new THREE.ConeBufferGeometry(.07,.17,4),new THREE.MeshLambertMaterial({color:0xb2aa63}),spec.count),dummy=new THREE.Object3D();let count=0;for(let i=0;i<spec.count*120&&count<spec.count;i++){let x=random()*W,y=random()*H;if(!polys.some(p=>inside(x,y,p))||inside(x,y,d.water.sea)||d.terrain.cells[Math.floor(y/cell)*d.terrain.cols+Math.floor(x/cell)]!=='沼地')continue;if(spec.roadClearanceKm){const road=nearestRoadPoint(x,y);if(Math.hypot(x-road.x,y-road.y)<spec.roadClearanceKm)continue;}dummy.position.set(toX(x),elevation(x,y)+.075,toZ(y));dummy.scale.setScalar(.65+random()*.5);dummy.rotation.y=random()*Math.PI;dummy.updateMatrix();mesh.setMatrixAt(count++,dummy.matrix)}mesh.count=count;mesh.userData.groundObject='reeds';mesh.castShadow=true;world.add(mesh)}
+function populateReeds(){const spec=d.objects.reeds,random=rng(spec.seed),polys=d.surface.filter(s=>spec.coverIds.includes(s.id)).map(s=>s.polygon),mesh=new THREE.InstancedMesh(new THREE.ConeBufferGeometry(.07,.17,4),new THREE.MeshLambertMaterial({color:0xb2aa63}),light?Math.ceil(spec.count/2):spec.count),dummy=new THREE.Object3D();let count=0,kept=0;for(let i=0;i<spec.count*120&&count<spec.count;i++){let x=random()*W,y=random()*H;if(!polys.some(p=>inside(x,y,p))||inside(x,y,d.water.sea)||d.terrain.cells[Math.floor(y/cell)*d.terrain.cols+Math.floor(x/cell)]!=='沼地')continue;if(spec.roadClearanceKm){const road=nearestRoadPoint(x,y);if(Math.hypot(x-road.x,y-road.y)<spec.roadClearanceKm)continue;}const s=.65+random()*.5,rot=random()*Math.PI;if(!light||count%2===0){dummy.position.set(toX(x),elevation(x,y)+.075,toZ(y));dummy.scale.setScalar(s);dummy.rotation.y=rot;dummy.updateMatrix();mesh.setMatrixAt(kept++,dummy.matrix);}count++;}mesh.count=kept;mesh.userData.groundObject='reeds';mesh.castShadow=true;world.add(mesh)}
 // Place trees from each actual channel outwards, in reproducible interrupted banks.
 function populateForest(){
- const spec=d.objects.forest,random=rng(spec.seed),treeCount=Math.round(spec.count*(spec.renderFactor??.55)),mesh=new THREE.InstancedMesh(groundShapeGeo(spec.kind==='palm'?'obPalm':'obTreeBroad'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),treeCount),dummy=new THREE.Object3D();
+ const spec=d.objects.forest,random=rng(spec.seed),treeCount=Math.round(spec.count*(spec.renderFactor??.55)),mesh=new THREE.InstancedMesh(groundShapeGeo(spec.kind==='palm'?'obPalm':'obTreeBroad'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),light?Math.ceil(treeCount/2):treeCount),dummy=new THREE.Object3D();
  mesh.geometry.computeBoundingBox();const forestBox=mesh.geometry.boundingBox,forestCanopyRadius=Math.hypot(Math.max(Math.abs(forestBox.min.x),Math.abs(forestBox.max.x)),Math.max(Math.abs(forestBox.min.z),Math.abs(forestBox.max.z)));
  const candidate=groundForestSampler(d,random),planted=[];
- let count=0;
+ let count=0,kept=0;
  for(let attempt=0;attempt<treeCount*80&&count<treeCount;attempt++){
   const p=candidate(count,treeCount);if(!p)continue;const {x,y,zone}=p;
   if(!inside(x,y,d.display.board)||inside(x,y,d.water.sea)||(spec.avoidWater&&y>spec.terraceMaxYKm))continue;
@@ -2432,9 +2445,9 @@ function populateForest(){
   }
   dummy.position.set(toX(x),elevation(x,y),toZ(y));dummy.scale.set(sx,height/.35,sz);dummy.rotation.y=angle;
   groundForests.push({x:toX(x)*GROUND_SCALE,z:toZ(y)*GROUND_SCALE,r:.154*Math.max(dummy.scale.x,dummy.scale.z)*GROUND_SCALE,...(spec.windbreaks||spec.islands?{zone}:{})});
-  dummy.position.y=elevation(x,y);dummy.scale.set(.308*dummy.scale.x/.9,(height*.455+.154*height/.35)/1.32,.308*dummy.scale.z/.9);dummy.updateMatrix();mesh.setMatrixAt(count,dummy.matrix);mesh.setColorAt(count,new THREE.Color().setRGB(shade,shade,shade));count++;
+  if(!light||count%2===0){dummy.position.y=elevation(x,y);dummy.scale.set(.308*dummy.scale.x/.9,(height*.455+.154*height/.35)/1.32,.308*dummy.scale.z/.9);dummy.updateMatrix();mesh.setMatrixAt(kept,dummy.matrix);mesh.setColorAt(kept,new THREE.Color().setRGB(shade,shade,shade));kept++;}count++;
  }
- mesh.count=count;mesh.userData.groundObject='forest';if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=true;mesh.receiveShadow=true;world.add(mesh);
+ mesh.count=kept;mesh.userData.groundObject='forest';if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=true;mesh.receiveShadow=true;world.add(mesh);
 }
 // Bushes form little clusters on steppe, river margins, and salt margins only.
 function populateShrubs(){
@@ -2447,7 +2460,8 @@ function populateShrubs(){
   positions.setXYZ(i,x*f,y*f,z*f);
  }geo.computeVertexNormals();
  geo.computeBoundingBox();const shrubBox=geo.boundingBox,shrubRadius=.12+Math.hypot(.16*Math.max(Math.abs(shrubBox.min.x),Math.abs(shrubBox.max.x)),.08*Math.max(Math.abs(shrubBox.min.y),Math.abs(shrubBox.max.y)),.2*Math.max(Math.abs(shrubBox.min.z),Math.abs(shrubBox.max.z)));
- const mesh=new THREE.InstancedMesh(geo,new THREE.MeshLambertMaterial({color:0xffffff}),spec.count*7),shadow=new THREE.InstancedMesh(new THREE.CircleBufferGeometry(.17,8),new THREE.MeshBasicMaterial({color:0x122017,transparent:true,opacity:.22,depthWrite:false,side:THREE.DoubleSide}),spec.count),dummy=new THREE.Object3D();let plants=0,lobes=0;
+ const plantCap=light?Math.ceil(spec.count/2):spec.count;
+ const mesh=new THREE.InstancedMesh(geo,new THREE.MeshLambertMaterial({color:0xffffff}),plantCap*7),shadow=new THREE.InstancedMesh(new THREE.CircleBufferGeometry(.17,8),new THREE.MeshBasicMaterial({color:0x122017,transparent:true,opacity:.22,depthWrite:false,side:THREE.DoubleSide}),plantCap),dummy=new THREE.Object3D();let plants=0,keptPlants=0,keptLobes=0;
  function cluster(x,y){let gx=Math.floor(x/spec.clusterKm),gy=Math.floor(y/spec.clusterKm),n=Math.sin(gx*127.1+gy*311.7+spec.seed)*43758.5453;return n-Math.floor(n)}
  function eligible(x,y){if(nearTownBuilding(x,y,shrubRadius))return false;if(y>spec.terraceMaxYKm||!inside(x,y,d.display.board)||inside(x,y,d.water.sea))return false;let valid=false;for(const zone of spec.zones){if(zone.kind==='bank'){const dist=Math.min(...zone.riverIds.map(id=>segmentDistance(x,y,d.water.rivers.find(r=>r.id===id).points)));if(dist>=zone.minKm&&dist<=zone.maxKm&&random()<zone.density)valid=true}else if(inside(x,y,zone.polygon)&&cluster(x,y)>.58&&random()<zone.density)valid=true}if(!valid)return false;const road=nearestRoadPoint(x,y);return Math.hypot(x-road.x,y-road.y)>=spec.roadClearanceKm}
  const colors=spec.varied?[0x737e58,0x9da26f,0xaea581,0x8e805f,0x778c78]:[0x8b9a7a,0x929a67,0xaca378,0x8d7e67,0x78947c];
@@ -2458,23 +2472,22 @@ function populateShrubs(){
   for(let n=0;n<groupSize&&plants<spec.count;n++){
    const angle=random()*Math.PI*2,r=n?(.12+random()*.38):0,x=cx+Math.cos(angle)*r,y=cy+Math.sin(angle)*r;
    if(n&&!eligible(x,y))continue;
+   const keep=!light||plants%2===0;
    const base=elevation(x,y),variant=Math.floor(random()*colors.length),color=new THREE.Color(colors[variant]);
    const [spread,vertical,splay]=spec.varied?forms[variant]:[1,1,1];
    const lobeCount=(spec.lobeMin??3)+Math.floor(random()*((spec.lobeMax??7)-(spec.lobeMin??3)+1));
-   dummy.position.set(toX(x),base+.012,toZ(y));dummy.rotation.set(-Math.PI/2,0,random()*Math.PI);
-   dummy.scale.set(1.05*spread,.75*spread,1);dummy.updateMatrix();shadow.setMatrixAt(plants,dummy.matrix);
+   const sRot=random()*Math.PI;
+   if(keep){dummy.position.set(toX(x),base+.012,toZ(y));dummy.rotation.set(-Math.PI/2,0,sRot);dummy.scale.set(1.05*spread,.75*spread,1);dummy.updateMatrix();shadow.setMatrixAt(keptPlants++,dummy.matrix);}
    for(let j=0;j<lobeCount;j++){
     const a=random()*Math.PI*2,dist=j===0?0:random()*.12*splay;
     const wide=(.07+random()*.09)*spread,high=(.035+random()*.045)*vertical*(spec.varied&&j>0?.75:1);
-    dummy.position.set(toX(x)+Math.cos(a)*dist,base+high*.75,toZ(y)+Math.sin(a)*dist);
-    dummy.rotation.set(random()*.25,random()*Math.PI,random()*.25);
-    dummy.scale.set(wide,high,wide*(.75+random()*.5)*Math.min(1,splay));dummy.updateMatrix();
-    mesh.setMatrixAt(lobes,dummy.matrix);mesh.setColorAt(lobes,color.clone().multiplyScalar(.88+random()*.24));lobes++;
+    const rx=random()*.25,ry=random()*Math.PI,rz=random()*.25,zs=.75+random()*.5,cs=.88+random()*.24;
+    if(keep){dummy.position.set(toX(x)+Math.cos(a)*dist,base+high*.75,toZ(y)+Math.sin(a)*dist);dummy.rotation.set(rx,ry,rz);dummy.scale.set(wide,high,wide*zs*Math.min(1,splay));dummy.updateMatrix();mesh.setMatrixAt(keptLobes,dummy.matrix);mesh.setColorAt(keptLobes,color.clone().multiplyScalar(cs));keptLobes++;}
    }
    plants++;
   }
  }
- mesh.count=lobes;shadow.count=plants;mesh.userData.groundObject='shrubLobes';shadow.userData.groundObject='shrubs';if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=true;mesh.receiveShadow=true;world.add(shadow);world.add(mesh)
+ mesh.count=keptLobes;shadow.count=keptPlants;mesh.userData.groundObject='shrubLobes';shadow.userData.groundObject='shrubs';if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=true;mesh.receiveShadow=true;world.add(shadow);world.add(mesh)
 }
 
 if(scenery?.vegetation){
@@ -2571,7 +2584,7 @@ for(const [spec,t] of streetLayouts){
    for(let k=0;k<3;k++){const a=corners[k],q=corners[(k+1)%4],x=(a[0]+q[0])/2,y=(a[1]+q[1])/2;dummy.position.set(toX(x),elevation(x,y)+.0125,toZ(y));dummy.scale.set(Math.hypot(q[0]-a[0],q[1]-a[1]),1,1);dummy.rotation.y=Math.atan2(q[1]-a[1],q[0]-a[0]);dummy.updateMatrix();mesh.setMatrixAt(k,dummy.matrix);}mesh.castShadow=true;mesh.userData.groundObject='hqWalls';world.add(mesh);
   }
   if(b.kind==='park'&&!(t.trees?.length)){const trees=[],random=townRng(7);for(let i=0;i<40&&trees.length<7;i++){const x=(random()*2-1)*(b.hu-.04),y=(random()*2-1)*(b.hv-.04);if(trees.every(([a,c])=>Math.hypot(a-x,c-y)>.07))trees.push([x,y]);}
-   const mesh=new THREE.InstancedMesh(groundShapeGeo('obTreeBroad'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),trees.length),dummy=new THREE.Object3D();trees.forEach(([a,c],i)=>{const x=b.x+u[0]*a+v[0]*c,y=b.y+u[1]*a+v[1]*c;dummy.position.set(toX(x),elevation(x,y),toZ(y));dummy.scale.setScalar(.075+random()*.02);dummy.rotation.y=random()*6;dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);});mesh.castShadow=true;mesh.userData.groundObject='parkTrees';world.add(mesh);
+   const mesh=new THREE.InstancedMesh(groundShapeGeo('obTreeBroad'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),light?Math.ceil(trees.length/2):trees.length),dummy=new THREE.Object3D();let kept=0;trees.forEach(([a,c],i)=>{const s=.075+random()*.02,rot=random()*6;if(light&&i%2)return;const x=b.x+u[0]*a+v[0]*c,y=b.y+u[1]*a+v[1]*c;dummy.position.set(toX(x),elevation(x,y),toZ(y));dummy.scale.setScalar(s);dummy.rotation.y=rot;dummy.updateMatrix();mesh.setMatrixAt(kept++,dummy.matrix);});mesh.count=kept;mesh.castShadow=true;mesh.userData.groundObject='parkTrees';world.add(mesh);
   }
  }
 }
@@ -2586,16 +2599,18 @@ if(indFences.length){
 const townPalms=[],townShrubs=[];
 for(const t of townLayouts.values())for(const tr of t.trees||[])(tr.kind==='palm'?townPalms:townShrubs).push(tr);
 if(townPalms.length){
- const mesh=new THREE.InstancedMesh(groundShapeGeo('obPalm'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),townPalms.length),dummy=new THREE.Object3D();
- townPalms.forEach((tr,i)=>{dummy.position.set(toX(tr.x),renderElevation(tr.x,tr.y),toZ(tr.y));dummy.rotation.set(0,tr.rot,0);dummy.scale.setScalar(tr.s);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);const shade=i%2?1:.88;mesh.setColorAt(i,new THREE.Color().setRGB(shade,shade,shade));});
+ const keptPalms=light?townPalms.filter((_,i)=>i%2===0):townPalms;
+ const mesh=new THREE.InstancedMesh(groundShapeGeo('obPalm'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),keptPalms.length),dummy=new THREE.Object3D();
+ keptPalms.forEach((tr,i)=>{dummy.position.set(toX(tr.x),renderElevation(tr.x,tr.y),toZ(tr.y));dummy.rotation.set(0,tr.rot,0);dummy.scale.setScalar(tr.s);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);const shade=i%2?1:.88;mesh.setColorAt(i,new THREE.Color().setRGB(shade,shade,shade));});
  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData.groundObject='townPalms';world.add(mesh);
 }
 if(townShrubs.length){
+ const keptShrubs=light?townShrubs.filter((_,i)=>i%2===0):townShrubs;
  const geo=new THREE.IcosahedronBufferGeometry(1,0),pos=geo.attributes.position;
  for(let i=0;i<pos.count;i++){const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),f=1+.18*Math.sin(x*8+y*5+z*9+31);pos.setXYZ(i,x*f,y*f,z*f);}geo.computeVertexNormals();
- const mesh=new THREE.InstancedMesh(geo,new THREE.MeshLambertMaterial({color:0xffffff}),townShrubs.length),dummy=new THREE.Object3D();
+ const mesh=new THREE.InstancedMesh(geo,new THREE.MeshLambertMaterial({color:0xffffff}),keptShrubs.length),dummy=new THREE.Object3D();
  const cols=[0x5f7a49,0x6e8550,0x76895a,0x5a734c];
- townShrubs.forEach((tr,i)=>{const h=tr.s*.65;dummy.position.set(toX(tr.x),renderElevation(tr.x,tr.y)+h*.7,toZ(tr.y));dummy.rotation.set(0,tr.rot,0);dummy.scale.set(tr.s,h,tr.s*(.85+(i%3)*.12));dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,new THREE.Color(cols[i%cols.length]));});
+ keptShrubs.forEach((tr,i)=>{const h=tr.s*.65;dummy.position.set(toX(tr.x),renderElevation(tr.x,tr.y)+h*.7,toZ(tr.y));dummy.rotation.set(0,tr.rot,0);dummy.scale.set(tr.s,h,tr.s*(.85+(i%3)*.12));dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,new THREE.Color(cols[i%cols.length]));});
  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=false;mesh.receiveShadow=true;mesh.userData.groundObject='townShrubs';world.add(mesh);
 }
 const buildingMaterial=new THREE.MeshLambertMaterial({color:0xb6bab4,vertexColors:true});
@@ -2604,13 +2619,17 @@ if(airfields.length)
 for(const [spec,t] of townLayouts){const id=spec.site||spec.id;
  for(const [kind,items] of [['buildings',t.buildings],['hqFacilities',t.facilities]]){
   const groups={};for(const p of items)(groups[p.key]||(groups[p.key]=[])).push(p);
-  for(const [key,list] of Object.entries(groups)){const mesh=new THREE.InstancedMesh(buildingGeos[key],buildingMaterial,list.length),dummy=new THREE.Object3D(),tint=new THREE.Color();
+  for(const [key,list] of Object.entries(groups)){const thin=light&&spec.sceneryOnly,drawn=thin?list.filter((_,i)=>i%2===0):list;const mesh=new THREE.InstancedMesh(buildingGeos[key],buildingMaterial,drawn.length),dummy=new THREE.Object3D(),tint=new THREE.Color();
+   let di=0;
    list.forEach((p,i)=>{const {x,y,ang,hw,hd}=p.b,base=elevation(x,y)+.02,h=buildingHeights[key]*p.s*p.vertical,c=Math.abs(Math.cos(ang)),s=Math.abs(Math.sin(ang)),ex=c*hw+s*hd,ez=s*hw+c*hd;
-    dummy.position.set(toX(x),base,toZ(y));dummy.rotation.set(0,ang,0);dummy.scale.set(p.s*(p.stretch??1),p.s*p.vertical,p.s);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
-    // 材質を全部の建物で共有するので、色味のない建物も白（色を変えない）で色を持たせる。混ざると r128 は描画で落ちる（2026-12-07、baghdad で発覚）
-    mesh.setColorAt(i,tint.setHex(p.tint??0xffffff));
+    if(!thin||i%2===0){
+     dummy.position.set(toX(x),base,toZ(y));dummy.rotation.set(0,ang,0);dummy.scale.set(p.s*(p.stretch??1),p.s*p.vertical,p.s);dummy.updateMatrix();mesh.setMatrixAt(di,dummy.matrix);
+     // 材質を全部の建物で共有するので、色味のない建物も白（色を変えない）で色を持たせる。混ざると r128 は描画で落ちる（2026-12-07、baghdad で発覚）
+     mesh.setColorAt(di,tint.setHex(p.tint??0xffffff));
+     di++;
+    }
     if(!spec.sceneryOnly)groundBuildings.push({minX:(toX(x)-ex)*GROUND_SCALE,maxX:(toX(x)+ex)*GROUND_SCALE,minZ:(toZ(y)-ez)*GROUND_SCALE,maxZ:(toZ(y)+ez)*GROUND_SCALE,bottom:base*GROUND_SCALE,top:(base+h)*GROUND_SCALE,x:toX(x)*GROUND_SCALE,z:toZ(y)*GROUND_SCALE,ang,w:hw*2*GROUND_SCALE,d:hd*2*GROUND_SCALE,key,settlement:p.zone??id,damage:0});
-   });mesh.userData={groundObject:kind,settlement:id};mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);
+   });mesh.count=di;mesh.userData={groundObject:kind,settlement:id};mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);
   }
  }
 }

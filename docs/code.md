@@ -17,7 +17,7 @@ CLAUDE.md の「ファイルと動かし方」の詳しい版。コードを触�
   - `WOS_DATA.doctrines`（`ships.js`）: ドクトリンの型（2026-10-22、ユーザー決定。共和国の槍・霧と鎚・岩の盾の枠・段・合図・退き際。作戦の `packs` だけで使う。`docs/menu.md`「ドクトリン（型）」）
   - `WOS_DATA.sides`（`ships.js`）: 両陣営の艦種の表（2026-10-20）。作戦データで `hp` を書いていない戦う艦隊は、陣営の表と作戦の `stage`（技術の段階）から `battle/state.js` の `techFleet` で値を出す（`makeFleet` の最初）
 - `battle/`: 戦闘画面。一番外側の名前はファイル間で共有される（名前を変えるときは全ファイルを検索する）。読み込み時に呼ぶ処理は `loop.js` に置く。読み込み順:
-  1. `scene.js` シーン・要塞・ステーション
+  1. `scene.js` シーン・要塞・ステーション。先頭で軽量表示の旗 `WOS_LIGHT`（タッチ主体かつ短辺 900 CSS px 未満、または `?light=1` / `?light=0`）を決め、`terrain.js`・`ground.js`・`ground-sight.js`・`ground-lod.js`・`ground-map.js`・`ground-fx.js`・`ground-visuals.js` が参照する
   1.5 `terrain.js` 地上演習の盤と地表高度・マス経路・通行（`?ground=exercise2`）。`groundUnitSpec(u)` は `{name,kind,at:[xKm,yKm],band?}` と搭載中隊を艦隊の形へ変換し、`at` がなければそのまま返す。`groundSortieForces(op,org)` は `WOS_GROUND_ORG.sortie()` で禁止兵科を除いた編成と出撃集計を取得し、作戦の `groundSortie` の `slots` または `site`・`radiusKm` で配置する。`groundResolveForces(op,cfg)` が部隊選択と地上戦の補給・士気の低下率を返す。`groundSetupCoordinates()` は視点の `targetKm` と案内の `at` を再変換する（併設されたチュートリアルの印はその地図の座標を使う）。
   2. `effects.js` 粒子・曳光弾・矢印
   2.5 `base.js` 第5節の総基地のゲート（八角形のふた、状態の帯、塞いだ瓦礫）と強化歩兵の点・撃つ見た目（2026-10-16。共和国の強化歩兵の赤い点 `drawTroops` は 2026-10-18。描くだけ。シールド・塞ぐ・守備隊の仕組みは `sim.js`）。地表の砲台の案I（`pitBuild`・`pitDraw`: 竪穴をステンシルで岩に見せる、向きと仰角、砲台の強化歩兵。2026-10-17。仰角の制限 `pitCan` と砲台の歩兵の射撃は `sim.js`。後処理の描画先にステンシルを持たせたのは `scene.js`）

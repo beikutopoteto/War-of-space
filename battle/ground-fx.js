@@ -36,6 +36,7 @@ const GFX=(()=>{
       g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2)); return g; })() });
   const mesh=(g,m,group)=>{ const x=new THREE.Mesh(g,m); group.add(x); return x; };
   const glow=(c,group)=>{ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tex().glow,color:c,transparent:true,depthWrite:false,toneMapped:false,blending:THREE.AdditiveBlending})); group.add(s); return s; };
+  const fxLight=()=>typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT;
   const ease=u=>1-Math.pow(1-Math.min(1,Math.max(0,u)),3);
   let seed=7; const rnd=()=>{ seed=(Math.imul(seed,1664525)+1013904223)>>>0; return seed/4294967296; };
   /* 火花: n 本の短い光の筋が飛び散って落ちる。v: 速さ、up: 上向きの強さ、g: 落ちる速さ */
@@ -54,6 +55,7 @@ const GFX=(()=>{
      0〜0.75秒: 土煙の輪が R まで広がる（転がる土煙の塊、後ろに土ぼこりの帯と低い壁）。
      0〜1.2秒: 土の噴き上げと土ぼこり。あとに焦げ跡と少しの煙 */
   function blast(R,{smokeK=1,dust=0x8f7f66,dirt=0x4a3f33,detail=true,surface=null}={}){
+    detail=detail&&!fxLight();
     const group=new THREE.Group(), T0=.75, X=tex();
     const scorch=mesh(geo().flat,mat(0x161412,.6,false,X.soft),group), haze=mesh(geo().flat,mat(dust,.6,false,X.haze),group),
       wall=mesh(geo().tube,mat(dust,.5,false,X.wall),group);
@@ -81,6 +83,7 @@ const GFX=(()=>{
   }
   /* 小さな着弾（直射・小火器）: ぼかした光、火花、土ぼこり */
   function hit(s,{sparks:sp=true,dust=0x8f7f66,detail=true}={}){
+    detail=detail&&!fxLight();
     const group=new THREE.Group(), fl=glow(0xffe0a8,group), puffs=[...Array(detail?4:1)].map(()=>({m:mesh(geo().puff2,mat(dust,.5),group),a:rnd()*6.28,k:.6+rnd()*.6})), spark=sp&&detail?sparks(group,5,s*5,s*4,s*14,s*.9):null;
     return {group,update(t){ fl.visible=sp&&t<.1; fl.scale.setScalar(s*(2+t*16)); fl.material.opacity=Math.max(0,1-t/.1); fl.position.y=s*.3;
       for(const p of puffs){ const u=t/.9; p.m.visible=u<1; const k=s*p.k*(.4+u*1.3); p.m.scale.set(k,k*.8,k); p.m.position.set(Math.cos(p.a)*s*u*.9,s*(.2+u*1.1),Math.sin(p.a)*s*u*.9); p.m.material.opacity=.5*(1-u); }
@@ -88,6 +91,7 @@ const GFX=(()=>{
   }
   /* 空中の破裂（対空砲）: 光、火花、黒い煙のかたまり */
   function airBurst(s,{detail=true,fireballSec=.1}={}){
+    detail=detail&&!fxLight();
     const group=new THREE.Group(), fl=glow(0xfff0c8,group), balls=[...Array(detail?5:2)].map((_,i)=>({m:mesh(geo().puff2,mat(0x2c2c30,.8),group),d:new THREE.Vector3(rnd()-.5,rnd()-.5,rnd()-.5).normalize().multiplyScalar(i?.55:0),k:i?.5+rnd()*.3:.8})), spark=detail?sparks(group,6,s*4,s*1.5,s*5,s*.7):null;
     return {group,update(t){ fl.visible=t<fireballSec; fl.scale.setScalar(s*(3+t*14)); fl.material.opacity=Math.max(0,1-t/fireballSec);
       for(const b of balls){ const e=ease(t/.45); b.m.visible=t<1.5; b.m.position.copy(b.d).multiplyScalar(s*e); b.m.scale.setScalar(s*b.k*(.4+e*.8)); b.m.rotation.y=t; b.m.material.opacity=.8*Math.max(0,1-t/1.5); }
@@ -131,6 +135,7 @@ const GFX=(()=>{
   /* 砲口の光: 前へ伸びる炎（外と芯）、横へ吹く短い炎（side: 砲口制退器のある大きな砲）、丸い光、前へ飛ぶ火花、あとに砲煙。
      s: 大きさ。group を砲口に置き、+Z を撃つ向きに向ける。smokeK: 砲煙の量 */
   function muzzle(s,{smokeK=0,life=.11,side=false,detail=true}={}){
+    detail=detail&&!fxLight();
     const group=new THREE.Group(), X=tex(), roll=rnd()*3, fl=(c,o)=>{ const m=mesh(geo().cross,mat(c,o,true,X.flame),group); m.rotation.z=roll; return m; };
     const outer=fl(0xffb060,.9), inner=detail?fl(0xffffff,1):null, sides=side?[1,-1].map(d=>{ const m=fl(0xffc070,.9); m.rotation.set(0,d*1.75,0); return m; }):[], g=glow(0xffd9a0,group);
     const bits=[...Array(detail?(side?5:2):0)].map(()=>({m:mesh(geo().cross,mat(0xffd9a0,1,true,X.streak),group),x:(rnd()-.5)*.5,y:(rnd()-.5)*.5,v:5+rnd()*6}));
@@ -156,7 +161,8 @@ const GFX=(()=>{
     else { mesh(geo().bolt,mat(0xd8dadc,1),head).scale.set(s*.4,s*.4,s*2.2); const fs=s*flame, f=mesh(geo().cross,mat(0xffffff,1,true,X.flame),head); f.scale.set(fs*1.3,fs*1.3,fs*4.5); f.rotation.y=Math.PI; f.position.z=-s*1.1; const g=glow(0xffc070,head); g.scale.setScalar(fs*3.4); g.position.z=-s*1.1-fs*.5; }
     // ロケットの煙の尾: ぼかしテクスチャのスプライト36個を使い回し、進んだ道に沿って重ねて出して一続きの帯にする（#525、2026-11-28）
     const smokePalette=[0xdad8d2,0xcdd0d6,0xc0c4cc,0xd2d0ca];
-    const trail=kind==='rocket'?[...Array(36)].map(()=>{
+    const trailN=fxLight()?16:36;
+    const trail=kind==='rocket'?[...Array(trailN)].map(()=>{
       const m=new THREE.Sprite(new THREE.SpriteMaterial({map:X.smoke,color:smokePalette[Math.floor(rnd()*smokePalette.length)],transparent:true,opacity:0,depthWrite:false,toneMapped:false}));
       m.visible=false; group.add(m);
       return {m,t0:-1,life:1.2,p:new THREE.Vector3(),vx:0,vy:0,vz:0,size0:1,grow:2.6,aspect:1,rot0:0,spin:0,alpha:.2};

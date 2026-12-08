@@ -165,7 +165,7 @@ function groundMapBuildBase(d){
   const wKm=d.meta.widthKm, hKm=d.meta.heightKm;
   const cssW=GROUND_MAP_WIDTH_CSS;
   const cssH=Math.max(110,Math.min(180,Math.round(cssW*hKm/wKm)));
-  const dpr=Math.min(2,window.devicePixelRatio||1);
+  const dpr=(typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT)?1:Math.min(2,window.devicePixelRatio||1);
   const cw=Math.round(cssW*dpr), ch=Math.round(cssH*dpr);
   const scaleX=cw/wKm, scaleY=ch/hKm, scale=Math.min(scaleX,scaleY);
   const toX=km=>km*scaleX, toY=km=>(hKm-km)*scaleY;

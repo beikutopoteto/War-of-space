@@ -3214,10 +3214,12 @@ function groundCaptureInit(){
     ring.renderOrder=5;groundVisuals.add(ring); s.ring=ring;
   }
   const canvas=document.createElement('canvas'),maxKm=Math.max(d.meta.widthKm,d.meta.heightKm);
+  const lightTerritory=typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT;
   const legacyScale=Math.min(10,480/maxKm),smooth=d.scenery?.smoothTerritory;
-  const pixelScale=smooth?Math.max(legacyScale,Math.min(24,2304/maxKm)):legacyScale;
+  const pixelScale=(smooth?Math.max(legacyScale,Math.min(24,2304/maxKm)):legacyScale)*(lightTerritory?.5:1);
   canvas.width=Math.round(d.meta.widthKm*pixelScale);canvas.height=Math.round(d.meta.heightKm*pixelScale);
-  const texture=new THREE.CanvasTexture(canvas), geometry=new THREE.PlaneBufferGeometry(d.meta.widthKm,d.meta.heightKm,groundMeshGrid().segmentsX,groundMeshGrid().segmentsZ);
+  const grid=groundMeshGrid(),segX=lightTerritory?Math.max(1,Math.ceil(grid.segmentsX/4)):grid.segmentsX,segZ=lightTerritory?Math.max(1,Math.ceil(grid.segmentsZ/4)):grid.segmentsZ;
+  const texture=new THREE.CanvasTexture(canvas), geometry=new THREE.PlaneBufferGeometry(d.meta.widthKm,d.meta.heightKm,segX,segZ);
   geometry.rotateX(-Math.PI/2); const p=geometry.attributes.position;
   for(let i=0;i<p.count;i++)p.setY(i,groundElevation(p.getX(i)+d.meta.widthKm/2,d.meta.heightKm/2-p.getZ(i))/GROUND_SCALE+.025);
   const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide}));
