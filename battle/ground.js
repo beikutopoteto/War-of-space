@@ -3070,6 +3070,10 @@ function groundTargetEvasion(t,rules){
   return groundAirEvasion(t)??t.eva??0;
 }
 function groundDamageAmount(t,raw,src,impact,weapon,body=null){
+  if(src&&t&&src.team!==t.team){
+    src.groundLastAttacked={target:t,at:gameSec};
+    t.groundLastAttackedBy={source:src,at:gameSec};
+  }
   const rules=groundRuleSet(),unit=groundUnitRules(t,rules),cover=groundDamageFactor(t,!!impact);
   let morale=impact?groundStrikeMoraleFactor(impact,t,src):(weapon?.morale??1)*(unit?.directMorale??1);
   // airMoraleFactor: 空から（航空機・飛んでいる W.A.S. ＝巡航・低空・高空）の攻撃で受ける士気の減りの倍率。自走対空砲は0.1（ユーザー決定 2026-11-29）

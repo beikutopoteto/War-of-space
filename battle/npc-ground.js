@@ -1181,16 +1181,21 @@ function npcGroundPatrolGroups(c,sit,plans){
   const groups=plans.map(({id,unitIds,target,plan})=>{
     const units=[...unitIds].map(id=>byId.get(id)).filter(land);
     const onGround=units.filter(f=>!groundWasFlying(f));
-    const center=npcGroundGroupCenter(onGround.length?onGround:units);
+    const groundUnits=onGround.length?onGround:units;
+    const center=npcGroundGroupCenter(groundUnits);
     const front=plan.tasks.find(k=>['seize','fix','cut','hold'].includes(k.type)&&k.units.some(u=>land(byId.get(u.id))));
     const zone=sit.zones.find(z=>z.id===(target??front?.zone));
+    const objective=zone?groundPoint(zone.x,zone.z):null;
+    const frontUnit=objective&&groundUnits.length
+      ?groundUnits.reduce((best,u)=>!best||groundDistanceTo(u,{pos:objective})<groundDistanceTo(best,{pos:objective})?u:best,null)
+      :null;
     return {id,unitIds,land:units.length>0,center:units.length?groundPoint(center.x,center.z):null,
-      objective:zone?groundPoint(zone.x,zone.z):null};
+      front:frontUnit?frontUnit.pos.clone():(units.length?groundPoint(center.x,center.z):null),objective};
   });
   const groundGroups=groups.filter(g=>g.land);
   const previous=c.airGroups;
   c.airGroups=new Map();
-  const coverage=new Map();
+  const coverage=new Map(),usedFighterSectors=new Set();
   for(const f of pool){
     const aircraft=groundAirPatrolAvailable(f);
     if(!aircraft&&f.groundKind!=='scout')continue; // ドローンは母隊と同じ組に付く。
@@ -1213,7 +1218,155 @@ function npcGroundPatrolGroups(c,sit,plans){
     if(!aircraft||!npcGroundFree(f)||f.groundAirPatrol&&!f.groundAirPatrol.npc)continue;
     const center=group?.center||(home?groundPoint(home.x,home.z):origin);
     const defend=c.allyOnly&&c.cfg?.fixedHold&&f.groundKind==='fighter';
-    npcGroundPatrol(f,center,group?.objective,!!defend);
+    if(f.groundKind==='fighter')npcGroundFighterPatrol(c,f,group,center,group?.objective,!!defend,usedFighterSectors);
+    else npcGroundPatrol(f,center,group?.objective,false);
+  }
+  npcGroundAttackerStep(c,pool,byId);
+}
+// NPC 戦闘機は航空機以外の味方視界の縁を含む2〜4区画を、担当組の前線近くで巡回する（ユーザー決定 2026-12-08）。
+function npcGroundFighterPatrol(c,f,group,center,objective,defend=false,usedSectors=null){
+  const patrolRules=groundRuleSet().airCombat.patrol,reselectSec=patrolRules.npcReselectSec??30;
+  const previous=f.groundAirPatrol,grid=groundAirSectorGrid();
+  const anchor=group?.front||center,anchorCell=groundAirSectorAt(anchor),centerCell=groundAirSectorAt(center);
+  if(previous?.npc&&previous.defend===defend&&previous.npcSightPatrol){
+    const elapsed=gameSec-(previous.npcUpdatedAt??-Infinity);
+    const centerMovedOut=centerCell&&previous.npcCenterKey&&previous.npcCenterKey!==centerCell.key&&!previous.keys.has(centerCell.key);
+    if(elapsed>=0&&elapsed<reselectSec&&!centerMovedOut){
+      if(usedSectors)for(const k of previous.keys)usedSectors.add(k);
+      return;
+    }
+  }
+  const edgeInfo=typeof groundNonAirSightEdges==='function'?groundNonAirSightEdges(f.team):{sectors:new Map()};
+  const edgeMap=edgeInfo.sectors;
+  const [minCfg,maxCfg]=patrolRules.npcFighterSectors||[2,4];
+  const maxSectors=Math.min(maxCfg,groundAirPatrolLimit([f])),minSectors=Math.min(minCfg,maxSectors);
+  const edgePoint=cell=>{
+    const e=edgeMap.get(cell.key);
+    return e?{x:e.sumX/e.count,z:e.sumZ/e.count}:cell.center;
+  };
+  const distFront=cell=>{const p=edgePoint(cell);return Math.hypot(p.x-anchor.x,p.z-anchor.z);};
+  const distObj=cell=>objective?Math.hypot(cell.center.x-objective.x,cell.center.z-objective.z):distFront(cell);
+  const sectorSpan=grid.km*GROUND_SCALE;
+  let seed=null;
+  if(edgeMap.size>0){
+    const edgeCells=[...edgeMap.keys()].map(k=>grid.cells.get(k)).filter(Boolean);
+    edgeCells.sort((a,b)=>{
+      const sa=distFront(a)+(usedSectors?.has(a.key)?sectorSpan*.5:0);
+      const sb=distFront(b)+(usedSectors?.has(b.key)?sectorSpan*.5:0);
+      return sa-sb||distObj(a)-distObj(b)||(a.key<b.key?-1:1);
+    });
+    seed=edgeCells[0]||null;
+  }
+  if(!seed){
+    seed=anchorCell||centerCell||[...grid.cells.values()].sort((a,b)=>distFront(a)-distFront(b))[0];
+  }
+  if(!seed)return;
+  const picked=[seed],pickedSet=new Set([seed.key]),maxSpan=sectorSpan*2.1;
+  const adjacentCandidates=(onlyEdge)=>{
+    const found=new Map();
+    for(const cell of picked)for(const nk of cell.neighbors){
+      if(pickedSet.has(nk)||found.has(nk))continue;
+      const n=grid.cells.get(nk);
+      if(!n)continue;
+      if(onlyEdge&&(!edgeMap.has(nk)||distFront(n)>maxSpan))continue;
+      found.set(nk,n);
+    }
+    return [...found.values()].sort((a,b)=>{
+      const ea=edgeMap.has(a.key)?0:1,eb=edgeMap.has(b.key)?0:1;
+      if(ea!==eb)return ea-eb;
+      const ua=usedSectors?.has(a.key)?1:0,ub=usedSectors?.has(b.key)?1:0;
+      if(ua!==ub)return ua-ub;
+      return (distFront(a)+distObj(a)*.25)-(distFront(b)+distObj(b)*.25)||(a.key<b.key?-1:1);
+    });
+  };
+  while(picked.length<maxSectors){
+    const cand=adjacentCandidates(true);
+    if(!cand.length)break;
+    picked.push(cand[0]);pickedSet.add(cand[0].key);
+  }
+  while(picked.length<minSectors){
+    const cand=adjacentCandidates(false);
+    if(!cand.length)break;
+    picked.push(cand[0]);pickedSet.add(cand[0].key);
+  }
+  const choices=[];
+  for(let n=picked.length;n>=minSectors;n--)choices.push(picked.slice(0,n));
+  const seedNeighbors=seed.neighbors.map(k=>grid.cells.get(k)).filter(Boolean)
+    .sort((a,b)=>(edgeMap.has(a.key)?0:1)-(edgeMap.has(b.key)?0:1)||distFront(a)-distFront(b));
+  for(const n of seedNeighbors)choices.push([seed,n]);
+  choices.push([seed]);
+  for(const choice of choices){
+    const keys=new Set(choice.map(s=>s.key));
+    if(previous?.npc&&previous.defend===defend&&previous.keys.size===keys.size&&[...keys].every(k=>previous.keys.has(k))){
+      previous.npcSightPatrol=true;
+      previous.npcUpdatedAt=gameSec;
+      previous.npcCenterKey=centerCell?.key||null;
+      previous.npcHasSightEdge=[...keys].some(k=>edgeMap.has(k));
+      if(usedSectors)for(const k of keys)usedSectors.add(k);
+      return;
+    }
+    const mission=groundAirPatrolCreate(keys,[f],previous);
+    if(!mission)continue;
+    if(!previous)groundClearOrders(f);
+    mission.npc=true;
+    mission.defend=defend;
+    mission.npcSightPatrol=true;
+    mission.npcUpdatedAt=gameSec;
+    mission.npcCenterKey=centerCell?.key||null;
+    mission.npcHasSightEdge=[...keys].some(k=>edgeMap.has(k));
+    groundAirPatrolAttach(mission);
+    if(usedSectors)for(const k of keys)usedSectors.add(k);
+    return;
+  }
+}
+// NPC 攻撃機は待機位置で待ち、担当組の味方が撃った・撃たれた敵（見えている地上の敵）を攻撃して戻る（ユーザー決定 2026-12-08）。
+function npcGroundAttackerStep(c,pool,byId){
+  const triggerSec=groundRuleSet().airCombat.patrol.npcAttackTriggerSec??10;
+  const attackers=pool.filter(f=>f.groundKind==='attack'&&groundAirPatrolAvailable(f)&&npcGroundFree(f)&&
+    !(f.groundAirPatrol&&!f.groundAirPatrol.npc)&&!npcAutoPlayerUnit(f));
+  if(!attackers.length)return;
+  const validTarget=(f,t)=>!!(t&&npcGroundStrikeEnemy(f.team,t)&&groundManualTargetAllowed(f.band!=='low'?{...f,band:'low'}:f,t));
+  const claimed=new Set();
+  for(const f of attackers){
+    if(f.order?.type==='attack'){
+      if(validTarget(f,f.order.target)){claimed.add(f.order.target.id);continue;}
+      groundClearOrders(f);
+      f.npcAirAttack=null;
+    }else if(f.npcAirAttack){
+      f.npcAirAttack=null;
+    }
+  }
+  let visibleEnemies=null;
+  for(const f of attackers){
+    if(f.order?.type==='attack')continue;
+    const group=c.airGroups?.get(f.id);
+    if(!group)continue;
+    const allies=[...group.unitIds].map(id=>byId.get(id))
+      .filter(u=>u&&u.alive&&u.hpPool>0&&!u.embarked&&!groundAbsent(u)&&!groundFlyingAircraft(u));
+    if(!allies.length)continue;
+    const allySet=new Set(allies),candidates=[];
+    const push=(target,reason,at,ally)=>{
+      if(!validTarget(f,target)||claimed.has(target.id))return;
+      candidates.push({target,reason,at,ally,dist:groundDistanceTo(f,target)});
+    };
+    for(const ally of allies){
+      if(ally.fireTarget)push(ally.fireTarget,'fired',gameSec,ally);
+      if(ally.groundLastAttacked&&gameSec-ally.groundLastAttacked.at<=triggerSec)
+        push(ally.groundLastAttacked.target,'fired',ally.groundLastAttacked.at,ally);
+      if(ally.groundLastAttackedBy&&gameSec-ally.groundLastAttackedBy.at<=triggerSec)
+        push(ally.groundLastAttackedBy.source,'hit',ally.groundLastAttackedBy.at,ally);
+    }
+    visibleEnemies??=fleets.filter(t=>npcGroundStrikeEnemy(c.team,t));
+    for(const e of visibleEnemies){
+      if(e.fireTarget&&allySet.has(e.fireTarget))push(e,'hit',gameSec,e.fireTarget);
+    }
+    if(!candidates.length)continue;
+    candidates.sort((a,b)=>b.at-a.at||a.dist-b.dist||a.target.id-b.target.id);
+    const best=candidates[0];
+    if(f.band!=='low'){f.band='low';f.bandTo=null;}
+    order(f,{type:'attack',target:best.target});
+    f.npcAirAttack={targetId:best.target.id,targetName:best.target.name,reason:best.reason,allyId:best.ally.id,allyName:best.ally.name,at:gameSec};
+    claimed.add(best.target.id);
   }
 }
 function npcGroundPatrol(f,center,objective,defend=false){
@@ -1475,7 +1628,7 @@ function npcGroundApply(c,sit,plan){
     }else if(record)record.stage=k.stage;
     for(let i=0;i<k.units.length;i++){
       const x=k.units[i],f=fleets.find(f=>f.id===x.id);if(!f||mobile.has(f.id)||excluded.has(f.id)||!sit.units.some(u=>u.id===f.id)||npcAutoPlayerUnit(f)||f.groundKind==='sea'||!npcGroundFree(f))continue;
-      if(f.groundAirPatrol)continue;
+      if(f.groundAirPatrol||f.npcAirAttack)continue;
       if(f.groundVolley&&npcGroundFires(f))continue; // 移動命令で発射中の斉射を取り消さない。
       const layer=attack?.layers.get(f.id);
       const assembling=attack?.waiting&&(layer===1||layer===2);

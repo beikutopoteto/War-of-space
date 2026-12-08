@@ -198,6 +198,42 @@ function nodeChecks(){
     !groundAirPatrolInside(u.groundAirPatrol,groundPoint(42,18))&&
     groundAirPatrolValid(u.groundAirPatrol.keys,[u])&&!u.order&&!u.groundBombRun);
  `);
+ check('NPC戦闘機は航空機以外の視界の縁を含む2〜4区画を巡回し、再選択間隔を守る',`
+  const f=patrolUnit('fighter',23,18,1),land=patrolUnit('infantry',18,18,1);
+  op.npc={1:{doctrine:'republic',level:'standard'}};
+  const c={team:1},sit={zones:[{id:'H',base:'own',owner:'own',x:42,z:18}]};
+  const group={id:1,unitIds:new Set([f.id,land.id]),target:'H',plan:{tasks:[]}};
+  npcGroundPatrolGroups(c,sit,[group]);
+  const m1=f.groundAirPatrol,edges=groundNonAirSightEdges(1).sectors;
+  const hasEdge=m1&&[...m1.keys].some(k=>edges.has(k));
+  if(!m1||m1.keys.size<2||m1.keys.size>4||!hasEdge)return false;
+  gameSec+=10;
+  npcGroundPatrolGroups(c,sit,[group]);
+  return f.groundAirPatrol===m1;
+ `);
+ check('NPC攻撃機は待機中に自動攻撃せず、担当組の射撃・被弾で可視地上敵へ出撃し、霧や重複を避けて戻る',`
+  const a1=patrolUnit('attack',18,18,1),a2=patrolUnit('attack',19,18,1),land=patrolUnit('infantry',18,18,1);
+  const foe=patrolUnit('infantry',20,18,0),hidden=patrolUnit('infantry',21,18,0);
+  foe.groundVisible[1]=true;hidden.groundVisible[1]=false;
+  op.npc={1:{doctrine:'republic',level:'standard'}};
+  const c={team:1},sit={zones:[{id:'H',base:'own',owner:'own',x:18,z:18}]};
+  const group={id:1,unitIds:new Set([a1.id,a2.id,land.id]),target:'H',plan:{tasks:[]}};
+  npcGroundPatrolGroups(c,sit,[group]);
+  if(a1.order||a2.order||groundAirPatrolTarget(a1,foe,null))return false;
+  land.groundLastAttacked={target:hidden,at:gameSec};
+  npcGroundPatrolGroups(c,sit,[group]);
+  if(a1.order||a2.order)return false;
+  land.groundLastAttacked={target:foe,at:gameSec};
+  npcGroundPatrolGroups(c,sit,[group]);
+  const launched=[a1,a2].filter(u=>u.order?.type==='attack'&&u.order.target===foe);
+  if(launched.length!==1)return false;
+  foe.groundVisible[1]=false;
+  npcGroundPatrolGroups(c,sit,[group]);
+  if(launched[0].order||!launched[0].groundAirPatrol)return false;
+  foe.groundVisible[1]=true;land.groundLastAttacked=null;land.groundLastAttackedBy={source:foe,at:gameSec};
+  npcGroundPatrolGroups(c,sit,[group]);
+  return [a1,a2].filter(u=>u.order?.type==='attack'&&u.order.target===foe).length===1;
+ `);
  return rows;
 }
 

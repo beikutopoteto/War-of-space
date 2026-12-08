@@ -23,7 +23,7 @@ window.WOS_GROUND_RULES = {
     // #521 の仮値。km とゲーム秒。盤の縁では経路を段階的に内側へ寄せる。
     patrol:{sectorsPerSquad:4,chaseKm:12,insetKm:[1.2,2,3,4,5,6.5],cornerKm:2.8,minCornerKm:1,
       sampleKm:.25,entrySamples:12,entryDistanceWeight:.2,retrySec:.25,phaseResponse:.8,variationMix:.12,
-      wingKm:.18,pairKm:.55,npcSectors:2},
+      wingKm:.18,pairKm:.55,npcSectors:2,npcFighterSectors:[2,4],npcReselectSec:30,npcAttackTriggerSec:10},
     pitchSpeedFactor:.65, speedResponse:3, stepSec:.05, boundaryMarginKm:1,
     pairDelaySec:.55, wingDelaySec:.14, pairAngleDeg:23, wingAngleDeg:2.5, reentryAngleDeg:110,
     ground:{entryKm:11,pullKm:8,diveKm:4,exitKm:4.5,lowKm:.24,diveDeg:18},
