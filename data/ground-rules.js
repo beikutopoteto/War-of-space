@@ -322,7 +322,9 @@ window.WOS_GROUND_RULES = {
       town:{direct:{h:.5,m:.55},blast:{h:.3,m:.6}},
       dug:{direct:{h:.7,m:.8},blast:{h:.5,m:.7}}
     },
-    commandoCoverPower:1.5
+    commandoCoverPower:1.5,
+    // 町の守りは占領している側だけ（ユーザー決定 2026-12-08）。siteKm: 町の持ち主を決める拠点までの距離。士気の減り: 町 .4・陣地 .25（仮。前は町×陣地で .44）
+    townHold:{siteKm:4,morale:.4,moraleDug:.25}
   },
   capture: { group:2, seconds:30, roadSeconds:5, neutralSeconds:.5, roadSegmentKm:3, radiusKm:2, roadWidthKm:1.25, decayPerSec:1, decayDelay:2, contestedRate:.5 }, // group: ほかの兵科は1隊 1/group 点。contestedRate: 拠点の競合中の速さ（ユーザー決定 2026-11-20）
   movement: { timeScale:1.2, roadFactor:1.5,

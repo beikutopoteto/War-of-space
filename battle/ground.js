@@ -2762,6 +2762,7 @@ function groundRearPaced(f){
   return GROUND_REAR_KINDS.has(f.groundKind)&&groundMoveKind(f)!=='air'&&!f.groundBuilding&&!f.groundGiving&&!f.groundUnloading&&
     !f.groundRout&&!f.groundSupplyTrip&&f.order?.groundSupplyMove!=='retreat'&&(f.order?.type==='move'||f.order?.type==='attack');
 }
+const GROUND_TOWN_AT_KINDS=['infantry','heavyInfantry','commando','mechanicalAssault'],GROUND_ARMORED_KINDS=['vehicle','apc','mobileAA','artillery','guidedRocket','engineer'];
 function groundDirectTarget(f){
   const target=f.order?.type==='attack'?f.order.target:null;
   let ranges,permissionOnly;
@@ -2773,7 +2774,14 @@ function groundDirectTarget(f){
     const patrolTarget=f.groundAirSquad?.target;
     return patrolTarget&&canFire(patrolTarget)?patrolTarget:null;
   }
-  return f.stance==='evade'||groundStaticTarget(f)?null:groundSelectEnemy(f,t=>t.team!==f.team&&groundSeenBy(f.team,t)&&canFire(t));
+  if(f.stance==='evade'||groundStaticTarget(f))return null;
+  const pred=t=>t.team!==f.team&&groundSeenBy(f.team,t)&&canFire(t);
+  // 町の中の歩兵は、撃てる装甲車両を先に狙う（ユーザー決定 2026-12-08。ゲリラ的な対戦車火器）
+  if(f.band==='ground'&&GROUND_TOWN_AT_KINDS.includes(f.groundKind)&&groundTerrainCover(f)==='town'){
+    const armored=groundSelectEnemy(f,t=>pred(t)&&t.band==='ground'&&GROUND_ARMORED_KINDS.includes(t.groundKind));
+    if(armored)return armored;
+  }
+  return groundSelectEnemy(f,pred);
 }
 let groundFirstContact=false;
 function groundRecoverWater(f){
@@ -3049,12 +3057,26 @@ function groundDamageFactor(t,blast=false){
   const descent=groundScriptDescending(t)?1.5:1;
   if(t.groundUnloading)return {h:groundLandingRules().damageFactor*descent,m:1};
   if(t.band!=='ground'||!['infantry','heavyInfantry','commando'].includes(t.groundKind))return {h:descent,m:1};
-  const {infantryCover,commandoCoverPower}=groundRuleSet().combat,mode=blast?'blast':'direct';
-  const terrain=infantryCover[groundTerrainCover(t)]?.[mode];
+  const {infantryCover,commandoCoverPower,townHold}=groundRuleSet().combat,mode=blast?'blast':'direct';
+  const cover=groundTerrainCover(t),power=t.groundKind==='commando'?commandoCoverPower:1;
   const stoppedAt=Math.max(t.groundSpawnAt??-Infinity,t.groundMovedAt??-Infinity);
-  const dug=Number.isFinite(stoppedAt)&&gameSec-stoppedAt>=groundSupplyRules().dugSec?infantryCover.dug[mode]:null;
-  const power=t.groundKind==='commando'?commandoCoverPower:1;
-  return {h:descent*((terrain?.h??1)*(dug?.h??1))**power,m:((terrain?.m??1)*(dug?.m??1))**power};
+  const dugNow=Number.isFinite(stoppedAt)&&gameSec-stoppedAt>=groundSupplyRules().dugSec;
+  // 町の守り（ユーザー決定 2026-12-08）: 被害の軽減・陣地・士気の減りにくさは、その町の拠点を占領している側だけ。
+  // 敵の町の中の歩兵は軽減も陣地もなし。持ち主のない町（近くに拠点がない）は今までどおり誰にでも付く。
+  const owner=cover==='town'&&townHold?groundTownOwner(t):null;
+  if(owner!=null&&owner!==t.team)return {h:descent,m:1};
+  const terrain=infantryCover[cover]?.[mode];
+  const dug=dugNow?infantryCover.dug[mode]:null;
+  const h=descent*((terrain?.h??1)*(dug?.h??1))**power;
+  if(owner===t.team)return {h,m:(dugNow?townHold.moraleDug:townHold.morale)**power};
+  return {h,m:((terrain?.m??1)*(dug?.m??1))**power};
+}
+// 町の持ち主: 町の中の点から townHold.siteKm 以内で一番近い拠点の持ち主（なければ null）
+function groundTownOwner(t){
+  const km=groundRuleSet().combat.townHold?.siteKm;if(!km)return null;
+  let best=null,bd=km*GROUND_SCALE;
+  for(const s of groundSites){const d=Math.hypot(s.pos.x-t.pos.x,s.pos.z-t.pos.z);if(d<=bd){bd=d;best=s;}}
+  return best&&best.owner!=null?best.owner:null;
 }
 function groundWasReactiveArmor(body,weapon){
   if(!body?.alive||body.groundWasArmorSpent||!weapon)return 1;
