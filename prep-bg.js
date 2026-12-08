@@ -211,9 +211,9 @@ function drawGround(canvas,id){
   ctx.save();
   ctx.clip();
   ctx.drawImage(relief,0,0,width,height);
-  fill(d.water.sea,'#454545');
-  fill(d.water.shallow,'#5e5e5e');
-  for(const pond of d.water.ponds) fill(pond,'#505050');
+  if(d.water.sea?.length) fill(d.water.sea,'#454545');
+  if(d.water.shallow?.length) fill(d.water.shallow,'#5e5e5e');   // バグダッドの盤には浅瀬がない
+  for(const pond of d.water.ponds||[]) fill(pond,'#505050');
   for(const river of d.water.rivers){
     for(let i=1;i<river.points.length;i++) line(river.points.slice(i-1,i+1),(river.widths[i-1]+river.widths[i])/2,'#585858');
   }
@@ -232,7 +232,7 @@ function drawGround(canvas,id){
     const tree=candidate(count,trees);
     if(!tree) continue;
     const {x,y}=tree;
-    if(!groundInside(x,y,d.display.board)||groundInside(x,y,d.water.sea)||d.water.ponds.some(p=>groundInside(x,y,p))) continue;
+    if(!groundInside(x,y,d.display.board)||(d.water.sea?.length&&groundInside(x,y,d.water.sea))||(d.water.ponds||[]).some(p=>groundInside(x,y,p))) continue;
     if(d.water.rivers.some(r=>{const at=groundRiverAt(x,y,r);return at.dist<at.width/2;})||
        roads.some(r=>groundDistance(x,y,r.points)<forest.roadClearanceKm)) continue;
     const size=(.09+treeNoise()*.11)*Math.max(1,14/scale), top=height-y;
