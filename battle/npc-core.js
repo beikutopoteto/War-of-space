@@ -120,7 +120,8 @@ function npcThink(c,sit){
   const G=sit.goal||{}, ordered=G.type==='seize'&&G.ordered, local=!!G.local, reserveOnly=!!G.reserveOnly; if(c.t0===null)c.t0=t;
   const keeping=reserveOnly||G.type==='hold'||G.type==='delay'&&(G.until==null||t<G.until);
   const baseForce=base&&E.get(base.id),attacking=c.posture==='attack'||c.posture==='probe';
-  if(!baseForce||['withdraw','hold','delay'].includes(G.type))c.alarmAt=null;
+  // 作戦の脳の下の組（G.local）は本営の脅威で各自守りに入らない。本営の守りは脳が一番近い組を回して受け持つ（2026-12-08: 全組が本営そばで待ち続けた）
+  if(!baseForce||G.local||['withdraw','hold','delay'].includes(G.type))c.alarmAt=null;
   else {
     const {own,threat}=baseForce,limit=own*D.alarm;
     if(threat<=0||threat<limit*.5)c.alarmAt=null;
