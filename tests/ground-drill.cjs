@@ -60,7 +60,11 @@ async function performDrillAction(page){
   if(r.condition==='groundSupplyGive'){await page.click('#groundSupply',{noWaitAfter:true});return page.evaluate(()=>groundSupplyCommand(orderTargets(),groundDrillUnit(groundDrillRow().target)));}
   if(r.condition==='groundSelect'||r.condition==='groundAutoAA')return true;
   if(r.condition==='groundBand'){
-    await page.click(`#groundCommand [data-band="${r.band}"]`,{noWaitAfter:true});
+    // 2026-12-10 から命令の帯の「高度」（押すたびに次の段へ）。目的の段になるまで押す
+    for(let i=0;i<3;i++){
+      if(await page.evaluate(b=>{const f=orderTargets()[0];return (f.bandTo||f.band)===b;},r.band))break;
+      await page.click('#groundBandToggle',{noWaitAfter:true});
+    }
     return page.evaluate(()=>!!tutorial.ground.issued);
   }
   if(r.condition==='groundUnload'){
