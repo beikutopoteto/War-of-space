@@ -30,11 +30,13 @@ function logEvent(title,desc){
 /* the selection: one fleet, several picked with Shift, or a whole army group (g). `selected` is the one the altitude bar and rings follow */
 function setSel(list,g=null){
   if(op.ground)groundClearAiming();
-  list=list.filter(f=>f&&f.alive); selGroup=g&&list.length?g:null; selMulti=list;
+  list=list.filter(f=>f&&f.alive&&!(op.ground&&groundNotMine(f))); selGroup=g&&list.length?g:null; selMulti=list;
   selected=(selGroup?groupFlag(selGroup):null)||(list.includes(selected)?selected:list[0])||null;
   if(!selected) hideGhost(); if(typeof closePick==='function') closePick(); fleets.forEach(x=>x.el.classList.toggle('sel',list.includes(x)));
   if(selected){ setAlt(selected.order&&selected.order.type==='move'?selected.order.dest.y:selected.pos.y,false); }
   document.getElementById('alt').hidden=!op.ground&&!selected; if(op.ground) groundHud(); openSelectedRoster(list); updateRoster(); }
+/* 地上戦の友軍（ally・ward）は選べず、命令もできない（ユーザー 2026-12-09「デバッグの仕様でなければ直す」）。クリックはその地点への命令になる */
+function groundNotMine(f){ return !!f&&f.team===0&&(f.ally||f.ward); }
 function select(f){ setSel(f?[f]:[]); }
 /* a fleet that is lost leaves the selection */
 function unselect(f){ if(selected===f||selMulti.includes(f)) setSel(selGroup?groupAlive(selGroup):selMulti,selGroup); }
@@ -246,7 +248,7 @@ function tap(x,y,cmdOnly=false,queue=false,labelTarget=null){
   // 味方クリックは通常の選択。搭乗・補給を明示したときだけ相手指定。
   if(op.ground&&!deploying&&!cmdOnly){
     const target=labelTarget||pick(x,y).best;
-    if(target&&target.team===0){
+    if(target&&target.team===0&&!groundNotMine(target)){
       const list=orderTargets();
       if(!queue&&groundSupplyAiming&&groundSupplyCanGive(list.length===1?list[0]:null,target)){groundSupplyCommand(list,target);groundHud();return;}
       if(!queue&&groundWorkAiming==='board'&&(target.groundKind==='apc'||groundLandingShip(target))){groundBoardCommand(list,target);return;}
@@ -265,12 +267,12 @@ function tap(x,y,cmdOnly=false,queue=false,labelTarget=null){
   if(labelEnemy) labelEnemy.el.classList.remove('label-picked');
   labelEnemy=best&&best.team===1?best:null; if(labelEnemy) labelEnemy.el.classList.add('label-picked');
   /* the deploy step: a click on one of ours picks its army group; a click on the plane puts the selection there */
-  if(deploying){ if(best&&best.team===0){ if(!cmdOnly){ const g=groupOf(best); if(g) selectGroup(g); else select(best); } return; }
+  if(deploying){ if(best&&best.team===0&&!(op.ground&&groundNotMine(best))){ if(!cmdOnly){ const g=groupOf(best); if(g) selectGroup(g); else select(best); } return; }
     const hit=groundAt(x,y); if(hit) placeAt(hit); return; }
   /* an own fleet: select it (again to let go); with Shift, add it to the selection or take it out */
   if(op.ground&&cmdOnly&&best&&best.team===0&&(best.groundKind==='apc'||groundLandingShip(best))&&orderTargets().length===1&&(groundLandingShip(best)?groundShipBoardable(orderTargets()[0]):groundBoardable(orderTargets()[0]))){groundBoardCommand(orderTargets(),best);return;}
   if(op.ground&&groundWorkAiming==='board')return;
-  if(best&&best.team===0){ if(cmdOnly) return; if(queue){ toggleMulti(best); return; } const t=orderTargets(); select(t.length===1&&t[0]===best?null:best); return; }
+  if(best&&best.team===0&&!(op.ground&&groundNotMine(best))){ if(cmdOnly) return; if(queue){ toggleMulti(best); return; } const t=orderTargets(); select(t.length===1&&t[0]===best?null:best); return; }
   if(selected&&selected.alive){
     const hit=groundAt(x,y);
     /* on an enemy or the fortress, a small choice: attack it, or move to this point */

@@ -278,7 +278,7 @@ function groundYieldStep(f,dt,r=groundSupplyRules()){
   f.pos.x=nx;f.pos.z=nz;f.pos.y=groundUnitHeight(f);
 }
 function groundAirSupplyActive(){return !!op.ground&&(!op.groundDrill||groundSupplyActive());}
-function groundSupplySpend(f,amount){if((groundSupplyAir(f)?groundAirSupplyActive():groundSupplyActive())&&Number.isFinite(f.groundSupply))f.groundSupply=Math.max(0,f.groundSupply-amount/(f.elite?.supply||1));}
+function groundSupplySpend(f,amount){if((groundSupplyAir(f)?groundAirSupplyActive():groundSupplyActive())&&Number.isFinite(f.groundSupply))f.groundSupply=Math.max(0,f.groundSupply-amount*(typeof groundWeatherNow==='function'?groundWeatherNow().supply:1)/(f.elite?.supply||1));}
 function groundSupplyShot(f,strike=false,share=1){
   f.groundSupplyCombatAt=gameSec;
   const r=groundSupplyRules(),base=groundSupplyAir(f)?(strike?r.airStrike:r.airShot):(strike?r.strike:r.shot);
@@ -768,8 +768,10 @@ function groundAirStep(f,dt){
   }
   if(f.groundAirState)return;
   groundSupplySpend(f,r.airIdle*dt);
-  // 爆弾を撃ち切ったら、機銃だけで少し（airGunAfterBombsSec）撃ってから帰る（ユーザー決定 2026-11-29「残りは機銃で少ししたら帰る」）
-  const bombsSpent=f.groundKind==='attack'&&f.bodies?.length&&f.bodies.every(body=>!body.alive||body.bombsLeft===0);
+  // 爆弾を撃ち切ったら、機銃だけで少し（airGunAfterBombsSec）撃ってから帰る（ユーザー決定 2026-11-29「残りは機銃で少ししたら帰る」）。
+  // 戦闘機もミサイルを撃ち切ったら同じく帰る。フレアの残りは見ない（ユーザー決定 2026-12-09）
+  const bombsSpent=f.bodies?.length&&(f.groundKind==='attack'&&f.bodies.every(body=>!body.alive||body.bombsLeft===0)||
+    f.groundKind==='fighter'&&f.bodies.every(body=>!body.alive||body.missilesLeft===0));
   if(bombsSpent)f.groundBombsSpentAt??=gameSec;else f.groundBombsSpentAt=null;
   const gunDone=bombsSpent&&gameSec-f.groundBombsSpentAt>=(r.airGunAfterBombsSec??0)-1e-8;
   if(f.groundSupply<=r.airReturn||gunDone){

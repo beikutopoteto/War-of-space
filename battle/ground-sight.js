@@ -67,11 +67,13 @@ function groundEye(f){
   if(f.groundKind==='drone')return {x:f.pos.x,z:f.pos.z,y:f.pos.y};
   return {x:f.pos.x,z:f.pos.z,y:groundHeight(f.pos.x,f.pos.z)+groundBandHeight(f.band)+groundSightRules().eyeHeight};
 }
+// 夜と天候で視界が縮む（battle/ground-weather.js、ユーザー決定 2026-12-09）
+const groundSightWeather=f=>typeof groundWeatherSight==='function'?groundWeatherSight(f):1;
 function groundSightRange(f){
   if(f.groundConvoy)return 0;
-  if(f.groundKind==='drone')return groundRuleSet().combat.drone.sightKm*GROUND_SCALE;
+  if(f.groundKind==='drone')return groundRuleSet().combat.drone.sightKm*GROUND_SCALE*groundSightWeather(f);
   const r=groundSightRules(), base=r[f.groundKind]??r.basic;
-  return base*(1+r.heightGain*Math.min(1,Math.max(0,groundHeight(f.pos.x,f.pos.z))/r.heightForMax));
+  return base*(1+r.heightGain*Math.min(1,Math.max(0,groundHeight(f.pos.x,f.pos.z))/r.heightForMax))*groundSightWeather(f);
 }
 // 木を4戦闘単位の区画に分けて、その点の近くの木だけを調べる（広い演習場で木が数千本あるため）
 let groundForestSource=null,groundForestBins=null;
@@ -235,7 +237,7 @@ function groundSiteRoof(s){
 }
 function groundSiteObservers(team){
   const r=groundSightRules();
-  return (typeof groundSites==='undefined'?[]:groundSites).filter(s=>s.owner===team).map(s=>({source:s,eye:{x:s.pos.x,z:s.pos.z,y:Math.max(groundSightHeight(s.pos.x,s.pos.z),groundSiteRoof(s))+r.eyeHeight},range:r.site}));
+  return (typeof groundSites==='undefined'?[]:groundSites).filter(s=>s.owner===team).map(s=>({source:s,eye:{x:s.pos.x,z:s.pos.z,y:Math.max(groundSightHeight(s.pos.x,s.pos.z),groundSiteRoof(s))+r.eyeHeight},range:r.site*groundSightWeather(null)}));
 }
 function groundSiteSees(observers,t,target={}){
   if(!observers.length||t.groundKind==='supportAircraft'||groundAbsent(t)||!t.alive||t.embarked)return false;

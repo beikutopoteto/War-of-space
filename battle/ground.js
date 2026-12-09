@@ -2747,6 +2747,7 @@ function groundDraw(realDt,mix=1){
   plumes.sort((a,b)=>b.boost-a.boost);
   for(const {body,config} of plumes)groundWasPlume(body,animationTime,config);
   for(const {body,config,transitionPower} of plumes)groundWasPlume(body,animationTime,config,true,transitionPower);
+  if(typeof groundWeatherDraw==='function')groundWeatherDraw(realDt);
   groundFogDraw(); groundCaptureDraw(realDt!==undefined); groundHud();
   groundStrikeDraw(); groundFxDraw(now); groundTransportDraw(); groundSupplyDraw(); groundScriptDraw();
   if(typeof groundPlanDraw==='function')groundPlanDraw();

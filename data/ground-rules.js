@@ -153,6 +153,24 @@ window.WOS_GROUND_RULES = {
   // 索敵の距離・高さは戦闘単位。空の部隊が支援機を探知する距離は20 km（80戦闘単位）。距離・高さは仮値。
   sight: { site:30, basic:30, scout:30,   // 斥候の視界 4→3 km（ユーザー決定 2026-12-08）
     concealment:{scout:.5,drone:.5}, supportAircraft:100, highSupportTarget:80, forest:.6, eyeHeight:.35, heightGain:.3, heightForMax:1.2, rayStep:.5, fogStep:2, fogEvery:.5, fogAlpha:110 },
+  // 天候と夜（ユーザー決定 2026-12-09。効き目の値は仮）。夜はどの作戦でも作戦の時計で来る。天候は作戦の weather に書いた所だけ（ユーザーが指示した所のみ）。
+  // sight は視界の倍率 [地上, 空（航空機・ドローン）]、offroad は道のない所の速さ、noDrone はドローンを上げられない、supply は補給の減り。
+  // look は見た目: amb/sun は光 [色, 強さ]、fog は遠くの靄 [色, 近い所, 遠い所]（カメラと注視点の距離に対する割合）、sky は空 [地平, 天頂]、
+  // fogRGB は見えていない所を覆う色（雪は白、承認済みの B 案）、particles は粒 {kind:'rain'|'snow'|'dust', n, streak}、cover は雪の積もり。
+  weather: {
+    night: { dusk:'18:30', dawn:'05:30', fadeMin:60, sight:[.6,.7],
+      look:{amb:[0x4a5f8a,.3],sun:[0x9ab0e0,.32],fog:[0x0c1628,1.0,5.0],sky:[0x0c1628,0x02060e]} },
+    types: {
+      rain:{name:'雨',sight:[.8,.8],look:{amb:[0xa4b0b8,.46],sun:[0xc8d2dc,.6],fog:[0x8a969f,.9,4.2],sky:[0x8a969f,0x6c7884],fogRGB:[138,150,159],particles:{kind:'rain',n:2200,len:1.0}},
+        night:{amb:[0x40527a,.26],sun:[0x8aa0d0,.24],fog:[0x0d141e,.7,3.4],sky:[0x0d141e,0x03070d],particles:{kind:'rain',n:3600,len:1.2,color:0x8a9ab4}}},
+      storm:{name:'嵐',sight:[.6,.5],noDrone:true,look:{amb:[0x8c98a0,.38],sun:[0xb0bcc8,.36],fog:[0x66717a,.6,2.8],sky:[0x66717a,0x4a545e],fogRGB:[102,113,122],particles:{kind:'rain',n:5200,len:1.5}}},
+      snow:{name:'雪',sight:[.8,.8],offroad:.85,look:{amb:[0xe4ecf4,.62],sun:[0xf4f8ff,.6],fog:[0xd4dce4,.9,4.2],sky:[0xd4dce4,0xb6c4d2],fogRGB:[236,241,246],cover:[0xc4ceda,.72],particles:{kind:'snow',n:2600}}},
+      blizzard:{name:'吹雪',sight:[.5,.4],offroad:.7,noDrone:true,look:{amb:[0xe4ecf4,.58],sun:[0xf4f8ff,.4],fog:[0xdfe5ea,.4,2.3],sky:[0xdfe5ea,0xd0d8e0],fogRGB:[236,241,246],cover:[0xc4ceda,.85],particles:{kind:'snow',n:5000,streak:true}}},
+      fog:{name:'霧',sight:[.5,.6],look:{amb:[0xc8d0d4,.55],sun:[0xe8ecee,.45],fog:[0xbcc4c8,.3,2.0],sky:[0xbcc4c8,0xaab4ba],fogRGB:[188,196,200]}},
+      sandstorm:{name:'砂嵐',sight:[.4,.4],noDrone:true,look:{amb:[0xd8b484,.55],sun:[0xffc890,.5],fog:[0xb88f58,.4,2.3],sky:[0xb88f58,0x9a7444],fogRGB:[184,143,88],particles:{kind:'dust',n:4500}}},
+      heat:{name:'猛暑',supply:1.2,look:{amb:[0xf0dcc0,.62],sun:[0xfff0d0,1.45],fog:[0xe6dcc6,1.2,5.5],sky:[0xe6dcc6,0x9cb8d0]}}
+    }
+  },
   // 地点攻撃の試作値。距離は戦闘単位。散布は着弾中心の最大ずれ、威力は unitTypes の dmg。
   // 2026-11-17決定の最大値で遊ぶ。initialは将来の研究用データだけで、現在は参照しない。
   // dmgScale は地点攻撃の弾だけに掛ける威力の倍率（対地の直射は unitTypes の weapons を参照）。間接の砲撃は2倍（ユーザー決定 2026-11-17）。

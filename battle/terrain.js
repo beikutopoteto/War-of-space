@@ -341,7 +341,8 @@ function groundFactor(x,z,kind){
   // 道路でも通行不能な川は渡れない。橋はriver=1なので道路加速を受ける。
   if(groundRoadQuery(d)(gx,gy))return groundRoadFactor(kind)*river;
   const c=Math.floor(gx/d.meta.cellKm),r=Math.floor(gy/d.meta.cellKm),marsh=d.terrain.cells[r*d.terrain.cols+c]==='沼地'?(groundRuleSet().movement.marsh[kind]??1):1;
-  return marsh*river;
+  // 雪・吹雪は道のない所を遅くする（ユーザー決定 2026-12-09）
+  return marsh*river*(typeof groundWeatherNow==='function'?groundWeatherNow().offroad:1);
 }
 /* 町の作り（docs/town-roads.md 5.、docs/terrain.md 3.5）。座標は km（地図の x 東・y 北）。
    ① 幹線（地図の道）を中心から外へたどる → ② 型と段階で集散路を引く → ③ 生活道路を集散路から直角に伸ばし、別の道に当たれば T 字、町の外れや水に当たれば行き止まり
@@ -1799,6 +1800,7 @@ function groundSetup(id){
   groundTerrainId=id||null;groundDimensionCache=null;
   if(id){rebuildGroundRuleSet();groundSetupCoordinates();}
   if(typeof groundSightReset==='function')groundSightReset();
+  if(typeof groundWeatherClear==='function')groundWeatherClear();
   if(typeof groundBallisticReset==='function')groundBallisticReset();
   if(groundWaterMaterial){ groundWaterMaterial.uniforms.mask.value.dispose(); groundWaterMaterial=null; }
   if(groundBoard){
