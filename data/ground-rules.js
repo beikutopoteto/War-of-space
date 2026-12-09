@@ -159,10 +159,11 @@ window.WOS_GROUND_RULES = {
   // fogRGB は見えていない所を覆う色（雪は白、承認済みの B 案）、particles は粒 {kind:'rain'|'snow'|'dust', n, streak}、cover は雪の積もり。
   weather: {
     night: { dusk:'18:30', dawn:'05:30', fadeMin:60, sight:[.6,.7],
-      look:{amb:[0x4a5f8a,.3],sun:[0x9ab0e0,.32],fog:[0x0c1628,1.0,5.0],sky:[0x0c1628,0x02060e]} },
+      look:{amb:[0x8aa0c8,.62],sun:[0xbccbea,.68],fog:[0x1c2a44,1.6,6.5],sky:[0x1c2a44,0x070e1c]},
+      lights:{share:.18,size:3.2} }, // 街の灯り: 建物のおよそ2割の窓に灯り（ユーザー承認 2026-12-09）
     types: {
       rain:{name:'雨',sight:[.8,.8],look:{amb:[0xa4b0b8,.46],sun:[0xc8d2dc,.6],fog:[0x8a969f,.9,4.2],sky:[0x8a969f,0x6c7884],fogRGB:[138,150,159],particles:{kind:'rain',n:2200,len:1.0}},
-        night:{amb:[0x40527a,.26],sun:[0x8aa0d0,.24],fog:[0x0d141e,.7,3.4],sky:[0x0d141e,0x03070d],particles:{kind:'rain',n:3600,len:1.2,color:0x8a9ab4}}},
+        night:{amb:[0x7a8cb0,.54],sun:[0xa8b8d8,.56],fog:[0x1a2434,1.2,5.0],sky:[0x1a2434,0x060a12],particles:{kind:'rain',n:3600,len:1.2,color:0x8a9ab4}}},
       storm:{name:'嵐',sight:[.6,.5],noDrone:true,look:{amb:[0x8c98a0,.38],sun:[0xb0bcc8,.36],fog:[0x66717a,.6,2.8],sky:[0x66717a,0x4a545e],fogRGB:[102,113,122],particles:{kind:'rain',n:5200,len:1.5}}},
       snow:{name:'雪',sight:[.8,.8],offroad:.85,look:{amb:[0xe4ecf4,.62],sun:[0xf4f8ff,.6],fog:[0xd4dce4,.9,4.2],sky:[0xd4dce4,0xb6c4d2],fogRGB:[236,241,246],cover:[0xc4ceda,.72],particles:{kind:'snow',n:2600}}},
       blizzard:{name:'吹雪',sight:[.5,.4],offroad:.7,noDrone:true,look:{amb:[0xe4ecf4,.58],sun:[0xf4f8ff,.4],fog:[0xdfe5ea,.4,2.3],sky:[0xdfe5ea,0xd0d8e0],fogRGB:[236,241,246],cover:[0xc4ceda,.85],particles:{kind:'snow',n:5000,streak:true}}},

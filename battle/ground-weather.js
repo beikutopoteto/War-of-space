@@ -84,6 +84,21 @@ function groundWeatherDraw(realDt=0){
   groundWeatherCover(st,L.cover);
   const spec=cur&&(nightT>=.5&&cur.night?.particles||cur.look?.particles)||null;
   groundWeatherParticles(st,spec,fade,dist,realDt);
+  groundWeatherTownLights(st,rules.night.lights,nightT);
+}
+// 街の灯り: 建物の一部の屋根に暖かい点を置き、夜の深さに合わせて明るくする
+function groundWeatherTownLights(st,spec,level){
+  if(!spec||level<=.001||typeof groundBuildings==='undefined'||!groundBuildings?.length){if(st.lights)st.lights.visible=false;return;}
+  if(!st.lights){
+    let sd=5;const r=()=>{sd=(sd*16807)%2147483647;return sd/2147483647;};const p=[],col=[];
+    for(const b of groundBuildings){if(r()>spec.share)continue;p.push(b.x+(r()-.5)*b.w*.6,b.top+.05,b.z+(r()-.5)*b.d*.6);const w=r()<.8;col.push(1,w?.78:.95,w?.45:.85);}
+    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+    const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d'),g=x.createRadialGradient(16,16,0,16,16,16);
+    g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.3,'rgba(255,255,255,.6)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,32,32);
+    st.lights=new THREE.Points(geo,new THREE.PointsMaterial({map:new THREE.CanvasTexture(c),vertexColors:true,size:spec.size,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));
+    scene.add(st.lights);
+  }
+  st.lights.visible=true;st.lights.material.opacity=level;
 }
 // 見えていない所を覆う色（雪は白）。色が変わったときだけ塗り直す
 function groundWeatherFogTint(st,rgb){
@@ -172,5 +187,6 @@ function groundWeatherClear(st=groundWeatherLookState){
   if(!st)return;
   if(st.particles){scene.remove(st.particles.group);st.particles.group.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});}
   if(st.cover){st.cover.parent?.remove(st.cover);st.cover.material.map?.dispose();st.cover.material.dispose();}
+  if(st.lights){scene.remove(st.lights);st.lights.geometry.dispose();st.lights.material.map?.dispose();st.lights.material.dispose();}
   groundWeatherLookState=null;
 }
