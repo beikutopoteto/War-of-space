@@ -17,11 +17,14 @@ function droneCases(){
     WOS.start({op:operation.id,fleets:[{name:'確認用斥候',kind:'scout',at:[10,18],platoons:3,stance:'engage'}]});
     if(talking)endTalk();if(deploying)endDeploy();setSpeed(0);
     op={...op,npc:null,groundDrill:false,groundStaticEnemies:false,groundHQ:{0:'A',1:'F'}};
+    // 飛行と時間の場面は前の速さ1 km/秒・視界の半径2 kmで測る。今の値（3・4、ユーザー決定 2026-12-08）は別に確かめる
+    const droneRule=groundRuleSet().combat.drone;check('ドローンの速さ3 km/秒・視界の半径4 km',droneRule.speedKmPerSecond===3&&droneRule.sightKm===4);
+    Object.assign(droneRule,{speedKmPerSecond:1,sightKm:2});
     groundSites=[];groundHeight=()=>0;groundHeightCacheReset();groundForests=[];groundBuildings=[];
     fleets=fleets.filter(f=>f.name==='確認用斥候');
     const scout=fleets[0], enemy=spawn('infantry',1,10,18);
     setPoint(scout,10,18);scout.groundSupply=groundSupplyUnitMax(scout);
-    check('斥候10 km・歩兵7.5 km',groundSightRange(scout)===40&&groundSightRange(enemy)===30);
+    check('斥候7.5 km・歩兵7.5 km',groundSightRange(scout)===30&&groundSightRange(enemy)===30);
     setPoint(enemy,13.75,18);check('野原で0.5倍の境界',groundCanSee(enemy,scout));
     setPoint(enemy,13.76,18);check('野原で0.5倍の外',!groundCanSee(enemy,scout));
     groundForests=[{x:scout.pos.x,z:scout.pos.z,r:1}];
@@ -197,6 +200,7 @@ function droneCases(){
     check('斥候全滅で残りの駒も失う',survivor&&!survivor.alive&&!groundDroneStock(scout).max);
     check('兵科一覧に旧ハイブもドローンも出ない',!Object.hasOwn(WOS_GROUND_ORG.types(),'droneHive')&&!Object.hasOwn(WOS_GROUND_ORG.types(),'drone'));
   }finally{
+    Object.assign(groundRuleSet().combat.drone,{speedKmPerSecond:3,sightKm:4});
     operation.enemies=savedEnemies;Math.random=terrain.random;groundHeight=terrain.height;
     groundForests=terrain.forests;groundBuildings=terrain.buildings;groundHeightCacheReset();
   }
@@ -208,6 +212,7 @@ function droneNpcCases(){
   if(talking)endTalk();if(deploying)endDeploy();setSpeed(0);
   op={...op,groundDrill:false,groundStaticEnemies:false,groundHQ:{0:'A',1:'F'},npc:{0:{doctrine:'earth',level:'standard'}}};
   const saved={forests:groundForests,buildings:groundBuildings};
+  Object.assign(groundRuleSet().combat.drone,{speedKmPerSecond:1,sightKm:2});
   try{
     const scout=fleets.find(f=>f.name==='NPC確認用斥候');
     const setPoint=(f,x,y)=>{f.pos.copy(groundPoint(x,y));f.pos.y=groundUnitHeight(f);};
@@ -316,6 +321,7 @@ function droneNpcCases(){
     const wave=groundDroneSlots(scout).filter(s=>s.drone?.groundDrone.mission?.target===tank);
     check('交戦中の戦車には複数枠を同時に突入させる',wave.length>=2);
   }finally{
+    Object.assign(groundRuleSet().combat.drone,{speedKmPerSecond:3,sightKm:4});
     groundForests=saved.forests;groundBuildings=saved.buildings;
   }
   return checks;
