@@ -69,7 +69,8 @@ function groundWeatherDraw(realDt=0){
         fogRGB:[0,0,0],cover:[0xc4ceda,0]}};
   }
   const t=groundWeatherOpMin(),e=groundWeatherEntry(t),nightT=groundNightLevel(t);
-  if(!e.cur&&!e.prev&&nightT<=0&&!st.touched)return; // 晴れの昼は何もしない
+  groundCloudDraw(st,nightT);
+  if(!e.cur&&!e.prev&&nightT<=0&&!st.touched)return; // 晴れの昼は雲のほかに何もしない
   st.touched=true;
   const dist=camera.position.distanceTo(controls.target),types=rules.types||{};
   const cur=e.cur&&types[e.cur.type],prev=e.prev&&types[e.prev.type];
@@ -187,6 +188,165 @@ function groundWeatherClear(st=groundWeatherLookState){
   if(!st)return;
   if(st.particles){scene.remove(st.particles.group);st.particles.group.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});}
   if(st.cover){st.cover.parent?.remove(st.cover);st.cover.material.map?.dispose();st.cover.material.dispose();}
+  if(st.clouds)groundCloudDispose(st.clouds);
   if(st.lights){scene.remove(st.lights);st.lights.geometry.dispose();st.lights.material.map?.dispose();st.lights.material.dispose();}
   groundWeatherLookState=null;
+}
+
+/* ---------- 雲（ユーザー決定 2026-12-09、見た目は見本で承認） ----------
+   雲は二通り。晴れのときの見た目だけの雲（weather.clouds.few）と、雨・雪・嵐・吹雪・曇り（types の clouds:true）の効き目のある雲（many）。
+   効き目のある雲がかかっている所では、雲の層（alt、地面からの高さ）をまたぐ視線が通らない: 地上・低高度から高高度の機体は見えず、
+   高高度からは地上・低高度が見えず狙えない（groundSeenFrom）。地点を指す爆撃はできる。
+   雲は作戦の風（op.wind {deg,kmh}、なければ作戦ごとの向き）でゆっくり流れ、濃さも少しずつ変わる。位置は作戦の時計だけで決まる。 */
+let groundCloudField=null,groundCloudBins=null,groundCloudAtlasTex=null;
+function groundCloudRules(){return groundWeatherRules()?.clouds||null;}
+function groundCloudSeed(){let h=2166136261;for(const ch of String(op?.id||'op'))h=Math.imul(h^ch.charCodeAt(0),16777619);return (h>>>0)%2147483646+1;}
+// 雲の並び（作戦と盤ごとに一度だけ作る）。前の few 個は晴れでも出る雲、残りは効き目のある天候で足される雲
+function groundCloudFieldGet(){
+  const c=groundCloudRules();
+  if(!c||typeof op==='undefined'||!op?.ground||typeof groundDimensions!=='function')return null;
+  const dim=groundDimensions();
+  if(groundCloudField&&groundCloudField.op===op&&groundCloudField.rules===c&&groundCloudField.dim===dim)return groundCloudField;
+  let sd=groundCloudSeed();const r=()=>{sd=(sd*16807)%2147483647;return sd/2147483647;};
+  const margin=80,W=dim.widthWorld+margin*2,H=dim.heightWorld+margin*2,area=W*H/1e4;
+  const nFew=Math.min(c.max,Math.round(c.few*area)),nAll=Math.min(c.max,Math.max(nFew,Math.round(c.many*area)));
+  const deg=op.wind?.deg??r()*360,kmh=op.wind?.kmh??c.kmh,v=kmh*GROUND_SCALE/60,rad=deg*Math.PI/180;
+  const clouds=[];
+  for(let i=0;i<nAll;i++){
+    const few=i<nFew;let x,z,ok=false;
+    // 多い時は帯状に固まり、切れ間ができる
+    for(let k=0;k<8&&!ok;k++){x=(r()-.5)*W;z=(r()-.5)*H;ok=few||Math.sin(x*.012+z*.02)+Math.sin(z*.017)*.8>-.6;}
+    const R=few?5+r()*12:8+r()*18,stretch=1+r()*2.2,ang=r()*Math.PI,n=Math.round(2+stretch*2+r()*3),puffs=[];
+    for(let j=0;j<n;j++){const sc=R*(.9+r()*.9);
+      puffs.push({along:(r()*2-1)*R*stretch*.7,side:(r()*2-1)*R*.35,dy:r()*R*.25,sx:sc*(1.2+r()*.6),sy:sc*(.7+r()*.4),rot:r()*Math.PI*2,tile:Math.floor(r()*6),phase:r()*6.283});}
+    clouds.push({x0:x,z0:z,R,stretch,ang,few,puffs,phase:r()*6.283,a:R*(stretch*.7+.35),b:R*.55});
+  }
+  return groundCloudField={op,rules:c,dim,W,H,vx:Math.sin(rad)*v,vz:-Math.cos(rad)*v,clouds,nFew,puffCount:clouds.reduce((s,q)=>s+q.puffs.length,0)};
+}
+const groundCloudWrap=(v,W)=>((v+W/2)%W+W)%W-W/2;
+// 雲の量（many の割合 0〜1）と、効き目があるか
+function groundCloudAmount(t=groundWeatherOpMin()){
+  const types=groundWeatherRules()?.types||{},e=groundWeatherEntry(t),has=x=>!!(x&&types[x.type]?.clouds);
+  const fade=Math.max(0,Math.min(1,(t-e.at)/GROUND_WEATHER_FADE_MIN)),a=has(e.prev)?1:0,b=has(e.cur)?1:0;
+  return {amt:a+(b-a)*fade,block:!!b};
+}
+// 雲 i の出方 0〜1（few はいつも 1、残りは量に合わせて順に出る）
+function groundCloudWeight(field,i,amt){
+  if(i<field.nFew)return 1;
+  return Math.max(0,Math.min(1,amt*(field.clouds.length-field.nFew)-(i-field.nFew)));
+}
+function groundCloudCenter(field,q,t){return [groundCloudWrap(q.x0+field.vx*t,field.W),groundCloudWrap(q.z0+field.vz*t,field.H)];}
+function groundCloudSize(q,t){return .85+.15*Math.sin(t/120+q.phase);}
+// 効き目のある雲を作戦の1分ごとに区画へ振り分ける
+const GROUND_CLOUD_BIN=64;
+function groundCloudBinsNow(){
+  const field=groundCloudFieldGet();if(!field)return null;
+  const t=Math.floor(groundWeatherOpMin()),A=groundCloudAmount(t);
+  if(groundCloudBins&&groundCloudBins.field===field&&groundCloudBins.t===t)return groundCloudBins;
+  const cells=new Map();
+  if(A.block)field.clouds.forEach((q,i)=>{
+    if(groundCloudWeight(field,i,A.amt)<.5)return;
+    const [x,z]=groundCloudCenter(field,q,t),s=groundCloudSize(q,t),a=q.a*s,b=q.b*s,item={x,z,a,b,c:Math.cos(q.ang),sn:Math.sin(q.ang)};
+    for(let cx=Math.floor((x-a)/GROUND_CLOUD_BIN);cx<=Math.floor((x+a)/GROUND_CLOUD_BIN);cx++)
+      for(let cz=Math.floor((z-a)/GROUND_CLOUD_BIN);cz<=Math.floor((z+a)/GROUND_CLOUD_BIN);cz++){
+        const k=cx+','+cz;if(!cells.has(k))cells.set(k,[]);cells.get(k).push(item);}
+  });
+  return groundCloudBins={field,t,block:A.block,cells,alt:field.rules.alt};
+}
+// その地点の上に効き目のある雲がかかっているか
+function groundCloudCovers(x,z){
+  const bins=groundCloudBinsNow();if(!bins?.block)return false;
+  const list=bins.cells.get(Math.floor(x/GROUND_CLOUD_BIN)+','+Math.floor(z/GROUND_CLOUD_BIN));if(!list)return false;
+  return list.some(q=>{const dx=x-q.x,dz=z-q.z,u=(dx*q.c+dz*q.sn)/q.a,w=(-dx*q.sn+dz*q.c)/q.b;return u*u+w*w<1;});
+}
+// 視線 a→b が雲の層をまたぎ、またぐ所に雲があれば true（a, b は {x,y,z}、y は世界の高さ）
+function groundCloudBlocksLine(a,b){
+  const bins=groundCloudBinsNow();if(!bins?.block||typeof groundHeight!=='function')return false;
+  const ha=a.y-groundHeight(a.x,a.z)-bins.alt,hb=b.y-groundHeight(b.x,b.z)-bins.alt;
+  if(ha*hb>=0)return false;
+  const s=ha/(ha-hb);
+  return groundCloudCovers(a.x+(b.x-a.x)*s,a.z+(b.z-a.z)*s);
+}
+// 霧や見え方の使い回しを、雲が動いたら捨てるための鍵（効き目のある雲がないときは空）
+function groundCloudKey(){const b=groundCloudBinsNow();return b?.block?'c'+b.t:'';}
+function groundCloudAbove(p){const b=groundCloudBinsNow();return !!b?.block&&typeof groundHeight==='function'&&p.y-groundHeight(p.x,p.z)>b.alt;}
+// 雲の模様（形の不揃いな6枚を 3×2 に並べた1枚の絵）
+function groundCloudAtlas(){
+  if(groundCloudAtlasTex)return groundCloudAtlasTex;
+  const hash=(x,y,s)=>{const n=Math.sin(x*127.1+y*311.7+s*74.7)*43758.5453;return n-Math.floor(n);};
+  const vnoise=(x,y,s)=>{const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf);
+    const a=hash(xi,yi,s),b=hash(xi+1,yi,s),c=hash(xi,yi+1,s),d=hash(xi+1,yi+1,s);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;};
+  const fbm=(x,y,s)=>{let t=0,a=.5,f=1;for(let i=0;i<5;i++){t+=a*vnoise(x*f,y*f,s+i*13);a*=.5;f*=2;}return t;};
+  const N=typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT?96:160,cv=document.createElement('canvas');cv.width=N*3;cv.height=N*2;
+  const x=cv.getContext('2d');
+  for(let s=0;s<6;s++){const img=x.createImageData(N,N);
+    for(let j=0;j<N;j++)for(let i=0;i<N;i++){const u=i/N*2-1,v=j/N*2-1,r=Math.hypot(u,v*1.15);
+      const edge=.62+.5*(fbm(u*2.2+s*3,v*2.2,s)-.5)*1.6;          // 縁を雲ごとに不揃いに
+      let a=Math.max(0,Math.min(1,(edge-r)/.32));a*=a;            // ふちを大きくぼかす
+      a*=.55+.45*fbm(u*5+9,v*5,s+5);                              // 中もまだらに薄く
+      const shade=235-28*Math.max(0,v)-18*(1-fbm(u*3,v*3,s+2));   // 下側と凹みを灰色に
+      const k=(j*N+i)*4;img.data[k]=shade;img.data[k+1]=shade+3;img.data[k+2]=Math.min(255,shade+10);img.data[k+3]=a*255;}
+    x.putImageData(img,(s%3)*N,Math.floor(s/3)*N);}
+  return groundCloudAtlasTex=new THREE.CanvasTexture(cv);
+}
+function groundCloudBuild(field){
+  const plane=new THREE.PlaneGeometry(1,1),P=field.puffCount,S=field.clouds.length,group=new THREE.Group();
+  const inst=(n,size)=>{const a=new THREE.InstancedBufferAttribute(new Float32Array(n*size),size);a.setUsage(THREE.DynamicDrawUsage);return a;};
+  const geo=new THREE.InstancedBufferGeometry();geo.index=plane.index;geo.setAttribute('position',plane.attributes.position);geo.setAttribute('uv',plane.attributes.uv);
+  geo.setAttribute('iPos',inst(P,3));geo.setAttribute('iShape',new THREE.InstancedBufferAttribute(new Float32Array(P*4),4));geo.setAttribute('iAlpha',inst(P,1));geo.instanceCount=P;
+  const shape=geo.attributes.iShape.array;let k=0;
+  for(const q of field.clouds)for(const p of q.puffs){shape.set([p.sx,p.sy,p.rot,p.tile],k*4);k++;}
+  const puffs=new THREE.Mesh(geo,new THREE.ShaderMaterial({transparent:true,depthWrite:false,
+    uniforms:{map:{value:groundCloudAtlas()},color:{value:new THREE.Color(0xffffff)},opacity:{value:1},fogColor:{value:new THREE.Color()},fogNear:{value:1},fogFar:{value:2}},
+    vertexShader:`attribute vec3 iPos;attribute vec4 iShape;attribute float iAlpha;varying vec2 vUv;varying float vA;varying float vFog;
+      void main(){vec4 mv=modelViewMatrix*vec4(iPos,1.0);float c=cos(iShape.z),s=sin(iShape.z);vec2 p=position.xy*iShape.xy;
+        mv.xy+=vec2(c*p.x-s*p.y,s*p.x+c*p.y);vUv=(uv+vec2(mod(iShape.w,3.0),floor(iShape.w/3.0)))/vec2(3.0,2.0);
+        vA=iAlpha;vFog=-mv.z;gl_Position=projectionMatrix*mv;}`,
+    fragmentShader:`uniform sampler2D map;uniform vec3 color;uniform float opacity;uniform vec3 fogColor;uniform float fogNear;uniform float fogFar;
+      varying vec2 vUv;varying float vA;varying float vFog;
+      void main(){vec4 t=texture2D(map,vUv);float f=smoothstep(fogNear,fogFar,vFog);gl_FragColor=vec4(mix(t.rgb*color,fogColor,f),t.a*vA*opacity);}`}));
+  puffs.frustumCulled=false;puffs.renderOrder=3;
+  const sg=new THREE.InstancedBufferGeometry();sg.index=plane.index;sg.setAttribute('position',plane.attributes.position);
+  sg.setAttribute('iPos',inst(S,3));sg.setAttribute('iShape',inst(S,3));sg.setAttribute('iAlpha',inst(S,1));sg.instanceCount=S;
+  const shadows=new THREE.Mesh(sg,new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{opacity:{value:.6}},
+    vertexShader:`attribute vec3 iPos;attribute vec3 iShape;attribute float iAlpha;varying vec2 vL;varying float vA;
+      void main(){vec2 p=position.xy*iShape.xy;float c=cos(iShape.z),s=sin(iShape.z);vec3 w=iPos+vec3(c*p.x-s*p.y,0.0,s*p.x+c*p.y);
+        vL=position.xy*2.0;vA=iAlpha;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0);}`,
+    fragmentShader:`uniform float opacity;varying vec2 vL;varying float vA;
+      void main(){float a=(1.0-smoothstep(0.0,1.0,length(vL)))*0.4*vA*opacity;gl_FragColor=vec4(0.0,0.0,0.0,a);}`}));
+  shadows.frustumCulled=false;shadows.renderOrder=2;
+  group.add(shadows,puffs);scene.add(group);
+  return {field,group,puffs,shadows};
+}
+// 毎フレーム: 雲を風で流し、濃さを少しずつ変え、昼夜と天候で色を変える
+function groundCloudDraw(st,nightT,fogL){
+  const field=groundCloudFieldGet(),c=groundCloudRules();
+  if(!field){if(st.clouds)st.clouds.group.visible=false;return;}
+  if(!st.clouds||st.clouds.field!==field){if(st.clouds)groundCloudDispose(st.clouds);st.clouds=groundCloudBuild(field);}
+  const cl=st.clouds,t=groundWeatherOpMin(),A=groundCloudAmount(t),light=typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT;
+  cl.group.visible=true;
+  const pos=cl.puffs.geometry.attributes.iPos.array,alpha=cl.puffs.geometry.attributes.iAlpha.array;
+  const spos=cl.shadows.geometry.attributes.iPos.array,sshape=cl.shadows.geometry.attributes.iShape.array,salpha=cl.shadows.geometry.attributes.iAlpha.array;
+  const cam=camera.position;let k=0;
+  field.clouds.forEach((q,i)=>{
+    const w=groundCloudWeight(field,i,A.amt),[x,z]=groundCloudCenter(field,q,t),s=groundCloudSize(q,t),gy=w>0?groundHeight(x,z):0;
+    const y=gy+c.alt,dx=Math.cos(q.ang),dz=Math.sin(q.ang);
+    // カメラのすぐそばの雲は薄くする（盤が見えなくならないように）
+    const near=Math.max(0,Math.min(1,(Math.hypot(cam.x-x,cam.y-y,cam.z-z)-q.R)/(q.R*1.5)));
+    q.puffs.forEach((p,j)=>{
+      pos[k*3]=x+(dx*p.along-dz*p.side)*s;pos[k*3+1]=y+p.dy;pos[k*3+2]=z+(dz*p.along+dx*p.side)*s;
+      alpha[k]=light&&j%2?0:w*near*(light?1.3:1)*(.75+.25*Math.sin(t/45+p.phase));k++;});
+    spos.set([x+8,gy+1,z+6],i*3);sshape.set([q.R*q.stretch*s*2,q.R*s*2,-q.ang],i*3);salpha[i]=w;
+  });
+  for(const a of [cl.puffs.geometry.attributes.iPos,cl.puffs.geometry.attributes.iAlpha,cl.shadows.geometry.attributes.iPos,cl.shadows.geometry.attributes.iShape,cl.shadows.geometry.attributes.iAlpha])a.needsUpdate=true;
+  const [day,wet,night]=c.color,u=cl.puffs.material.uniforms;
+  u.color.value.setHex(day).lerp(new THREE.Color(wet),A.amt).lerp(new THREE.Color(night),nightT);
+  u.opacity.value=c.opacity;
+  if(scene.fog){u.fogColor.value.copy(scene.fog.color);u.fogNear.value=scene.fog.near;u.fogFar.value=scene.fog.far;}else{u.fogNear.value=1e9;u.fogFar.value=1e9+1;}
+  // 影は晴れの昼だけ（曇りや夜は光が散って影が消える）
+  cl.shadows.material.uniforms.opacity.value=.6*(1-nightT)*(1-A.amt);
+  cl.shadows.visible=cl.shadows.material.uniforms.opacity.value>.01;
+}
+function groundCloudDispose(cl){
+  scene.remove(cl.group);cl.puffs.geometry.dispose();cl.puffs.material.dispose();cl.shadows.geometry.dispose();cl.shadows.material.dispose();
 }

@@ -26,7 +26,7 @@ function groundAASolution(f,t){
   if(typeof groundDrillAATargetAvailable==='function'&&!groundDrillAATargetAvailable(t))return false;
   if(!f.pos||!t.pos||![f.pos.x,f.pos.y,f.pos.z,t.pos.x,t.pos.y,t.pos.z].every(Number.isFinite))return false;
   const range=groundAARange(f,t);
-  if(!(range>0&&groundFireFactor(f,t,true)>0&&groundSeenBy(f.team,t)))return false;
+  if(!(range>0&&groundFireFactor(f,t,true)>0&&groundSeenFrom(f,t)))return false;
   if(groundShotInRange(f,t,range,true))return true;
   // 最寄りの飛行機体が遮蔽物の裏でも、別の機体に射線が通ることがある。
   return f.groundKind==='mobileAA'&&!!f.bodies&&groundWasBodyFlight(t)&&groundBodiesWithinReach(f,t,range)&&
@@ -38,7 +38,7 @@ function groundInfraredTarget(f,t){
   return t?.alive&&t.team!==f.team&&!t.embarked&&!groundAbsent(t)&&
     // 自走対空砲のミサイルは地上の的に撃たない（ユーザー決定 2026-11-29）: W.A.S. は巡航・低空・高空にいるときだけ。歩いている・上がり始めの W.A.S. は除く。ドローンは撃つ
     (groundFlyingAircraft(t)&&groundAirTarget(t)||(f.groundKind==='mobileAA'?t.groundKind==='was'&&(t.band==='cruise'||groundAirTarget(t)):groundWasFlying(t))||t.groundKind==='drone')&&
-    (typeof groundDrillAATargetAvailable!=='function'||groundDrillAATargetAvailable(t))&&groundSeenBy(f.team,t);
+    (typeof groundDrillAATargetAvailable!=='function'||groundDrillAATargetAvailable(t))&&groundSeenFrom(f,t);
 }
 function groundInfraredTargetPresent({t,body,j}){
   return t.alive&&!t.embarked&&!groundAbsent(t)&&(!body||body.alive&&t.bodies?.[j]===body);
@@ -193,7 +193,7 @@ function groundAutoAAStep(dt,wasClocksAdvanced=false){
     const reloading=f.bodies?f.bodies.every(b=>!b.alive||(was?b.shotT>0&&b.parallelT>0:b.aaT>1e-8)):f.groundAATimer>1e-8;
     // 装填中は表示の目標を保持し、発射時に射線を確認する。
     if(reloading){
-      if(previous?.alive&&previous.team!==f.team&&!previous.embarked&&!groundAbsent(previous)&&groundAATargetable(previous)&&groundSeenBy(f.team,previous)&&
+      if(previous?.alive&&previous.team!==f.team&&!previous.embarked&&!groundAbsent(previous)&&groundAATargetable(previous)&&groundSeenFrom(f,previous)&&
         !(melee?.multi&&previous.groundWasFlight?.dogfight?.group===melee)){
         const range=groundAARange(f,previous);
         if(!f.groundAATarget&&(groundUsesFlightBodies(f,previous)?groundBodiesWithinReach(f,previous,range):
@@ -203,7 +203,7 @@ function groundAutoAAStep(dt,wasClocksAdvanced=false){
     }
     const candidates=air.filter(t=>t.team!==f.team&&!t.embarked&&!groundAbsent(t)&&
       !(f.fireTarget===t&&(groundWasCruising(t)||groundWasLowDuel(f,t)))&&
-      !(melee?.multi&&t.groundWasFlight?.dogfight?.group===melee)&&groundSeenBy(f.team,t))
+      !(melee?.multi&&t.groundWasFlight?.dogfight?.group===melee)&&groundSeenFrom(f,t))
       .map(t=>({t,d:groundDistanceTo(f,t)}))
       .filter(({t,d})=>groundUsesFlightBodies(f,t)||d<=groundAARange(f,t));
     if(f.groundKind==='mobileAA'&&f.bodies){

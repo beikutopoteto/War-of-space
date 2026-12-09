@@ -161,12 +161,16 @@ window.WOS_GROUND_RULES = {
     night: { dusk:'18:30', dawn:'05:30', fadeMin:60, sight:[.6,.7],
       look:{amb:[0x8aa0c8,.62],sun:[0xbccbea,.68],fog:[0x1c2a44,1.6,6.5],sky:[0x1c2a44,0x070e1c]},
       lights:{share:.18,size:3.2} }, // 街の灯り: 建物のおよそ2割の窓に灯り（ユーザー承認 2026-12-09）
+    // 雲（見本承認 2026-12-09）: alt は地面からの雲の層の高さ（戦闘単位、6 km）、few/many は1万平方戦闘単位あたりの雲の数（晴れ／効き目のある天候）、
+    // kmh は作戦に wind がないときの風の速さ、color は [晴れ, 雨雲, 夜]。types の clouds:true が効き目のある雲を出す。
+    clouds:{alt:24,few:1.9,many:6.3,max:700,kmh:2.5,opacity:.6,color:[0xffffff,0xaab2ba,0x4a5670]},
     types: {
-      rain:{name:'雨',sight:[.8,.8],look:{amb:[0xa4b0b8,.46],sun:[0xc8d2dc,.6],fog:[0x8a969f,.9,4.2],sky:[0x8a969f,0x6c7884],fogRGB:[138,150,159],particles:{kind:'rain',n:2200,len:1.0}},
+      rain:{name:'雨',clouds:true,sight:[.8,.8],look:{amb:[0xa4b0b8,.46],sun:[0xc8d2dc,.6],fog:[0x8a969f,.9,4.2],sky:[0x8a969f,0x6c7884],fogRGB:[138,150,159],particles:{kind:'rain',n:2200,len:1.0}},
         night:{amb:[0x7a8cb0,.54],sun:[0xa8b8d8,.56],fog:[0x1a2434,1.2,5.0],sky:[0x1a2434,0x060a12],particles:{kind:'rain',n:3600,len:1.2,color:0x8a9ab4}}},
-      storm:{name:'嵐',sight:[.6,.5],noDrone:true,look:{amb:[0x8c98a0,.38],sun:[0xb0bcc8,.36],fog:[0x66717a,.6,2.8],sky:[0x66717a,0x4a545e],fogRGB:[102,113,122],particles:{kind:'rain',n:5200,len:1.5}}},
-      snow:{name:'雪',sight:[.8,.8],offroad:.85,look:{amb:[0xe4ecf4,.62],sun:[0xf4f8ff,.6],fog:[0xd4dce4,.9,4.2],sky:[0xd4dce4,0xb6c4d2],fogRGB:[236,241,246],cover:[0xc4ceda,.72],particles:{kind:'snow',n:2600}}},
-      blizzard:{name:'吹雪',sight:[.5,.4],offroad:.7,noDrone:true,look:{amb:[0xe4ecf4,.58],sun:[0xf4f8ff,.4],fog:[0xdfe5ea,.4,2.3],sky:[0xdfe5ea,0xd0d8e0],fogRGB:[236,241,246],cover:[0xc4ceda,.85],particles:{kind:'snow',n:5000,streak:true}}},
+      storm:{name:'嵐',clouds:true,sight:[.6,.5],noDrone:true,look:{amb:[0x8c98a0,.38],sun:[0xb0bcc8,.36],fog:[0x66717a,.6,2.8],sky:[0x66717a,0x4a545e],fogRGB:[102,113,122],particles:{kind:'rain',n:5200,len:1.5}}},
+      snow:{name:'雪',clouds:true,sight:[.8,.8],offroad:.85,look:{amb:[0xe4ecf4,.62],sun:[0xf4f8ff,.6],fog:[0xd4dce4,.9,4.2],sky:[0xd4dce4,0xb6c4d2],fogRGB:[236,241,246],cover:[0xc4ceda,.72],particles:{kind:'snow',n:2600}}},
+      blizzard:{name:'吹雪',clouds:true,sight:[.5,.4],offroad:.7,noDrone:true,look:{amb:[0xe4ecf4,.58],sun:[0xf4f8ff,.4],fog:[0xdfe5ea,.4,2.3],sky:[0xdfe5ea,0xd0d8e0],fogRGB:[236,241,246],cover:[0xc4ceda,.85],particles:{kind:'snow',n:5000,streak:true}}},
+      overcast:{name:'曇り',clouds:true,look:{amb:[0xb4bcc4,.5],sun:[0xd0d6dc,.7],fog:[0xa0a8b0,1.0,4.6],sky:[0xa0a8b0,0x8a949e]}}, // 降らない雲。視界は高高度とのあいだだけ切れる
       fog:{name:'霧',sight:[.5,.6],look:{amb:[0xc8d0d4,.55],sun:[0xe8ecee,.45],fog:[0xbcc4c8,.3,2.0],sky:[0xbcc4c8,0xaab4ba],fogRGB:[188,196,200]}},
       sandstorm:{name:'砂嵐',sight:[.4,.4],noDrone:true,look:{amb:[0xd8b484,.55],sun:[0xffc890,.5],fog:[0xb88f58,.4,2.3],sky:[0xb88f58,0x9a7444],fogRGB:[184,143,88],particles:{kind:'dust',n:4500}}},
       heat:{name:'猛暑',supply:1.2,look:{amb:[0xf0dcc0,.62],sun:[0xfff0d0,1.45],fog:[0xe6dcc6,1.2,5.5],sky:[0xe6dcc6,0x9cb8d0]}}

@@ -62,4 +62,30 @@ test('空の部隊とドローンは空の倍率',()=>{
   assert.equal(ctx.groundWeatherSight({groundKind:'fighter',band:'high'}),.7);
   assert.equal(ctx.groundWeatherSight(null),.6);
 });
+// 雲（2026-12-09）: 盤 200×150 km、平らな地面
+vm.runInContext(`var GROUND_SCALE=4;function groundDimensions(){return __dim;}function groundHeight(){return 0;}`,Object.assign(ctx,{__dim:{widthWorld:800,heightWorld:600}}));
+const clouds=()=>{ctx.groundCloudBins=null;vm.runInContext('groundCloudBins=null',ctx);return ctx.groundCloudBinsNow();};
+const coveredPoint=()=>{const b=clouds();for(const list of b.cells.values())for(const q of list)if(ctx.groundCloudCovers(q.x,q.z))return {x:q.x,z:q.z};return null;};
+test('晴れの作戦の雲は見た目だけ（視線を切らない）',()=>{
+  setOp({...hormuz,ground:true});clock=300;
+  const f=ctx.groundCloudFieldGet();assert.ok(f.nFew>0&&f.clouds.length>=f.nFew);
+  assert.equal(clouds().block,false);assert.equal(ctx.groundCloudKey(),'');
+  assert.equal(ctx.groundCloudBlocksLine({x:0,y:40,z:0},{x:0,y:0,z:0}),false);
+});
+test('雨の雲は、雲の層をまたぐ視線だけを切る（高高度⇔地上・低高度）',()=>{
+  setOp({...meso,ground:true});clock=1300;
+  assert.equal(clouds().block,true);const p=coveredPoint();assert.ok(p,'雲のかかった地点がある');
+  assert.equal(ctx.groundCloudBlocksLine({x:p.x,y:40,z:p.z},{x:p.x,y:0,z:p.z}),true,'高高度→地上');
+  assert.equal(ctx.groundCloudBlocksLine({x:p.x,y:12.288,z:p.z},{x:p.x,y:40,z:p.z}),true,'低高度→高高度');
+  assert.equal(ctx.groundCloudBlocksLine({x:p.x,y:0,z:p.z},{x:p.x+5,y:12.288,z:p.z}),false,'地上⇔低高度は雲の下');
+  assert.equal(ctx.groundCloudBlocksLine({x:p.x,y:40,z:p.z},{x:p.x+3,y:44,z:p.z}),false,'高高度どうし');
+  let open=null;for(let x=-400;x<400&&!open;x+=4)for(let z=-300;z<300&&!open;z+=4)if(!ctx.groundCloudCovers(x,z))open={x,z};
+  assert.ok(open,'切れ間がある');assert.equal(ctx.groundCloudBlocksLine({x:open.x,y:40,z:open.z},{x:open.x,y:0,z:open.z}),false,'切れ間からは見える');
+});
+test('雲は風で流れ、同じ時刻なら同じ所にある',()=>{
+  setOp({...meso,ground:true});clock=1300;
+  const field=ctx.groundCloudFieldGet(),q=field.clouds[0],a=ctx.groundCloudCenter(field,q,1300),b=ctx.groundCloudCenter(field,q,1300),c=ctx.groundCloudCenter(field,q,1360);
+  assert.deepEqual([...a],[...b]);
+  const moved=Math.hypot(c[0]-a[0],c[1]-a[1]);assert.ok(Math.abs(moved-2.5*4)<1e-6,'1時間で 2.5 km（10 戦闘単位）: '+moved);
+});
 console.log(`${passed} passed`);

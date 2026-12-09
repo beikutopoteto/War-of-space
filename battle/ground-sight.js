@@ -183,6 +183,7 @@ function groundBuildingsBlock(a,b){
 }
 function groundClearLine(a,b){
   if(groundBuildingsBlock(a,b))return false;
+  if(typeof groundCloudBlocksLine==='function'&&groundCloudBlocksLine(a,b))return false; // 雲の層をまたぐ視線（battle/ground-weather.js）
   const dx=b.x-a.x,dz=b.z-a.z,dy=b.y-a.y,n=Math.ceil(Math.hypot(dx,dz)/groundSightRules().rayStep);
   if(n<=1)return true;
   const grid=groundSightGrid();
@@ -259,7 +260,7 @@ function groundRememberTerritory(throttle=false){
   const previous=groundTerritorySight,same=previous?.sites===groundSites&&previous.net===net;
   if(throttle&&same&&gameSec>=previous.at&&gameSec+1e-8<previous.at+GROUND_TERRITORY_SAMPLE_SEC)return;
   const observers=fleets.filter(f=>f.team===0&&f.alive&&!f.embarked&&!groundAbsent(f)).map(f=>({eye:groundEye(f),range:groundSightRange(f)})).concat(groundSiteObservers(0));
-  const key=observers.map(o=>`${o.eye.x},${o.eye.y},${o.eye.z},${o.range}`).join('|')+'/'+groundSites.map(s=>`${s.owner}:${s.contested}:${s.progress}:${s.capturingTeam}:${s.leading}`).join('|')+'/'+(net?.edges.map(e=>`${e.owner}:${e.contested}:${e.progress}:${e.capturingTeam}`).join('|')||'');
+  const key=(typeof groundCloudKey==='function'?groundCloudKey():'')+observers.map(o=>`${o.eye.x},${o.eye.y},${o.eye.z},${o.range}`).join('|')+'/'+groundSites.map(s=>`${s.owner}:${s.contested}:${s.progress}:${s.capturingTeam}:${s.leading}`).join('|')+'/'+(net?.edges.map(e=>`${e.owner}:${e.contested}:${e.progress}:${e.capturingTeam}`).join('|')||'');
   // 同じ観測位置と所有状態で、移動前後・描画ごとに視線を引き直さない。
   if(same&&previous.key===key){previous.at=gameSec;return;}
   groundTerritorySight={sites:groundSites,net,key,at:gameSec};
@@ -370,13 +371,15 @@ function groundFogDraw(force=false){
   const last=fog.last;
   fog.next=gameSec+r.fogEvery;
   // 停止した観測点・地形が同じなら、前の霧の画像をそのまま使う。
+  // 効き目のある雲が動いたら、雲より上の目（高高度の機体）の霧は描き直す
+  const cloud=typeof groundCloudKey==='function'?groundCloudKey():'',above=o=>!!cloud&&groundCloudAbove(o.eye);
   const sameTerrain=!force&&last?.height===groundSightHeightSource&&last.buildings===groundBuildings&&last.rules===r&&
-    last.sampleHeight===groundSightHeight&&last.line===groundClearLine&&last.board===d.display.board;
+    last.sampleHeight===groundSightHeight&&last.line===groundClearLine&&last.board===d.display.board&&(last.cloud===cloud||!observers.some(above));
   if(sameTerrain&&last.observers.length===observers.length&&observers.every(({eye,range},i)=>{
       const old=last.observers[i];
       return range===old.range&&eye.x===old.eye.x&&eye.y===old.eye.y&&eye.z===old.eye.z;
     }))return;
-  fog.last={height:groundSightHeightSource,buildings:groundBuildings,rules:r,observers,sampleHeight:groundSightHeight,line:groundClearLine,board:d.display.board};
+  fog.last={height:groundSightHeightSource,buildings:groundBuildings,rules:r,observers,sampleHeight:groundSightHeight,line:groundClearLine,board:d.display.board,cloud};
   if(!sameTerrain||!fog.samples)fog.samples=groundFogSamples(d,width,height);
   const {x,z,board,eyeHeights,rays}=fog.samples;
   for(let i=0;i<board.length;i++)raw[i*4+3]=board[i]*r.fogAlpha;
@@ -385,9 +388,9 @@ function groundFogDraw(force=false){
   // 観測点ごとに届く矩形だけを走査する。円の境界・遮蔽の判定は従来と同じ。
   for(const {source,eye,range} of observers){
     if(range<0||!Number.isFinite(range))continue;
-    let view=source&&rays.get(source),memo;
-    if(view&&view.x===eye.x&&view.y===eye.y&&view.z===eye.z&&view.range===range)memo=view.memo??=new Uint8Array(board.length);
-    else if(source)rays.set(source,{...eye,range});
+    let view=source&&rays.get(source),memo;const ck=above({eye})?cloud:'';
+    if(view&&view.x===eye.x&&view.y===eye.y&&view.z===eye.z&&view.range===range&&view.cloud===ck)memo=view.memo??=new Uint8Array(board.length);
+    else if(source)rays.set(source,{...eye,range,cloud:ck});
     const left=Math.max(0,Math.floor(pixelX(eye.x-range))),right=Math.min(width-1,Math.ceil(pixelX(eye.x+range)));
     const top=Math.max(0,Math.floor(pixelY(eye.z-range))),bottom=Math.min(height-1,Math.ceil(pixelY(eye.z+range)));
     const range2=range*range;
