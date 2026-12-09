@@ -353,9 +353,9 @@ const groundKeys='<tbody>'+[
   ['編集・統合・削除','「編集・削除」を開く。「編集」は前線・侵攻線をクリックして引き直す。「統合」は移す隊の前線、統合先の前線の順にクリック。「削除」は線をクリックで削除、所属部隊をクリックで前線から外す'],
   ['進撃経路の編集','「編集」で隊ごとの矢印を左クリックして中間点を追加。○をドラッグで移動、Shift＋クリックかタッチ長押しで複数選択。○のクリックで削除や自動経路へのリセット。矢印の右クリックでその隊、侵攻線の右クリックで全隊をリセット'],
   ['追撃と復帰','前線を越えた敵は前へ7km・後ろへ35kmまで追う。追撃中の隊を選び、固有命令の「持ち場へ戻る」で復帰'],
-  ['高度','航空機は左下で「低」「高」を選ぶ。飛行中の W.A.S. は「低」で低高度へ、「地上」で超低空巡航へ切り替える'],
+  ['高度','航空機は下の命令の「高度」を押すたびに 地上→低→高 と切り替わる。飛行中の W.A.S. は「低」と「超低空」を行き来する'],
   ['W.A.S. の飛行・着陸','固有命令の「飛行」で地表すれすれの巡航に入り、「着陸」で歩きに戻る。低高度からは超低空巡航まで降りてから着陸する'],
-  ['自動交戦・命令優先','R、左下の方針ボタン、右下の部隊一覧（中隊のマスの三角。旅団・大隊の見出しの「全自動／全命令」で配下をまとめて）。命令優先は通常攻撃を命じた敵だけに行う。航空機以外の対空装備は発見・射程・射線を満たすと、どちらの方針でも独立して自動迎撃'],
+  ['自動交戦・命令優先','R、下の命令の「自動⇄命令」（宇宙戦は左下の方針ボタン）、右下の部隊一覧（中隊のマスの三角。旅団・大隊の見出しの「全自動／全命令」で配下をまとめて）。命令優先は通常攻撃を命じた敵だけに行う。航空機以外の対空装備は発見・射程・射線を満たすと、どちらの方針でも独立して自動迎撃'],
   ['戦闘中の部隊編成','右下の一覧で Shift＋クリックして中隊を選び、「＋大隊」／「＋旅団」で編成。見出しで解散し、中隊のマスや大隊の名前をドラッグして所属を変更'],
   ['補給','補給部隊は停止中、補給が8割を切った大隊の中隊へ自動で分配。ボタンを押して味方1隊を選ぶと集中補給し、満タンで自動に戻る。補給切れでは拠点で補充して大隊へ戻る'],
   ['停止・帰投','停止で未投下の任務を解除。発射・投下済みの弾は消えない。帰投補給は未発射の命令・予約を保存し、復帰後に再開'],
@@ -654,6 +654,7 @@ function updateGoal(){
   const gh=flash?'<div class="upd">目標更新中</div>':gates.length?gatesHtml():mode==='deflect'?nukeHtml():''; goalGates.hidden=!gh; if(goalGates._h!==gh){ goalGates._h=gh; goalGates.innerHTML=gh; }
   goalEl.classList.toggle('gonly',!!(gh&&op.goalGatesOnly));   // 第5節: the panel shows the gates and the garrison only (op.goalGatesOnly)
   hudTab.goal.hidden=goalEl.hidden;   // no goal, no 任務 tab
+  if(typeof groundMissionUpdate==='function')groundMissionUpdate();   // 地上戦の任務欄（地形マップつき。battle/ground-mission.js）
 }
 
 /* short conversations before and after an operation: one line at a time in a small strip at the bottom; the battle waits while it shows.

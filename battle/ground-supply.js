@@ -984,8 +984,8 @@ function groundSupplyLinksDraw(){
 }
 function groundSupplyDraw(){
   groundSupplyLinksDraw();
-  const panel=document.getElementById('groundSupplyStatus')?.parentElement,net=groundSupplyNet;
-  if(!net||!panel?.open){groundSupplyMapClear();return;}
+  const net=groundSupplyNet;
+  if(!net||!(typeof groundLayerOn==='function'&&groundLayerOn('supply'))){groundSupplyMapClear();return;}   // 左下のマップの「補給網」（battle/ground-mission.js）
   if(groundSupplyMap?.key!==net.key){
     groundSupplyMapClear();groundSupplyMap={key:net.key,lines:[],labels:[]};
     for(const rate of [1,.5,0]){

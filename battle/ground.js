@@ -383,6 +383,7 @@ function groundHud(){
     b.title=onlyWas&&band==='ground'?'超低空巡航へ':onlyWas&&band==='low'?'低高度へ':'';
     b.setAttribute('aria-pressed',String(!!list.length&&list.every(f=>(f.bandTo||f.band)===groundBandCommandTarget(f,band))));
   });
+  if(typeof groundTogglesHud==='function')groundTogglesHud(list);
   groundSetText(document.getElementById('groundBandStatus'),list.map(f=>f.bandTo?`${GROUND_BAND_NAMES[f.band]} → ${GROUND_BAND_NAMES[f.bandTo]}（${Math.ceil(f.bandLeft)}秒）`:GROUND_BAND_NAMES[f.band]).filter((v,i,a)=>a.indexOf(v)===i).join(' / '));
 }
 function groundSetView(band){
@@ -410,6 +411,8 @@ function groundConfigure(active){
   groundSites.forEach(s=>s.el.remove()); groundSites=[]; groundTerritory=null;
   document.getElementById('alt').classList.toggle('ground-alt',active);
   document.getElementById('groundAlt').hidden=!active;
+  document.getElementById('groundStatus').hidden=!active;
+  if(typeof groundMissionReset==='function')groundMissionReset();
   if(typeof groundMapConfigure==='function')groundMapConfigure(active);
   document.querySelectorAll('#groundView button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.band==='all')));
 }

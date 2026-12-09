@@ -98,7 +98,7 @@ function groundSupplyDrillEnter(row){
     red.pos.copy(groundPoint(18.5,29.5));f.groundSupply=40;
   }
   if(row.condition==='groundSupplyGive'){
-    const panel=document.getElementById('groundSupplyStatus')?.parentElement;if(panel)panel.open=true;
+    if(typeof groundLayerSet==='function')groundLayerSet('supply',true);
     f.pos.copy(groundPoint(16,26));truck.pos.copy(groundPoint(16.6,26));groundClearOrders(f);groundClearOrders(truck);f.groundSupply=40;truck.groundSupply=groundSupplyUnitMax(truck);truck.groundSupplyCheckLeft=0;
   }
   if(row.condition==='groundSupplyRout'){

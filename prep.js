@@ -705,11 +705,14 @@ function renderTech(){
   /* the branch now: each ship class's stats as numbers (the final form is not shown) */
   const stage=ground?groundResearchStage(b):null;
   document.getElementById('trSum').innerHTML=ground
-    ?`<div class="trhead"><b>${esc(b.name)}</b></div>`+groundTechRows(b,stage)
+    ?`<div class="trhead"><b>${esc(b.name)}</b></div>`+groundTechRows(b,stage)+
+      // 地形と移動の倍率（前は地上戦の左下の地形タブにあった表。ユーザー決定 2026-12-10 で戦闘の画面から外し、ここに置く）
+      `<details class="tr-terrain"><summary>地形と移動の倍率（地上戦）</summary><div class="gt-legend" id="techTerrain"></div></details>`
     :`<div class="trhead"><b>${esc(b.name)}</b><span>出撃上限 ${branchCap(b)}隻${b.id==='was'?`・強襲母艦 ${mascCap()}隻`:''}</span></div>`+
     b.types.map(t=>`<div class="trrow"><span class="tname">${SHIP[t].name}</span>${RATED.map(k=>`<i>${STAT_NAME[k]} <em>${num(SHIP[t][k]*statRate(b,k))}</em></i>`).join('')}</div>`).join('')+
     crafts(b).map(c=>{ const o=craftOwner(c)||b; return `<div class="trrow"><span class="tname">${D.crafts[c].name}</span>${o===b?CRAFT_STATS.map(k=>`<i>${CRAFT_NAME[k]} <em>${num2(D.crafts[c][k]*craftRate(b,c,k))}</em></i>`).join(''):`<i>機体の研究は${esc(o.name)}</i>`}`+
       `<i>出撃 <em>${craftOut(b,c)}</em>隊</i><i>補給 <em>${num(D.crafts[c].rearm/craftTurn(b))}</em>秒</i></div>`; }).join('');
+  if(ground&&typeof groundMapBuildLegend==='function'){ try{ groundMapBuildLegend({terrain:{cells:['山岳']},objects:{fords:[1]}},document.getElementById('techTerrain')); }catch(e){ console.warn('地形の表',e); } }
   /* the web: nodes at (col,row), a curve from each requirement to the node */
   const R=21, PADX=80, PADY=10;
   const NODES=nodesOf(b), ROWS=[...new Set(NODES.map(n=>n.row))].sort((x,y)=>x-y);
@@ -1684,6 +1687,20 @@ function showMidBriefing(opId,mid,done){
   menu.hidden=false; show('briefing');
   return true;
 }
+// 戦闘中に任務欄の「作戦説明」から開く（battle/ground-mission.js）。命令の枚が出たあとなら（mid）、作戦の枚の最後にその段を足す
+function showBattleBriefing(opId,mid,done){
+  const op=OPS.find(o=>o.id===opId), base=op?.briefing;
+  if(!op||!base) return false;
+  let B=base;
+  if(mid?.slides?.length&&base.groups){
+    const n=base.slides.length;
+    B={...base,slides:[...base.slides,...mid.slides],groups:[...base.groups,...mid.groups.map(g=>({...g,subs:g.subs.map(i=>i+n)}))],duration:Math.max(base.duration||0,mid.duration||0)||undefined};
+  }
+  briefingMid={op,B,done,battle:true};
+  briefingOpId=null; briefingSlide=0;
+  menu.hidden=false; show('briefing');
+  return true;
+}
 function closeMidBriefing(){
   if(!briefingMid) return;
   const done=briefingMid.done;
@@ -2313,7 +2330,7 @@ function renderBriefing(){
     return {code:group.code||first.code,num:group.num||first.num,title:group.title||first.title,idx:(isOverview?0:info.ovCount)+k};
   }):info.slides.map((s,k)=>({code:s.code,num:s.num,title:s.title,idx:(isOverview?0:info.ovCount)+k}));
   const terrain=op.ground&&window.WOS_TERRAIN?window.WOS_TERRAIN[op.ground]:null;
-  document.getElementById('briefTitle').textContent=(briefingMid?'作戦中の命令　':'作戦説明　')+op.name;
+  document.getElementById('briefTitle').textContent=(briefingMid&&!briefingMid.battle?'作戦中の命令　':'作戦説明　')+op.name;
   const backBtn=menu.querySelector('.scr[data-s="briefing"] .br-top .back[data-go]'), resume=document.getElementById('briefResume');
   backBtn.hidden=!!briefingMid; resume.hidden=!briefingMid; resume.onclick=closeMidBriefing;
   const root=document.getElementById('briefingView');
@@ -2390,7 +2407,7 @@ function onKey(e){
   const b=screen==='sortie'?document.getElementById('goBattle'):screen==='forces'?document.getElementById('forcesBattle'):screen==='tech'?document.getElementById('tRes'):null;
   if(b&&!b.disabled){ e.preventDefault(); b.click(); }
 }
-window.WOS_MENU={ autoReturn:()=>dbg.autoReturn, setAutoReturn(value){dbg.autoReturn=!!value;persistDbg();renderDebug();}, setAuto(value){dbg.auto=!!value;persistDbg();renderDebug();}, setReveal(value){dbg.reveal=!!value;persistDbg();renderDebug();}, open(){ menu.hidden=false; show('title'); }, onEnd, onKey, showBriefingStage, showMidBriefing, closeMidBriefing,
+window.WOS_MENU={ autoReturn:()=>dbg.autoReturn, setAutoReturn(value){dbg.autoReturn=!!value;persistDbg();renderDebug();}, setAuto(value){dbg.auto=!!value;persistDbg();renderDebug();}, setReveal(value){dbg.reveal=!!value;persistDbg();renderDebug();}, open(){ menu.hidden=false; show('title'); }, onEnd, onKey, showBriefingStage, showMidBriefing, showBattleBriefing, closeMidBriefing, briefingGroupCodes:()=>(brCur().B?.groups||[]).map(g=>g.code||''),
   groundConfig(cfg){
     return {...cfg,groundOrg:cfg.groundOrg===undefined?GROUND.normalize(save.groundOrg):cfg.groundOrg,
       groundResearch:cfg.groundResearch??groundResearchStages()};

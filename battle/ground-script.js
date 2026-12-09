@@ -175,6 +175,8 @@ function groundScriptApply(a){
   if(a.forceSurge)groundForceSurge(a.forceSurge);
   if(a.say){logEvent(...a.say);}
   if(a.flash&&typeof groundFlashStart==='function')groundFlashStart(a.flash);
+  if(a.goalShort!==undefined)r.goalShort=a.goalShort;   // 任務欄の短い目標（battle/ground-mission.js）
+  if(a.frontLine&&typeof groundFrontLineAdd==='function')groundFrontLineAdd(a.frontLine);   // 新しい前線などの線
   if(a.objective!==undefined)r.objective=a.objective;
   if(a.setWin!==undefined)r.overrides.win=a.setWin;
   if(a.setLose!==undefined)r.overrides.lose=a.setLose;
@@ -275,6 +277,7 @@ function groundScriptDropMark(m){
 function groundScriptClearMarks(){if(groundScriptState)groundScriptState.marks.forEach(groundScriptDropMark);}
 function groundScriptDraw(){
   if(!groundScriptState||!groundVisuals)return;
+  if(typeof groundFrontLabelsDraw==='function')groundFrontLabelsDraw();
   for(const m of groundScriptState.marks){
     if(!m.visual){
       const points=[],p=groundPoint(...m.at),radius=(m.radiusKm??groundRuleSet().capture.radiusKm)*GROUND_SCALE;

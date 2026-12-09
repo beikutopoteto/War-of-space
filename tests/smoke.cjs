@@ -27,7 +27,7 @@ const {nodeChecks:npcSimChecks}=require('./npc-sim.cjs');
 const {nodeChecks:npcGroundChecks,checkNpcGround,checkNpcAuto}=require('./npc-ground.cjs');
 const { checkGroundDrill } = require('./ground-drill.cjs');
 const { checkCommandIcons } = require('./command-icons.cjs');
-const { checkGroundTerrainMap } = require('./ground-terrain-map.cjs');
+const { checkGroundTerrainMap, checkGroundMissionHud } = require('./ground-terrain-map.cjs');
 const { checkGroundFixes } = require('./ground-fixes.cjs');
 const { crossingCases } = require('./ground-path.cjs');
 const {nodeChecks:groundControlChecks}=require('./ground-controls.cjs');
@@ -347,7 +347,7 @@ function check(ok, label, detail = '') {
       document.querySelector('#groundView [data-band="high"]').click();const viewHigh=+plane.el.style.opacity===1;
       document.querySelector('#groundView [data-band="ground"]').click();const viewGround=+plane.el.style.opacity===groundRules().dimOpacity;
       document.querySelector('#groundView [data-band="all"]').click();const viewAll=+plane.el.style.opacity===1&&plane.band===logical&&!document.getElementById('alt').hidden;
-      const details=document.getElementById('groundAlt');details.open=false;const fold=!details.open;details.open=true;
+      const fold=!document.getElementById('goalMap').hidden&&!document.getElementById('groundAlt').hidden;   // 2026-12-10: 左下は折り畳みのないマップのパネル、任務欄に地図
       reset({op:'charybdis'});const space=!document.getElementById('alt').classList.contains('ground-alt')&&document.getElementById('groundAlt').hidden&&!groundVisuals;
       return {composition,initial,offboard,groundButtons,airButtons,wasButtons,wasHidden,mixedButtons,sharedButtons,rejected,delayed,arrived,repeat,groundToAir,lowWas,cases,failures,blockedDamage,allowedDamage,flight:flight&&continued,noSeaLanding,rendered,formSize,viewLow,viewHigh,viewGround,viewAll,fold,space};
     });
@@ -378,6 +378,7 @@ function check(ok, label, detail = '') {
     await checkGroundLanding(page, check);
     await checkGroundSupply(page, check);
     await checkGroundTerrainMap(page, check);
+    await checkGroundMissionHud(page, check);
     }
     if (on('npc')) {
     await groundPage();

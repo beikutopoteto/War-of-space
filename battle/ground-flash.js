@@ -9,6 +9,7 @@ function groundFlashStart(spec){
   const say=l=>{ if(l)logEvent(...l); };
   if(!ui){ say(spec.pre);say([spec.from,spec.text]);say(spec.post);return; }
   const post=()=>{ say(spec.post); if(spec.post)startTalk([spec.post],null,true); };
+  if(spec.orders&&groundScriptState)groundScriptState.flashOrders=spec.orders;   // このあと任務欄の「作戦説明」にも命令の段を並べる
   const orders=()=>{
     const mid=spec.orders&&op.briefing?.[spec.orders];
     if(!mid||!window.WOS_MENU?.showMidBriefing){ post(); return; }

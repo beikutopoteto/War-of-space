@@ -739,3 +739,65 @@ body.hasStr #brief.open #bp,body.hasStr #brief.open #log{display:none!important}
 #groundFlash .gf-ctl{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--ink-dim)}
 #groundFlash .gf-go{font-family:var(--f-ui);font-size:13px;background:#ff4a3a;color:#120606;border:0;padding:5px 14px;cursor:pointer;letter-spacing:.06em}
 body.inmenu #groundFlash{display:none!important}
+
+/* ---------- 地上戦の画面の組み替え（ユーザー決定 2026-12-10、見本 hudmock v2。battle/ground-mission.js） ---------- */
+/* 左上の任務欄: 右上の時計と同じ板（角を切る・斜体の英字の見出し・斜めのボタン） */
+#goal.gmap{width:300px;display:block;border:0;opacity:1;padding:10px 12px;background:rgba(8,14,26,.72);
+  clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%)}
+#goal.gmap>:not(#goalMap):not(#training){display:none!important}
+#goalMap[hidden]{display:none}
+#goalMap .gm-top{display:grid;grid-template-columns:1fr auto;align-items:end;gap:8px;border-bottom:1px solid rgba(127,200,255,.18);padding-bottom:7px;cursor:pointer}
+#goalMap .gm-top .eye{color:var(--brass)}
+#goalMap .gm-top b{display:block;font-size:13px;line-height:1.4;color:var(--ink);margin-top:3px;letter-spacing:.02em}
+#goalMap .gm-rem{text-align:right;line-height:1}
+#goalMap .gm-rem[hidden]{display:none}
+#goalMap .gm-rem .eye{color:var(--ink-dim);font-size:9.5px}
+#goalMap .gm-rem .n{font-family:var(--f-num);font-weight:600;font-size:24px;color:var(--brass);font-variant-numeric:tabular-nums}
+#goalMap .gm-rem small{display:block;font-size:10px;color:var(--ink-dim);margin-top:2px;white-space:nowrap}
+#goalMap .gm-mid{display:grid;grid-template-columns:160px 1fr;gap:8px;margin-top:8px}
+#goalMap #groundTerrainMapWrap{width:160px;border:0;outline:1px solid rgba(127,200,255,.18)}
+#goalMap .gm-sites{display:grid;align-content:start;font-size:10.5px;color:var(--ink-dim)}
+#goalMap .gm-sites div{display:flex;align-items:center;gap:6px;white-space:nowrap;height:15px;overflow:hidden}
+#goalMap .gm-sites i{flex:none;font-style:normal;font-family:var(--f-num);font-weight:700;font-size:10px;width:14px;height:13px;line-height:13px;text-align:center;color:var(--void);background:#aab4c0;clip-path:polygon(3px 0,100% 0,calc(100% - 3px) 100%,0 100%)}
+#goalMap .gm-sites i.b{background:var(--blue)} #goalMap .gm-sites i.r{background:#ff6a45}
+#goalMap .gm-sites div.key{color:var(--brass);font-weight:600}
+#goalMap .gm-sites span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+#goalMap .gm-bot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}
+#goalMap .gm-bot small{font-size:10.5px;color:var(--ink-dim);line-height:1.35}
+#goalMap .gm-bot button{flex:none;border:0;padding:3px 12px;font:11px var(--f-ui);background:rgba(127,200,255,.08);color:var(--ink);clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%);cursor:pointer}
+#goalMap .gm-bot button:hover{background:rgba(127,200,255,.2)}
+#goal.gmap.fold .gm-mid,#goal.gmap.fold .gm-bot{display:none}
+#goal.gmap.fold .gm-top{border-bottom:0;padding-bottom:0}
+/* 地図にカーソルを載せたときの地点情報 */
+#groundPointInfo{position:fixed;left:324px;top:150px;width:214px;padding:8px 10px;background:rgba(8,14,26,.84);z-index:9;pointer-events:none;clip-path:polygon(8px 0,100% 0,100% 100%,0 100%,0 8px)}
+#groundPointInfo[hidden]{display:none}
+#groundPointInfo .eye{color:var(--brass)}
+#groundPointInfo .gt-info{margin-top:4px;background:transparent;border:0;padding:0;min-height:0}
+/* 左下の「MAP マップ」: 高さは右下の部隊欄の下端にそろえた 92 */
+#alt.ground-alt{width:226px;height:92px;padding:8px 12px;gap:0;align-content:center;clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
+#alt.ground-alt>.cap,#alt.ground-alt #groundAltTabs,#alt.ground-alt #stance,#alt.ground-alt #groundTerrainTab{display:none!important}
+#groundAlt.ground-map-tab,#alt.ground-alt #groundAlt{display:grid;grid-template-rows:auto 1fr 1fr;align-items:center;height:100%;line-height:1.2}
+#alt.ground-alt #groundAlt[hidden]{display:none}
+#groundAlt .gm-row{display:grid;grid-template-columns:40px 1fr;align-items:center}
+#groundAlt .gm-row>span{font-size:10.5px;color:var(--ink-dim)}
+#groundAlt .band-buttons{display:flex;gap:3px;margin:0}
+#groundAlt .band-buttons button{flex:1;height:auto;padding:3px 0;font:11px var(--f-ui);white-space:nowrap;clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%)}
+#groundAlt .band-buttons button[aria-pressed="true"]{color:var(--void);background:var(--blue);font-weight:700}
+#groundAlt .gm-layers button[aria-pressed="true"]{background:var(--brass)}
+/* 選んだ隊の状態（前は左下のパネル）: 命令の帯の上に小さく */
+#groundStatus{left:50%;bottom:calc(24px + 66px);transform:translateX(-50%);max-width:min(560px,calc(100vw - 520px));padding:3px 10px;background:rgba(8,14,26,.6);font-size:10.5px;line-height:1.5;color:var(--ink-dim);display:flex;flex-wrap:wrap;gap:0 12px;pointer-events:auto}
+#groundStatus[hidden]{display:none}
+#groundStatus>div:empty{display:none}
+#groundStatus #groundBandStatus{min-height:0}
+#groundStatus .gs-supply small{color:var(--ink-dim)}
+/* 命令の帯の切り替えボタン（自動⇄命令・高度） */
+#groundCommandBar .command-toggle{display:block;flex:none;width:auto;min-width:56px;height:auto;padding:3px 10px;border:0;text-align:center;line-height:1.15;white-space:nowrap;cursor:pointer;
+  font:11px var(--f-ui);color:var(--void);background:var(--brass);clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%)}
+#groundCommandBar .command-toggle b{display:block;font-weight:700}
+#groundCommandBar .command-toggle small{display:block;font-size:9px;opacity:.75}
+#groundCommandBar .command-toggle.evade{background:#c9a86a}
+#groundCommandBar .command-toggle:hover:not(:disabled){background:#f0d49a;color:var(--void)}
+#groundCommandBar .command-toggle:disabled{opacity:.35;cursor:default}
+#groundCommandBar .command-toggle[hidden]{display:none}
+/* 地上戦の視点のパッドはパソコンでは出さない（マウスのドラッグと矢印キーで回す）。タッチの画面と宇宙戦には残す */
+@media (hover:hover) and (pointer:fine){#alt.ground-alt ~ #camSticks{display:none!important}}

@@ -83,7 +83,7 @@ function groundWeatherDraw(realDt=0){
   if(sky){sky.material.uniforms.horizon.value.setHex(L.sky[0]);sky.material.uniforms.zenith.value.setHex(L.sky[1]);}
   groundWeatherFogTint(st,L.fogRGB);
   groundWeatherCover(st,L.cover);
-  const spec=cur&&(nightT>=.5&&cur.night?.particles||cur.look?.particles)||null;
+  const spec=(typeof groundLayerOn!=='function'||groundLayerOn('weather'))&&cur&&(nightT>=.5&&cur.night?.particles||cur.look?.particles)||null;   // 左下のマップの「天候」で雨や雪の粒を消せる（暗さは残す）
   groundWeatherParticles(st,spec,fade,dist,realDt);
   groundWeatherTownLights(st,rules.night.lights,nightT);
 }
@@ -321,7 +321,7 @@ function groundCloudBuild(field){
 // 毎フレーム: 雲を風で流し、濃さを少しずつ変え、昼夜と天候で色を変える
 function groundCloudDraw(st,nightT,fogL){
   const field=groundCloudFieldGet(),c=groundCloudRules();
-  if(!field){if(st.clouds)st.clouds.group.visible=false;return;}
+  if(!field||typeof groundLayerOn==='function'&&!groundLayerOn('clouds')){if(st.clouds)st.clouds.group.visible=false;return;}   // 左下のマップの「雲」（見た目だけ。雲で見えなくなる決まりは変わらない）
   if(!st.clouds||st.clouds.field!==field){if(st.clouds)groundCloudDispose(st.clouds);st.clouds=groundCloudBuild(field);}
   const cl=st.clouds,t=groundWeatherOpMin(),A=groundCloudAmount(t),light=typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT;
   cl.group.visible=true;
