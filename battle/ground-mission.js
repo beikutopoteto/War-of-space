@@ -88,7 +88,7 @@ function groundPointInfoShow(on,ev){
   if(on&&ev){const r=document.getElementById('goal').getBoundingClientRect();box.style.left=Math.round(r.right+8)+'px';box.style.top=Math.round(Math.max(r.top,ev.clientY-30))+'px';}
 }
 
-/* ---------- 命令の帯の「自動⇄命令」と「高度」 ---------- */
+/* ---------- 命令の帯の「自動／命令」と「高度」（今の状態だけを出し、押すと入れ替わる） ---------- */
 const GROUND_BAND_CYCLE=['ground','low','high'];
 function groundTogglesHud(list){
   const st=document.getElementById('groundStanceToggle');
@@ -96,7 +96,7 @@ function groundTogglesHud(list){
     const usable=list.filter(f=>!groundPermissionOnly(f)&&groundCommandAllowed(f,'stance'));
     const evade=usable.length&&usable.every(f=>f.stance==='evade');
     st.disabled=!usable.length;st.classList.toggle('evade',!!evade);
-    st.querySelector('b').textContent=evade?'命令':'自動';st.querySelector('small').textContent=evade?'⇄ 自動':'⇄ 命令';
+    st.querySelector('b').textContent=evade?'命令':'自動';
   }
   const bt=document.getElementById('groundBandToggle');
   if(bt){
@@ -108,8 +108,8 @@ function groundTogglesHud(list){
     if(!bt.hidden){
       const onlyWas=list.every(f=>f.groundKind==='was');
       const name=b=>onlyWas&&b==='ground'?'超低空':GROUND_BAND_NAMES[b]||b;
-      bt.querySelector('b').textContent='高度 '+(GROUND_BAND_NAMES[cur]||'');
-      bt.querySelector('small').textContent='→ '+name(next);
+      bt.querySelector('b').textContent=name(cur==='cruise'?'ground':cur);
+      bt.title='高度: '+name(cur==='cruise'?'ground':cur)+'。押すと '+name(next)+' へ';
       bt.dataset.next=next;
     }
   }

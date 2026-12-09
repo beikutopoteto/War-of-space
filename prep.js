@@ -705,14 +705,19 @@ function renderTech(){
   /* the branch now: each ship class's stats as numbers (the final form is not shown) */
   const stage=ground?groundResearchStage(b):null;
   document.getElementById('trSum').innerHTML=ground
-    ?`<div class="trhead"><b>${esc(b.name)}</b></div>`+groundTechRows(b,stage)+
-      // 地形と移動の倍率（前は地上戦の左下の地形タブにあった表。ユーザー決定 2026-12-10 で戦闘の画面から外し、ここに置く）
-      `<details class="tr-terrain"><summary>地形と移動の倍率（地上戦）</summary><div class="gt-legend" id="techTerrain"></div></details>`
+    ?`<div class="trhead"><b>${esc(b.name)}</b><button type="button" id="techTerrainBtn" class="tr-terrain-btn" aria-haspopup="dialog">地形と移動の倍率</button></div>`+groundTechRows(b,stage)+
+      // 地形と移動の倍率（前は地上戦の左下の地形タブにあった表。ユーザー決定 2026-12-10 で戦闘の画面から外し、ここのボタンで開くポップアップに置く）
+      `<div class="tr-terrain" id="techTerrainPop" role="dialog" aria-label="地形と移動の倍率（地上戦）" hidden><div class="trt-head"><b>地形と移動の倍率（地上戦）</b><button type="button" id="techTerrainClose" aria-label="閉じる">×</button></div><div class="gt-legend" id="techTerrain"></div></div>`
     :`<div class="trhead"><b>${esc(b.name)}</b><span>出撃上限 ${branchCap(b)}隻${b.id==='was'?`・強襲母艦 ${mascCap()}隻`:''}</span></div>`+
     b.types.map(t=>`<div class="trrow"><span class="tname">${SHIP[t].name}</span>${RATED.map(k=>`<i>${STAT_NAME[k]} <em>${num(SHIP[t][k]*statRate(b,k))}</em></i>`).join('')}</div>`).join('')+
     crafts(b).map(c=>{ const o=craftOwner(c)||b; return `<div class="trrow"><span class="tname">${D.crafts[c].name}</span>${o===b?CRAFT_STATS.map(k=>`<i>${CRAFT_NAME[k]} <em>${num2(D.crafts[c][k]*craftRate(b,c,k))}</em></i>`).join(''):`<i>機体の研究は${esc(o.name)}</i>`}`+
       `<i>出撃 <em>${craftOut(b,c)}</em>隊</i><i>補給 <em>${num(D.crafts[c].rearm/craftTurn(b))}</em>秒</i></div>`; }).join('');
   if(ground&&typeof groundMapBuildLegend==='function'){ try{ groundMapBuildLegend({terrain:{cells:['山岳']},objects:{fords:[1]}},document.getElementById('techTerrain')); }catch(e){ console.warn('地形の表',e); } }
+  if(ground){ const pop=document.getElementById('techTerrainPop'),btn=document.getElementById('techTerrainBtn');
+    const show=on=>{ pop.hidden=!on; btn.setAttribute('aria-expanded',on); };
+    btn.onclick=e=>{ e.stopPropagation(); show(pop.hidden); };
+    document.getElementById('techTerrainClose').onclick=()=>show(false);
+    pop.onclick=e=>e.stopPropagation(); }
   /* the web: nodes at (col,row), a curve from each requirement to the node */
   const R=21, PADX=80, PADY=10;
   const NODES=nodesOf(b), ROWS=[...new Set(NODES.map(n=>n.row))].sort((x,y)=>x-y);
@@ -2415,3 +2420,6 @@ window.WOS_MENU={ autoReturn:()=>dbg.autoReturn, setAutoReturn(value){dbg.autoRe
 render();
 {const groundPreview=new URLSearchParams(location.search).get('ground'),previewOps={exercise2:'groundExercise2',field150:'groundfield150',field300:'groundfield300'};if(previewOps[groundPreview])window.WOS.start({op:previewOps[groundPreview]});}
 })();
+/* 技術ツリーの「地形と移動の倍率」のポップアップ: 外を押すか Esc で閉じる */
+document.addEventListener('click',()=>{ const p=document.getElementById('techTerrainPop'); if(p&&!p.hidden){ p.hidden=true; document.getElementById('techTerrainBtn')?.setAttribute('aria-expanded',false); } });
+document.addEventListener('keydown',e=>{ const p=document.getElementById('techTerrainPop'); if(e.key==='Escape'&&p&&!p.hidden&&p.offsetParent){ e.stopImmediatePropagation(); e.preventDefault(); p.hidden=true; document.getElementById('techTerrainBtn')?.setAttribute('aria-expanded',false); } },true);
