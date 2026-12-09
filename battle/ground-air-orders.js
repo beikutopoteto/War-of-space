@@ -3,7 +3,7 @@ const GROUND_AIR_CONTROL=Object.freeze({turnRate:.8,lookAhead:.7,waypoint:.8,fir
 function groundFlyingAircraft(f){return !!f&&['fighter','attack','supportAircraft'].includes(f.groundKind);}
 // 部隊 f から t が狙えるか: 味方の誰かが見ていて、かつ f と t のあいだに効き目のある雲がない（高高度の機体⇔地上・低高度。battle/ground-weather.js）
 function groundSeenFrom(f,t){
-  if(!groundSeenFrom(f,t))return false;
+  if(!groundSeenBy(f.team,t))return false;
   if(typeof groundCloudKey!=='function'||!groundCloudKey()||typeof groundEye!=='function')return true;
   return !groundCloudBlocksLine(groundEye(f),groundEye(t));
 }
