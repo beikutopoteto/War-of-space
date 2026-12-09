@@ -1,5 +1,5 @@
 // 第二章第2節「オペレーション・メソポタミア」（前の仮の名前は「バグダッド反攻」）の作戦説明の見本（案、2026-12-05）。ゲームの作戦説明画面に、仮の作戦を2つ（俯瞰・作戦）入れて写す。
-// 使い方: node tools/maps/briefing-sample-baghdad.cjs <Natural Earth の geojson のフォルダ> <写真を書き出すフォルダ> [俯瞰の JSON] [作戦の JSON]
+// 使い方: node tools/maps/briefing-sample-baghdad.cjs <Natural Earth の geojson のフォルダ> <写真を書き出すフォルダ> [俯瞰の JSON] [作戦の JSON] [作戦中の命令の JSON]
 //   作戦の JSON（任意）: {slides:[{code,num,title,from,to,aim,units,est,trg,say,items:[{type:unit|label|arrow|area,…}],ring,fronts}]}。from・to は 05:00 からの分
 //   俯瞰の JSON（任意）: {slides:[{code,num,title,date,span:[開始日,日数],aim,units,est,trg,say,regions:[[[経度,緯度]…]],line,elines,arrows:[{pts,kind}],labels:[{at,text,team}],drops,mapUnits}],groups:[{subs:[枚の番号…],code,num,title,date,span,aim,steps,trg}]}。日は 09.03 を 0 とする
 //   Natural Earth（public domain）は https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ から
@@ -255,7 +255,7 @@ const UNIT_SIZE={'中央アジア新兵大隊':'大隊','中央アジア新兵�
   '第1打撃群（北の警戒）':'師団','第2打撃群（内周・南）':'師団','新兵師団の一部':'旅団','敵の装甲部隊（10号線）':'旅団','敵の装甲部隊（8号線）':'旅団',
   '敵主力（市街）':'軍団','敵の機甲予備':'師団','タージの守備隊':'旅団','マフムーディーヤの守備隊':'旅団','西の救援（ファルージャ方面）':'師団','南の救援（ヒッラ方面）':'旅団'};
 const unitR=n=>UNIT_R[UNIT_SIZE[n]||'師団'];
-// 作戦の枚を JSON で渡す（第4引数）。座標は経度・緯度、area の rx・ry は km
+// 作戦の枚を JSON で渡す（第4引数。第5引数に作戦中の命令の枚）。座標は経度・緯度、area の rx・ry は km
 if(process.argv[5]){
   const OJ=JSON.parse(fs.readFileSync(path.resolve(process.argv[5]),'utf8'));OP_GROUPS=OJ.groups||null;
   opSlides.length=0;
@@ -263,6 +263,15 @@ if(process.argv[5]){
     // 敵の部隊の矢印（team e）は、退却（back）でも敵の矢印（点線・先の三角つき）で描く
     const items=(s.items||[]).map(it=>it.type==='arrow'?{...it,kind:it.team==='e'?'enemy':it.kind,back:it.kind==='back',pts:LL(it.pts),r:unitR(it.name)}:it.at?{...it,at:L(...it.at),...(it.type==='unit'?{r:unitR(it.name)}:{})}:it);
     opSlides.push({...s,items,...(s.lines?{lines:s.lines.map(l=>LL(l))}:{})});
+  }
+  // 作戦中に差し込む命令の枚（第5引数。ch2-s2-midop-b3.json）。作戦の枚のあとにつなぎ、組に mid の印をつける（書き出しで midop に分ける）
+  if(process.argv[6]){
+    const MJ=JSON.parse(fs.readFileSync(path.resolve(process.argv[6]),'utf8')),n=OJ.slides.length;
+    OP_GROUPS=[...(OP_GROUPS||[]),{...MJ.group,mid:true,subs:MJ.slides.map((_,i)=>n+i)}];
+    for(const s of MJ.slides){
+      const items=(s.items||[]).map(it=>it.type==='arrow'?{...it,kind:it.team==='e'?'enemy':it.kind,back:it.kind==='back',pts:LL(it.pts),r:unitR(it.name)}:it.at?{...it,at:L(...it.at),...(it.type==='unit'?{r:unitR(it.name)}:{})}:it);
+      opSlides.push({...s,items,...(s.lines?{lines:s.lines.map(l=>LL(l))}:{})});
+    }
   }
 }
 // 作戦開始の時の地球側の前線（北→南に引く。敵は右＝西と市街の側）。枚に front（経度・緯度の列）があればそれを使う
@@ -391,6 +400,26 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
       {text:'ヒッラへ',at:[42,1.5],color:'#8a96a3',size:1.2},{text:'クートへ',at:[70,5],color:'#8a96a3',size:1.2},{text:'バアクーバへ',at:[70,78],color:'#8a96a3',size:1.2}]},slides:opSlides}});
   },{geo,ovSlides,opSlides,opGroups:OP_GROUPS,cities:cities.map(([n,a,b])=>[n,...O(a,b)]),mountains:mountains.map(([n,pts,at])=>[n,OL(pts),O(...at)]),
      roads:roads.map(([n,pts,at])=>[n,LL(pts),at?L(...at):null]),sites:sites.map(([id,n,a,b])=>[id,n,...L(a,b)]),O:{w:ov.w,h:ov.h},lcSize:{w:lc.w,h:lc.h}});
+  // WOS_EXPORT=<出力先.js> のとき、ゲームの作戦説明（data/briefing-mesopotamia.js）を書き出して終わる（2026-12-09）
+  if(process.env.WOS_EXPORT){
+    const got=await page.evaluate(()=>({ov:__p.OPS.find(o=>o.id==='__ov').briefing,op:__p.OPS.find(o=>o.id==='__op').briefing}));
+    const days=[['09.03',0],['09.08',5],['09.14',11],['09.20',17],['09.24',21]];
+    const out={...got.op,en:'OPERATION MESOPOTAMIA',duration:1440,scaleLabel:'大きさ＝規模（旅団・師団・軍団）',
+      map:{...got.op.map,viewBox:[-2,-80,82,80],roads:null},
+      overview:{en:'MIDDLE EAST FRONT',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OV-2-02',theater:'EGYPT — IRAN　約3,600 × 3,100 km',
+        dateRange:'A.E.45.09.03–09.24',totalDays:21,days,mapId:'mideast',viewBox:[0,-ov.h,ov.w,ov.h],groups:OV_JSON?.groups||null,slides:got.ov.slides}};
+    delete out.map.roads;
+    // 経度・緯度のままの元の項目は、items・frontLine・pocketLine に直してあるので外す
+    out.overview.slides=out.overview.slides.map(({arrows,labels,drops,mapUnits,...x})=>x);
+    out.slides=out.slides.map(({front,pocket,ring,...x})=>x);
+    // 作戦中に差し込む命令の枚は midop に分ける（ゲームの battle/ground-flash.js が翌04:00 に見せる。時間の帯は 05:00〜翌11:00）
+    const mi=(out.groups||[]).findIndex(g=>g.mid);
+    if(mi>=0){const {mid,subs,...g}=out.groups[mi],first=subs[0];
+      out.midop={duration:1800,groups:[{...g,subs:subs.map(i=>i-first)}],slides:out.slides.slice(first,first+subs.length)};
+      out.slides=out.slides.slice(0,first);out.groups=out.groups.filter((_,k)=>k!==mi);}
+    fs.writeFileSync(path.resolve(process.env.WOS_EXPORT),'/* 第二章第2節「オペレーション・メソポタミア」の作戦説明（俯瞰＋作戦＋作戦中の命令 midop）。tools/maps/briefing-sample-baghdad.cjs を WOS_EXPORT つきで動かして作る（見本帳 版49 の B改2）。 */\nwindow.WOS_BRIEFING_DATA=window.WOS_BRIEFING_DATA||{};\nwindow.WOS_BRIEFING_DATA.mesopotamia='+JSON.stringify(out)+';\n');
+    console.log('wrote',process.env.WOS_EXPORT);await browser.close();return;
+  }
 
   await page.evaluate(()=>{
     const {geo,cities,mountains,roads,el,d}=window.__geo;

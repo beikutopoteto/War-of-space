@@ -120,7 +120,8 @@ function npcThink(c,sit){
   const G=sit.goal||{}, ordered=G.type==='seize'&&G.ordered, local=!!G.local, reserveOnly=!!G.reserveOnly; if(c.t0===null)c.t0=t;
   const keeping=reserveOnly||G.type==='hold'||G.type==='delay'&&(G.until==null||t<G.until);
   const baseForce=base&&E.get(base.id),attacking=c.posture==='attack'||c.posture==='probe';
-  if(!baseForce||['withdraw','hold','delay'].includes(G.type))c.alarmAt=null;
+  // 作戦の脳の下の組（G.local）は本営の脅威で各自守りに入らない。本営の守りは脳が一番近い組を回して受け持つ（2026-12-08: 全組が本営そばで待ち続けた）
+  if(!baseForce||G.local||['withdraw','hold','delay'].includes(G.type))c.alarmAt=null;
   else {
     const {own,threat}=baseForce,limit=own*D.alarm;
     if(threat<=0||threat<limit*.5)c.alarmAt=null;
@@ -150,7 +151,7 @@ function npcThink(c,sit){
      型の表が無ければ、型なしの今までの守り。must は捨てない拠点（作戦が指定した拠点と本営）。 */
   const defending=posture==='defend'||posture==='delay';
   const styleName=!defending?null:G.type==='withdraw'||posture==='delay'&&!G.style?'delay':G.style||D.defense||null;
-  const S=styleName&&c.styles&&c.styles[styleName]||null, must=new Set([...(G.zones||[]),...(base?[base.id]:[])]);
+  const S=styleName&&c.styles&&c.styles[styleName]||null, must=new Set([...(G.zones||[]),...(base&&!G.noBaseGuard?[base.id]:[])]);
   if(styleName!==c.style){ c.style=styleName; if(S)npcLog(c,t,'style:'+styleName,null,G.type||'力の比'); }
   // 線: 敵地から数えた深さ（1 が前線）
   const depth=new Map(); { let layer=ownZ.filter(z=>front(z.id)).map(z=>z.id), d=1;
@@ -270,7 +271,7 @@ function npcThink(c,sit){
   // 予備の置き場: 味方の拠点のうち、前線と本営の両方に近い所
   const fronts=ownZ.filter(z=>front(z.id)).map(z=>z.id), defaultSpot=ownZ.length?ownZ.map(z=>z.id).reduce((a,b)=>{
     const v=id=>(fronts.length&&posture!=='delay'?Math.max(...fronts.map(f=>g.dist(id,f))):0)+(home!=null?g.dist(id,home)*(posture==='delay'?1:.5):0); return v(b)<v(a)?b:a; }):home;
-  const spot=(reserveOnly&&G.zones?.find(isOwn))||(ordered&&(want2.find(w=>w.type==='seize')?.from??(G.from!=null&&isOwn(G.from)?G.from:null)??[...(G.zones||[])].reverse().find(isOwn)))||defaultSpot;
+  const spot=((reserveOnly||local)&&G.zones?.find(isOwn))||(ordered&&(want2.find(w=>w.type==='seize')?.from??(G.from!=null&&isOwn(G.from)?G.from:null)??[...(G.zones||[])].reverse().find(isOwn)))||defaultSpot;
 
   /* ④ 割り当てる。傷んだ隊は先に下げ、残りを pri の高い任務から、着くのが早く役の合う隊で埋める。 */
   const assign=new Map(), tasksOut=new Map(), ensure=w=>{ if(!tasksOut.has(w.key))tasksOut.set(w.key,{...w,units:[]}); return tasksOut.get(w.key); };
@@ -282,8 +283,10 @@ function npcThink(c,sit){
     let m=c.unit.get(u.id); if(!m)c.unit.set(u.id,m={task:null,refit:false,refitAt:-1e9,block:-1e9});
     // 下げるのは、休めば戻るもの（士気・補給）が減ったときだけ。戻らない耐久が減った隊は、攻めに使わず守りと予備に回す。
     const mo=u.morale??1, su=u.supply??1; u.worn=(u.health??1)<D.pull;
+    const curTask=m.task&&c.tasks.get(m.task);
+    const finishingCap=curTask?.type==='seize'&&!isOwn(curTask.zone)&&away(u,curTask.zone)<=(zById.get(curTask.zone)?.r||0)*2.5&&(E.get(curTask.zone)?.foe||0)<=Math.max(.1,(E.get(curTask.zone)?.own||0)/1.5); // 優勢（味方が敵の1.5倍以上）なら占領を終えるまで補給で下げない（ユーザー決定 2026-12-09）
     if(m.refit&&(mo>=D.resume&&su>=D.resume||t-m.refitAt>D.refitMax)){ m.refit=false; if(t-m.refitAt>D.refitMax)m.block=t+D.refitMax; }
-    else if(!m.refit&&(mo<D.pullMorale||su<D.pullSupply)&&safe.length&&t>=m.block){ m.refit=true; m.refitAt=t; }
+    else if(!m.refit&&(mo<D.pullMorale||(su<D.pullSupply&&(!finishingCap||su<=.02)))&&safe.length&&t>=m.block){ m.refit=true; m.refitAt=t; }
     if(u.free===false){ if(u.busy&&m.task)keepers.push(u); else assign.set(u.id,null); continue; }
     if(m.refit&&safe.length){ const id=safe.reduce((a,b)=>eta(u,b)+E.get(b).threat<eta(u,a)+E.get(a).threat?b:a); give({key:'refit:'+id,type:'refit',zone:id,from:null,pri:0,why:'再編する'},u,'main'); }
   }

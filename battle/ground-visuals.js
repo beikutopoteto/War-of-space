@@ -107,13 +107,17 @@ function groundFxReset(){
   groundWreckEarthKneel?.dispose();groundWreckEarthKneel=null;
   groundWreckShard?.dispose();groundWreckShard=null;
 }
-function groundFxLimit(type){return type==='wreck'?groundRuleSet().wreckVisuals.limit:GROUND_FX_LIMIT[type];}
+function groundFxLimit(type){
+  const base=type==='wreck'?groundRuleSet().wreckVisuals.limit:GROUND_FX_LIMIT[type];
+  return (typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT)?Math.max(1,Math.floor(base/2)):base;
+}
 function groundFxAdd(type,start,life,create,options={}){
   if(!groundVisuals)return;
   const queue=groundFxQueues[type],limit=groundFxLimit(type);
   if(limit<=0)return;
   if(groundRealtimeVisuals&&(type==='direct'||type==='rocket'||type==='stray')){
-    groundFxCredit=Math.min(GROUND_FX_REAL_BURST,groundFxCredit+(groundVisualSec-groundFxUpdatedAt)*GROUND_FX_PER_REAL_SEC);
+    const k=(typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT)?.5:1;
+    groundFxCredit=Math.min(GROUND_FX_REAL_BURST*k,groundFxCredit+(groundVisualSec-groundFxUpdatedAt)*GROUND_FX_PER_REAL_SEC*k);
     groundFxUpdatedAt=groundVisualSec;
     if(groundFxCredit<1)return;
     groundFxCredit--;
@@ -331,7 +335,7 @@ function groundWasDrawThrust(body,position,yaw,now,config,maneuver=0){
 }
 function groundWasPlume(body,now,config,calves=false,transitionPower=0){
   const {nozzles,wasEarth}=body.geometry.userData;
-  if(!nozzles||groundFxPlumesUsed>=GROUND_FX_LIMIT.plumes)return;
+  if(!nozzles||groundFxPlumesUsed>=groundFxLimit('plumes'))return;
   const {lerp}=THREE.MathUtils;
   const state=body.userData.wasThrust,{back,calf}=config,boost=state?.boost??0;
   if(calves&&!transitionPower&&Math.max(state?.left??0,state?.right??0)<=.02)return;
@@ -344,7 +348,7 @@ function groundWasPlume(body,now,config,calves=false,transitionPower=0){
   const length=calves?1:lerp(1,back.maxLength,boost);
   for(const n of nozzles){
     if(Boolean(n.calfSide)!==calves)continue;
-    if(groundFxPlumesUsed>=GROUND_FX_LIMIT.plumes)break;
+    if(groundFxPlumesUsed>=groundFxLimit('plumes'))break;
     const power=n.k*(calves?Math.max(transitionPower,(n.calfSide>0?state?.left:state?.right)??0):backPower);
     if(power<=.02)continue;
     const i=groundFxPlumesUsed++,fx=groundFxPlumes[i]||(groundFxPlumes[i]=GFX.plume(plumeSize));
@@ -558,7 +562,7 @@ function groundVisualGatlingGuns(f,i){
 }
 function groundVisualGatling(f,i,guns,at,seenTarget,stray=null,delay=0){
   // Reserving a whole burst in the direct queue would evict rounds before they even start.
-  if(groundGatlingBursts.length===GROUND_FX_LIMIT.direct)groundGatlingBursts.shift();
+  if(groundGatlingBursts.length>=groundFxLimit('direct'))groundGatlingBursts.shift();
   const rnd=GFX.visualRandom,miss=stray&&rnd()<stray.chance?Math.floor(rnd()*GFX.gatling.rounds):-1;
   const look=f.groundModel?.userData.formation?.bodies[i]?.userData.wasDirectLook;
   groundGatlingBursts.push({start:groundFxStart(gameSec+delay),next:0,source:f,bodyIndex:i,hadSource:!!guns?.length,guns,at,seenTarget,stray,miss,look});

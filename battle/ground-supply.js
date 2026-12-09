@@ -258,7 +258,7 @@ function groundDirectDecay(f,dt,r=groundSupplyRules()){
 function groundYieldStep(f,dt,r=groundSupplyRules()){
   f.groundYielding=false;
   const y=r.yield;if(!y||!r.directSlow)return;
-  if(f.stance==='evade'||f.groundRout||f.embarked||!f.alive||groundStaticTarget(f)||groundWasFlying(f)||groundFlyingAircraft(f)||!Number.isFinite(f.groundMorale)||f.groundKind==='sea'){f.groundYieldFrom=null;return;}
+  if(f.stance==='evade'||f.groundRout||f.groundRetreating||f.embarked||!f.alive||groundStaticTarget(f)||groundWasFlying(f)||groundFlyingAircraft(f)||!Number.isFinite(f.groundMorale)||f.groundKind==='sea'){f.groundYieldFrom=null;return;}
   // 自分の側の拠点の円の中では下がらない（持ち場を明け渡さない）
   const mx0=groundMapX(f.pos.x),my0=groundMapY(f.pos.z);
   if(typeof groundSites!=='undefined'&&groundSites.some(s=>s.owner===f.team&&groundSiteRatio(s,mx0,my0)<=1))return;
@@ -278,7 +278,7 @@ function groundYieldStep(f,dt,r=groundSupplyRules()){
   f.pos.x=nx;f.pos.z=nz;f.pos.y=groundUnitHeight(f);
 }
 function groundAirSupplyActive(){return !!op.ground&&(!op.groundDrill||groundSupplyActive());}
-function groundSupplySpend(f,amount){if((groundSupplyAir(f)?groundAirSupplyActive():groundSupplyActive())&&Number.isFinite(f.groundSupply))f.groundSupply=Math.max(0,f.groundSupply-amount);}
+function groundSupplySpend(f,amount){if((groundSupplyAir(f)?groundAirSupplyActive():groundSupplyActive())&&Number.isFinite(f.groundSupply))f.groundSupply=Math.max(0,f.groundSupply-amount*(typeof groundWeatherNow==='function'?groundWeatherNow().supply:1)/(f.elite?.supply||1));}
 function groundSupplyShot(f,strike=false,share=1){
   f.groundSupplyCombatAt=gameSec;
   const r=groundSupplyRules(),base=groundSupplyAir(f)?(strike?r.airStrike:r.airShot):(strike?r.strike:r.shot);
@@ -768,8 +768,10 @@ function groundAirStep(f,dt){
   }
   if(f.groundAirState)return;
   groundSupplySpend(f,r.airIdle*dt);
-  // 爆弾を撃ち切ったら、機銃だけで少し（airGunAfterBombsSec）撃ってから帰る（ユーザー決定 2026-11-29「残りは機銃で少ししたら帰る」）
-  const bombsSpent=f.groundKind==='attack'&&f.bodies?.length&&f.bodies.every(body=>!body.alive||body.bombsLeft===0);
+  // 爆弾を撃ち切ったら、機銃だけで少し（airGunAfterBombsSec）撃ってから帰る（ユーザー決定 2026-11-29「残りは機銃で少ししたら帰る」）。
+  // 戦闘機もミサイルを撃ち切ったら同じく帰る。フレアの残りは見ない（ユーザー決定 2026-12-09）
+  const bombsSpent=f.bodies?.length&&(f.groundKind==='attack'&&f.bodies.every(body=>!body.alive||body.bombsLeft===0)||
+    f.groundKind==='fighter'&&f.bodies.every(body=>!body.alive||body.missilesLeft===0));
   if(bombsSpent)f.groundBombsSpentAt??=gameSec;else f.groundBombsSpentAt=null;
   const gunDone=bombsSpent&&gameSec-f.groundBombsSpentAt>=(r.airGunAfterBombsSec??0)-1e-8;
   if(f.groundSupply<=r.airReturn||gunDone){
@@ -982,8 +984,8 @@ function groundSupplyLinksDraw(){
 }
 function groundSupplyDraw(){
   groundSupplyLinksDraw();
-  const panel=document.getElementById('groundSupplyStatus')?.parentElement,net=groundSupplyNet;
-  if(!net||!panel?.open){groundSupplyMapClear();return;}
+  const net=groundSupplyNet;
+  if(!net||!(typeof groundLayerOn==='function'&&groundLayerOn('supply'))){groundSupplyMapClear();return;}   // 左下のマップの「補給網」（battle/ground-mission.js）
   if(groundSupplyMap?.key!==net.key){
     groundSupplyMapClear();groundSupplyMap={key:net.key,lines:[],labels:[]};
     for(const rate of [1,.5,0]){

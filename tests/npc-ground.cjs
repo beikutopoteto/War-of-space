@@ -868,7 +868,8 @@ async function checkNpcAuto(page,check){
    const first=await page.evaluate(()=>{for(let i=0;i<12;i++)step(.05);const c=npcAutoState().commanders.get(0);return !!c.plan&&fleets.some(f=>f.team===0&&(f.order||f.npcTask));});
    check(first,'NPCオート '+id+': 開始後に自軍が命令を受ける');
    await page.evaluate(()=>{const f=fleets.find(f=>f.team===0&&f.alive&&!f.embarked&&(!op.ground||f.groundKind==='infantry'));select(f);groupOrder({type:'move',dest:f.pos.clone().add(new THREE.Vector3(2,0,2))});});
-   await page.click('#stance [data-st="evade"]');
+   // 地上戦は命令の帯の「自動⇄命令」（2026-12-10）。宇宙戦は左下の方針ボタン
+   await page.click(await page.evaluate(()=>!!op.ground)?'#groundStanceToggle':'#stance [data-st="evade"]');
    check(await page.evaluate(()=>{const f=selected,state=npcAutoState(),c=state.commanders.get(0),sit=op.ground?npcGroundSituation(c):npcSpaceSituation(c),old=f.order;gameSec+=3;if(op.ground)npcGroundStep();else{npcSpaceStep();enemyAI();}updateRoster();return f.order===old&&f.stance==='evade'&&sit.lead.units.some(u=>u.id===f.id)&&!sit.units.some(u=>u.id===f.id)&&f.btn.querySelector('.no small').textContent.includes('手動');}),'NPCオート '+id+': 画面の移動・方針指定を保護し手動と表示');
    await page.evaluate(()=>openPause());
    await clickDbg('#pause [data-pm="autoReturn"]');

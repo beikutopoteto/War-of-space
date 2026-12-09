@@ -26,7 +26,7 @@ function sightCases(){
     tank.pos.x=4;groundUpdateSight();check('森の歩兵も18以内に近づくと発見',infantry.seen);
     // 視界30/森18の境界確認は上で維持。共有視界の場面だけ視界を18へ縮め、戦車の実射程12内に置く。
     saved.sight.basic=18;tank.pos.x=0;infantry.pos.x=11;groundForests=[{x:11,z:0,r:2}];
-    scout.pos.set(-10,0,0);fleets=[tank,scout,infantry];groundUpdateSight();
+    scout.pos.set(-5,0,0);fleets=[tank,scout,infantry];groundUpdateSight();
     check('戦車自身は未発見、斥候から全軍に共有',!groundCanSee(tank,infantry)&&groundCanSee(scout,infantry)&&groundSeenBy(0,infantry)&&groundCanFire(tank,infantry));
     tank.order={type:'attack',target:infantry};hits=[];groundStep(.05);
     check('斥候が発見した敵を戦車が実際に撃つ',hits.some(h=>h.f===tank&&h.t===infantry));
@@ -38,7 +38,7 @@ function sightCases(){
     scout.alive=true;scout.pos.set(11,0,5);infantry.pos.set(11,0,0);fleets=[tank,scout,infantry];groundUpdateSight();
     check('薄い市街地の建物も視線を遮る',!groundCanSee(tank,infantry)&&groundCanSee(scout,infantry));
     check('味方が発見しても射手と目標の間の建物で直接射撃不可',infantry.seen&&!groundCanFire(tank,infantry));
-    groundBuildings=[];tank.team=1;infantry.team=0;scout.team=1;groundForests=[{x:11,z:0,r:2}];scout.pos.set(-10,0,0);
+    groundBuildings=[];tank.team=1;infantry.team=0;scout.team=1;groundForests=[{x:11,z:0,r:2}];scout.pos.set(-5,0,0);
     groundUpdateSight();tank.order={type:'attack',target:infantry};tank.groundShotT=0;hits=[];groundStep(.05);
     check('敵軍も斥候の発見を共有して射撃',groundSeenBy(1,infantry)&&hits.some(h=>h.f===tank&&h.t===infantry));
     scout.alive=false;tank.groundShotT=0;hits=[];groundStep(.05);check('敵軍も未発見の敵を撃たず追わない',!infantry.seen&&hits.length===0&&!tank.order);
@@ -46,7 +46,7 @@ function sightCases(){
     terrain(()=>12);check('高台の視界の上限を越えない',Math.abs(groundSightRange(tank)-39)<1e-6);
     terrain(()=>0);plane.pos.set(0,0,0);enemy.pos.set(95,0,0);fleets=[plane,enemy];groundUpdateSight();check('支援機は95の敵を発見',enemy.seen);
     enemy.pos.x=101;groundUpdateSight();check('支援機も100を越えると未発見',!enemy.seen);
-    scout.alive=true;scout.team=0;scout.pos.set(0,0,0);enemy.pos.x=40;fleets=[scout,enemy];groundUpdateSight();check('斥候の視界は40まで',enemy.seen);enemy.pos.x=40.01;groundUpdateSight();check('斥候の視界40の外は未発見',!enemy.seen);
+    scout.alive=true;scout.team=0;scout.pos.set(0,0,0);enemy.pos.x=30;fleets=[scout,enemy];groundUpdateSight();check('斥候の視界は30まで',enemy.seen);enemy.pos.x=30.01;groundUpdateSight();check('斥候の視界30の外は未発見',!enemy.seen);
     plane.band='low';plane.bandTo='high';plane.bandLeft=2;
     check('切り替え中の観測高度も元の段',groundEye(plane).y===groundRules().heights.low+groundSightRules().eyeHeight);
   }finally{saved.sight.basic=saved.sightBasic;op=saved.op;

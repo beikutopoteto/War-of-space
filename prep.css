@@ -598,6 +598,8 @@ body.inmenu .hud,body.inmenu #labels,body.inmenu #cursorAlt,body.inmenu #talk,bo
 }
 #menu .scr[data-s="briefing"] .br-top{display:flex;align-items:center;gap:22px}
 #menu .scr[data-s="briefing"] .br-top .back{background:transparent;color:var(--ink-dim);border:1px solid var(--line);padding:7px 16px;font:15px var(--f-ui)}
+#menu .scr[data-s="briefing"] .br-top .br-resume{background:#ff4a3a;color:#120606;border-color:#ff4a3a}
+#menu .scr[data-s="briefing"] .br-top .back[hidden]{display:none}
 #menu .scr[data-s="briefing"] .br-head{margin:0;display:flex;align-items:baseline;gap:16px}
 #menu .scr[data-s="briefing"] .br-head b{font:italic 600 38px var(--f-num);letter-spacing:.08em;color:var(--blue)}
 #menu .scr[data-s="briefing"] .br-head span{font-size:19px;font-weight:700;color:var(--ink)}
@@ -685,3 +687,14 @@ body.inmenu .hud,body.inmenu #labels,body.inmenu #cursorAlt,body.inmenu #talk,bo
   #briefingView .br-bar{flex-wrap:wrap;gap:6px 16px}
   #briefingView .br-foot{flex-wrap:wrap}
 }
+
+/* 技術ツリー（地上軍）の「地形と移動の倍率」（2026-12-10。前は地上戦の左下の地形タブ） */
+.tr-terrain{margin-top:8px;font-size:12px;color:var(--ink-dim)}
+.tr-terrain summary{cursor:pointer;color:var(--blue);font-size:13px}
+.tr-terrain .gt-legend{max-width:360px;margin-top:6px;border-top:0}
+.tr-terrain .gt-table{font-size:11px}
+.tr-terrain .gt-table th{font-size:10.5px}
+.tr-terrain .gt-table th:first-child{width:56px}
+.tr-terrain .gt-table th:nth-child(2),.tr-terrain .gt-table th:nth-child(3),.tr-terrain .gt-table th:nth-child(4){width:38px}
+.tr-terrain .gt-table th:nth-child(5){width:60px}
+.tr-terrain .gt-notes{font-size:11px}

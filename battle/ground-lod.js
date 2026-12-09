@@ -3,8 +3,10 @@
    模型は描く直前に簡単な形へ差し替え、描いた直後に戻す（戦闘の計算は元の形の userData を読むため） */
 const GROUND_LOD_PX=8;        // 仮: 景色の物の高さがこの画素より小さく見えたら簡単な形
 const GROUND_LOD_UNIT_PX=4;   // 仮: 部隊の模型は目印なので、もっと小さくなってから
+const groundLodPx=()=>(typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT)?GROUND_LOD_PX*2:GROUND_LOD_PX;
+const groundLodUnitPx=()=>(typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT)?GROUND_LOD_UNIT_PX*2:GROUND_LOD_UNIT_PX;
 const GROUND_LOD_CELL=16;     // 景色を分ける升の一辺（world）
-const GROUND_LOD_OBJECTS=new Set(['forest','townPalms','sceneryPalms','buildings','parkTrees','sceneryCranes']);
+const GROUND_LOD_OBJECTS=new Set(['forest','townPalms','sceneryPalms','buildings','parkTrees','sceneryCranes','detailVegetation']);
 const groundLodFar=new Map();       // grid divisions → WeakMap(position attribute → simple geometry); wrappers share the attribute
 const GROUND_LOD_DIV={scenery:6,units:10};   // 仮: 景色は最大の辺を6升、模型は形を残すため10升
 let groundLod={cells:[],units:true};
@@ -27,6 +29,11 @@ const GROUND_LOD_SHAPES={
     const g=new THREE.OctahedronGeometry(.5,0);g.scale(1,.95,1);g.translate(0,.85,0);
     return groundJoin([tone(g,OT.broad)]);
   },
+  detailPalm:()=>groundJoin(groundDetailPalm(true)),
+  detailBroad:()=>groundJoin([tone(at(new THREE.OctahedronGeometry(.56),0,.82,0),OT.broad)]),
+  detailLowShrub:()=>groundJoin(groundDetailShrub(true)),
+  baghdadShrub:()=>groundJoin(groundBaghdadShrub(true)),
+  detailReeds:()=>groundJoin([new THREE.ConeGeometry(.07,.17,3,1,true)]),
 };
 
 /* Vertex clustering: snap every vertex to a grid of div cells across the largest side, average the snapped vertices,
@@ -131,11 +138,11 @@ function groundLodPixels(camera){
 const groundLodPoint=new THREE.Vector3();
 function groundLodUpdate(camera){
   if(!groundLod.cells.length)return;
-  const k=groundLodPixels(camera),p=camera.position,at=groundLodPoint;
+  const k=groundLodPixels(camera),p=camera.position,at=groundLodPoint,lodPx=groundLodPx();
   for(const c of groundLod.cells){
     // The cell's bounds are in the scenery group's frame; the group is scaled and moved into the scene.
     const m=c.near.parent?.matrixWorld;if(!m)continue;
-    const s=m.getMaxScaleOnAxis(),d=Math.max(p.distanceTo(at.copy(c.center).applyMatrix4(m))-c.radius*s,.01),near=c.tall*s*k/d>=GROUND_LOD_PX;
+    const s=m.getMaxScaleOnAxis(),d=Math.max(p.distanceTo(at.copy(c.center).applyMatrix4(m))-c.radius*s,.01),near=c.tall*s*k/d>=lodPx;
     c.near.visible=near;c.far.visible=!near;
   }
 }
@@ -145,13 +152,13 @@ const groundLodSwapped=[];
 function groundLodUnitsBefore(camera){
   groundLodSwapped.length=0;
   if(!groundLod.units||typeof fleets==='undefined'||(typeof GFX!=='undefined'&&GFX.lod===false))return;
-  const k=groundLodPixels(camera),p=camera.position,at=new THREE.Vector3();
+  const k=groundLodPixels(camera),p=camera.position,at=new THREE.Vector3(),unitPx=groundLodUnitPx();
   for(const f of fleets){
     const model=f.groundModel;if(!model||!model.visible||!model.parent)continue;
     model.getWorldPosition(at);
     const form=model.userData.formation,body=form?.bodies?.[0];
     const tall=body?(body.geometry.boundingBox||(body.geometry.computeBoundingBox(),body.geometry.boundingBox)).max.y*body.scale.y*model.scale.y:.3;
-    if(tall*k/Math.max(p.distanceTo(at),.01)>=GROUND_LOD_UNIT_PX)continue;
+    if(tall*k/Math.max(p.distanceTo(at),.01)>=unitPx)continue;
     model.traverse(o=>{
       if(!o.isMesh||o.isInstancedMesh||!o.visible||!o.geometry?.attributes?.position)return;
       const far=groundLodGeometry(o.geometry,GROUND_LOD_DIV.units,false);

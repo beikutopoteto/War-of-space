@@ -2,9 +2,9 @@
 let groundTerritorySight=null;
 let groundSightHeightSource=null;
 let groundSightHeights=null, groundFog=null, groundSightBuildingSource=null, groundSightBuildingBins=new Map();
-let groundSightRayCache=null;
+let groundSightRayCache=null, groundNonAirSightSamples=null, groundNonAirSightCache=null;
 function groundSightRules(){ return groundRuleSet().sight; }
-function groundHeightCacheReset(){ groundSightHeights=null;groundSightHeightSource=null;groundTerritorySight=null;groundSightRayCache=null; }
+function groundHeightCacheReset(){ groundSightHeights=null;groundSightHeightSource=null;groundTerritorySight=null;groundSightRayCache=null;groundNonAirSightSamples=null;groundNonAirSightCache=null; }
 function groundSightReset(){ groundHeightCacheReset(); groundFog=null; groundSightBuildingSource=null; }
 // 描画と同じ格子原点・間隔・対角線（三角形 a,b,d / b,c,d）。
 function groundSightGrid(){
@@ -67,11 +67,13 @@ function groundEye(f){
   if(f.groundKind==='drone')return {x:f.pos.x,z:f.pos.z,y:f.pos.y};
   return {x:f.pos.x,z:f.pos.z,y:groundHeight(f.pos.x,f.pos.z)+groundBandHeight(f.band)+groundSightRules().eyeHeight};
 }
+// 夜と天候で視界が縮む（battle/ground-weather.js、ユーザー決定 2026-12-09）
+const groundSightWeather=f=>typeof groundWeatherSight==='function'?groundWeatherSight(f):1;
 function groundSightRange(f){
   if(f.groundConvoy)return 0;
-  if(f.groundKind==='drone')return groundRuleSet().combat.drone.sightKm*GROUND_SCALE;
+  if(f.groundKind==='drone')return groundRuleSet().combat.drone.sightKm*GROUND_SCALE*groundSightWeather(f);
   const r=groundSightRules(), base=r[f.groundKind]??r.basic;
-  return base*(1+r.heightGain*Math.min(1,Math.max(0,groundHeight(f.pos.x,f.pos.z))/r.heightForMax));
+  return base*(1+r.heightGain*Math.min(1,Math.max(0,groundHeight(f.pos.x,f.pos.z))/r.heightForMax))*groundSightWeather(f);
 }
 // 木を4戦闘単位の区画に分けて、その点の近くの木だけを調べる（広い演習場で木が数千本あるため）
 let groundForestSource=null,groundForestBins=null;
@@ -181,6 +183,7 @@ function groundBuildingsBlock(a,b){
 }
 function groundClearLine(a,b){
   if(groundBuildingsBlock(a,b))return false;
+  if(typeof groundCloudBlocksLine==='function'&&groundCloudBlocksLine(a,b))return false; // 雲の層をまたぐ視線（battle/ground-weather.js）
   const dx=b.x-a.x,dz=b.z-a.z,dy=b.y-a.y,n=Math.ceil(Math.hypot(dx,dz)/groundSightRules().rayStep);
   if(n<=1)return true;
   const grid=groundSightGrid();
@@ -235,7 +238,7 @@ function groundSiteRoof(s){
 }
 function groundSiteObservers(team){
   const r=groundSightRules();
-  return (typeof groundSites==='undefined'?[]:groundSites).filter(s=>s.owner===team).map(s=>({source:s,eye:{x:s.pos.x,z:s.pos.z,y:Math.max(groundSightHeight(s.pos.x,s.pos.z),groundSiteRoof(s))+r.eyeHeight},range:r.site}));
+  return (typeof groundSites==='undefined'?[]:groundSites).filter(s=>s.owner===team).map(s=>({source:s,eye:{x:s.pos.x,z:s.pos.z,y:Math.max(groundSightHeight(s.pos.x,s.pos.z),groundSiteRoof(s))+r.eyeHeight},range:r.site*groundSightWeather(null)}));
 }
 function groundSiteSees(observers,t,target={}){
   if(!observers.length||t.groundKind==='supportAircraft'||groundAbsent(t)||!t.alive||t.embarked)return false;
@@ -257,7 +260,7 @@ function groundRememberTerritory(throttle=false){
   const previous=groundTerritorySight,same=previous?.sites===groundSites&&previous.net===net;
   if(throttle&&same&&gameSec>=previous.at&&gameSec+1e-8<previous.at+GROUND_TERRITORY_SAMPLE_SEC)return;
   const observers=fleets.filter(f=>f.team===0&&f.alive&&!f.embarked&&!groundAbsent(f)).map(f=>({eye:groundEye(f),range:groundSightRange(f)})).concat(groundSiteObservers(0));
-  const key=observers.map(o=>`${o.eye.x},${o.eye.y},${o.eye.z},${o.range}`).join('|')+'/'+groundSites.map(s=>`${s.owner}:${s.contested}:${s.progress}:${s.capturingTeam}:${s.leading}`).join('|')+'/'+(net?.edges.map(e=>`${e.owner}:${e.contested}:${e.progress}:${e.capturingTeam}`).join('|')||'');
+  const key=(typeof groundCloudKey==='function'?groundCloudKey():'')+observers.map(o=>`${o.eye.x},${o.eye.y},${o.eye.z},${o.range}`).join('|')+'/'+groundSites.map(s=>`${s.owner}:${s.contested}:${s.progress}:${s.capturingTeam}:${s.leading}`).join('|')+'/'+(net?.edges.map(e=>`${e.owner}:${e.contested}:${e.progress}:${e.capturingTeam}`).join('|')||'');
   // 同じ観測位置と所有状態で、移動前後・描画ごとに視線を引き直さない。
   if(same&&previous.key===key){previous.at=gameSec;return;}
   groundTerritorySight={sites:groundSites,net,key,at:gameSec};
@@ -317,7 +320,14 @@ function groundUpdateSight(watchContact=false){
     }
     // seen は宇宙と同じ「相手に発見されている」。表示は青から見た赤だけを隠す。
     t.seen=t.groundVisible[enemy];
-    if(t.seen)t.everSeen=true;
+    if(t.seen){
+      t.everSeen=true;
+      if(t.team===1){
+        t.lastSeenPos=t.pos.clone();
+        t.lastSeenAt=gameSec;
+        if(t.force&&typeof groundForceMarkSeen==='function')groundForceMarkSeen(t.force);
+      }
+    }
     if(watchContact&&!groundFirstContact&&t.team===1&&t.seen){groundFirstContact=true;}
     const contact=t.groundContacts[enemy];
     t.lastPos=contact?contact.pos.clone():null;t.lostAt=contact?contact.at:-1e9;
@@ -325,12 +335,15 @@ function groundUpdateSight(watchContact=false){
   if(!watchContact)groundRememberTerritory();
 }
 const GROUND_FOG_VIEW_SCALE=4;
+const groundFogViewScale=()=>(typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT)?2:GROUND_FOG_VIEW_SCALE;
 function groundSightInit(){
   const d=groundData(),r=groundRuleSet().sight,canvas=document.createElement('canvas');
   canvas.width=Math.ceil(d.meta.widthKm*GROUND_SCALE/r.fogStep);canvas.height=Math.ceil(d.meta.heightKm*GROUND_SCALE/r.fogStep);
   // 見える・見えないは 0.5 km の升で決まり、そのまま貼ると境目が階段になる。4倍に引き伸ばし、升1つ分ほどぼかして貼る（ユーザー決定 2026-12-03）。
-  const view=document.createElement('canvas');view.width=canvas.width*GROUND_FOG_VIEW_SCALE;view.height=canvas.height*GROUND_FOG_VIEW_SCALE;
-  const texture=new THREE.CanvasTexture(view),geo=new THREE.PlaneGeometry(d.meta.widthKm,d.meta.heightKm,groundDimensions().mesh.segmentsX,groundDimensions().mesh.segmentsZ);
+  const view=document.createElement('canvas'),viewScale=groundFogViewScale();view.width=canvas.width*viewScale;view.height=canvas.height*viewScale;
+  const lightFog=typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT,meshGrid=groundDimensions().mesh;
+  const fogSegX=lightFog?Math.max(1,Math.ceil(meshGrid.segmentsX/4)):meshGrid.segmentsX,fogSegZ=lightFog?Math.max(1,Math.ceil(meshGrid.segmentsZ/4)):meshGrid.segmentsZ;
+  const texture=new THREE.CanvasTexture(view),geo=new THREE.PlaneGeometry(d.meta.widthKm,d.meta.heightKm,fogSegX,fogSegZ);
   geo.rotateX(-Math.PI/2);const p=geo.attributes.position;
   for(let i=0;i<p.count;i++)p.setY(i,groundElevation(groundMapX(p.getX(i)*GROUND_SCALE),groundMapY(p.getZ(i)*GROUND_SCALE))/GROUND_SCALE+.04);
   const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide}));
@@ -358,13 +371,15 @@ function groundFogDraw(force=false){
   const last=fog.last;
   fog.next=gameSec+r.fogEvery;
   // 停止した観測点・地形が同じなら、前の霧の画像をそのまま使う。
+  // 効き目のある雲が動いたら、雲より上の目（高高度の機体）の霧は描き直す
+  const cloud=typeof groundCloudKey==='function'?groundCloudKey():'',above=o=>!!cloud&&groundCloudAbove(o.eye);
   const sameTerrain=!force&&last?.height===groundSightHeightSource&&last.buildings===groundBuildings&&last.rules===r&&
-    last.sampleHeight===groundSightHeight&&last.line===groundClearLine&&last.board===d.display.board;
+    last.sampleHeight===groundSightHeight&&last.line===groundClearLine&&last.board===d.display.board&&(last.cloud===cloud||!observers.some(above));
   if(sameTerrain&&last.observers.length===observers.length&&observers.every(({eye,range},i)=>{
       const old=last.observers[i];
       return range===old.range&&eye.x===old.eye.x&&eye.y===old.eye.y&&eye.z===old.eye.z;
     }))return;
-  fog.last={height:groundSightHeightSource,buildings:groundBuildings,rules:r,observers,sampleHeight:groundSightHeight,line:groundClearLine,board:d.display.board};
+  fog.last={height:groundSightHeightSource,buildings:groundBuildings,rules:r,observers,sampleHeight:groundSightHeight,line:groundClearLine,board:d.display.board,cloud};
   if(!sameTerrain||!fog.samples)fog.samples=groundFogSamples(d,width,height);
   const {x,z,board,eyeHeights,rays}=fog.samples;
   for(let i=0;i<board.length;i++)raw[i*4+3]=board[i]*r.fogAlpha;
@@ -373,9 +388,9 @@ function groundFogDraw(force=false){
   // 観測点ごとに届く矩形だけを走査する。円の境界・遮蔽の判定は従来と同じ。
   for(const {source,eye,range} of observers){
     if(range<0||!Number.isFinite(range))continue;
-    let view=source&&rays.get(source),memo;
-    if(view&&view.x===eye.x&&view.y===eye.y&&view.z===eye.z&&view.range===range)memo=view.memo??=new Uint8Array(board.length);
-    else if(source)rays.set(source,{...eye,range});
+    let view=source&&rays.get(source),memo;const ck=above({eye})?cloud:'';
+    if(view&&view.x===eye.x&&view.y===eye.y&&view.z===eye.z&&view.range===range&&view.cloud===ck)memo=view.memo??=new Uint8Array(board.length);
+    else if(source)rays.set(source,{...eye,range,cloud:ck});
     const left=Math.max(0,Math.floor(pixelX(eye.x-range))),right=Math.min(width-1,Math.ceil(pixelX(eye.x+range)));
     const top=Math.max(0,Math.floor(pixelY(eye.z-range))),bottom=Math.min(height-1,Math.ceil(pixelY(eye.z+range)));
     const range2=range*range;
@@ -397,6 +412,82 @@ function groundFogDraw(force=false){
     }
   }
   fog.ctx.putImageData(fog.pixels,0,0);
-  const v=fog.viewCtx;v.clearRect(0,0,fog.view.width,fog.view.height);v.filter=`blur(${GROUND_FOG_VIEW_SCALE*.6}px)`;v.imageSmoothingEnabled=true;
+  const v=fog.viewCtx;v.clearRect(0,0,fog.view.width,fog.view.height);v.filter=`blur(${groundFogViewScale()*.6}px)`;v.imageSmoothingEnabled=true;
   v.drawImage(fog.canvas,0,0,fog.view.width,fog.view.height);v.filter='none';fog.texture.needsUpdate=true;
+}
+// 航空機以外の味方（地上・海上部隊と占領拠点）の視界の縁（見えている升と見えていない升の境）が通る航空区画を返す。
+function groundNonAirSightEdges(team){
+  if(typeof groundAirSectorGrid!=='function')return {sectors:new Map(),hasVisible:false,hasHidden:false};
+  const d=groundData(),r=groundSightRules(),grid=groundAirSectorGrid();
+  const width=Math.ceil(d.meta.widthKm*GROUND_SCALE/r.fogStep),height=Math.ceil(d.meta.heightKm*GROUND_SCALE/r.fogStep);
+  groundSightGrid();
+  const cached=groundNonAirSightCache?.[team];
+  if(cached&&cached.at===gameSec&&cached.height===groundSightHeightSource&&cached.buildings===groundBuildings&&
+     cached.rules===r&&cached.sampleHeight===groundSightHeight&&cached.line===groundClearLine&&
+     cached.board===d.display?.board&&cached.sectorKm===grid.km)return cached.result;
+  let s=groundNonAirSightSamples;
+  if(!s||s.height!==groundSightHeightSource||s.boardData!==d.display?.board||s.width!==width||s.heightPx!==height||s.sectorKm!==grid.km){
+    const mapX=Array.from({length:width},(_,px)=>(px+.5)/width*d.meta.widthKm);
+    const mapY=Array.from({length:height},(_,py)=>(1-(py+.5)/height)*d.meta.heightKm);
+    const x=mapX.map(groundWorldX),z=mapY.map(groundWorldZ),board=new Uint8Array(width*height),sectorKeys=new Array(width*height);
+    const poly=d.display?.board;
+    for(let py=0;py<height;py++){
+      const row=Math.min(grid.rows-1,Math.floor(mapY[py]/grid.km));
+      for(let px=0;px<width;px++){
+        const i=py*width+px;
+        board[i]=poly?+groundInside(mapX[px],mapY[py],poly):1;
+        const col=Math.min(grid.cols-1,Math.floor(mapX[px]/grid.km));
+        sectorKeys[i]=groundAirSectorKey(col,row);
+      }
+    }
+    const eyeHeights=new Float64Array(board.length);eyeHeights.fill(NaN);
+    s=groundNonAirSightSamples={height:groundSightHeightSource,boardData:poly,width,heightPx:height,sectorKm:grid.km,
+      x,z,board,sectorKeys,eyeHeights,vis:new Uint8Array(board.length)};
+  }
+  const {x,z,board,sectorKeys,eyeHeights,vis}=s;
+  vis.fill(0);
+  const observers=groundSiteObservers(team);
+  for(const f of fleets){
+    if(f.alive&&f.team===team&&!f.embarked&&!f.groundConvoy&&!groundAbsent(f)&&!groundFlyingAircraft(f))
+      observers.push({eye:groundEye(f),range:groundSightRange(f)});
+  }
+  const pixelX=worldX=>groundMapX(worldX)*width/d.meta.widthKm-.5;
+  const pixelY=worldZ=>(1-groundMapY(worldZ)/d.meta.heightKm)*height-.5;
+  for(const {eye,range} of observers){
+    if(!(range>0)||!Number.isFinite(range))continue;
+    const left=Math.max(0,Math.floor(pixelX(eye.x-range))),right=Math.min(width-1,Math.ceil(pixelX(eye.x+range)));
+    const top=Math.max(0,Math.floor(pixelY(eye.z-range))),bottom=Math.min(height-1,Math.ceil(pixelY(eye.z+range)));
+    const range2=range*range;
+    for(let py=top;py<=bottom;py++){
+      const dz=z[py]-eye.z,dz2=dz*dz;
+      for(let px=left;px<=right;px++){
+        const i=py*width+px;
+        if(!board[i]||vis[i])continue;
+        const dx=x[px]-eye.x;
+        if(dx*dx+dz2>range2)continue;
+        const y=Number.isNaN(eyeHeights[i])?(eyeHeights[i]=groundSightHeight(x[px],z[py])+r.eyeHeight):eyeHeights[i];
+        if(groundClearLine(eye,{x:x[px],z:z[py],y}))vis[i]=1;
+      }
+    }
+  }
+  const sectors=new Map();
+  let hasVisible=false,hasHidden=false;
+  for(let py=0;py<height;py++)for(let px=0;px<width;px++){
+    const i=py*width+px;
+    if(!board[i])continue;
+    if(!vis[i]){hasHidden=true;continue;}
+    hasVisible=true;
+    const edge=(px>0&&board[i-1]&&!vis[i-1])||(px+1<width&&board[i+1]&&!vis[i+1])||
+      (py>0&&board[i-width]&&!vis[i-width])||(py+1<height&&board[i+width]&&!vis[i+width]);
+    if(!edge)continue;
+    const key=sectorKeys[i];
+    let entry=sectors.get(key);
+    if(!entry){entry={count:0,sumX:0,sumZ:0};sectors.set(key,entry);}
+    entry.count++;entry.sumX+=x[px];entry.sumZ+=z[py];
+  }
+  const result={sectors,hasVisible,hasHidden};
+  groundNonAirSightCache??=[null,null];
+  groundNonAirSightCache[team]={at:gameSec,height:groundSightHeightSource,buildings:groundBuildings,rules:r,
+    sampleHeight:groundSightHeight,line:groundClearLine,board:d.display?.board,sectorKm:grid.km,result};
+  return result;
 }

@@ -54,8 +54,10 @@ function groundDroneControllerReady(scout){
   return scout?.groundKind==='scout'&&scout.alive&&!scout.embarked&&!scout.locked&&
     !groundTrainingEnemy(scout)&&!groundStaticTarget(scout)&&groundCommandAllowed(scout,'launch');
 }
+// 嵐・吹雪・砂嵐のあいだはドローンを上げられず、飛んでいるものは戻す（ユーザー決定 2026-12-09）
+function groundDroneGrounded(){return typeof groundWeatherNow==='function'&&groundWeatherNow().noDrone;}
 function groundDroneLaunch(scout,npc=false){
-  if(over||deploying||!groundDroneControllerReady(scout))return null;
+  if(over||deploying||!groundDroneControllerReady(scout)||groundDroneGrounded())return null;
   const slot=groundDroneStock(scout).ready[0];if(!slot)return null;
   const r=groundDroneRules(),[x,z]=r.launchOffsetKm,p=scout.pos.clone();
   // 見本の間隔を母隊の向きに合わせる。盤端では母隊の真上に上がる。
@@ -244,6 +246,7 @@ function groundDroneStep(dt){
     const reserve=d.npc&&!committed?10:0;
     const finishDive=committed&&m.frames.every(frame=>!frame.body.alive||left>
       Math.max(0,frame.at-gameSec)+frame.pos.distanceTo(m.target.pos)/speed+r.diveHeightKm/r.speedKmPerSecond+2*dt);
+    if(d.mission?.type!=='recall'&&groundDroneGrounded()&&!committed)groundDroneRecall(f);
     if(d.mission?.type!=='recall'&&(!finishDive&&left<=distance/speed+2*dt+reserve||
       d.npc&&d.damaged&&!committed))groundDroneRecall(f);
     if(d.mission?.type==='recall'){

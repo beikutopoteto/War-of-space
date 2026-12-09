@@ -147,6 +147,10 @@ function controlsCases(){
   check('複数の隊の移動は全隊が同じ一点へ',many.every(f=>f.order?.type==='move'&&near(f,point)));
   const later=groundPoint(10,31);groupOrder({type:'move',dest:later.clone(),queue:true});
   check('予約の移動も全隊が同じ一点へ（今の移動に続けて）',many.every(f=>f.order?.type==='move'&&near(f,later)&&f.order.path.pts.length===2));
+  // 友軍（ally・ward）は選べない（ユーザー 2026-12-09）。自軍と一緒に渡しても自軍だけが残る
+  const ally=unit('infantry',13,27);ally.ally=true;ally.ward=true;fleets=[...many,ally];setSel([ally]);
+  const allyAlone=selMulti.length===0&&!selected;setSel([many[0],ally]);
+  check('友軍は選べず、自軍と一緒に渡しても自軍だけ選ばれる',allyAlone&&selMulti.length===1&&selMulti[0]===many[0]);
   return rows;
 }
 function nodeChecks(){const {ctx,run}=createControlsContext();ctx.pauseOpened=false;return run(`(${controlsCases.toString()})()`);}

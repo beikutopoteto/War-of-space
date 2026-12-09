@@ -111,7 +111,7 @@ function nodeChecks(){
  const cached=require('./ground-landing.cjs').createGroundContext();rows.push(...cached.run(`(${pathCacheCases.toString()})()`));
  rows.push(...run(`(()=>{
   groundSites=[];fleets=[];groundVisuals=new THREE.Group();
-  document.getElementById=()=>({parentElement:{open:true}});globalThis.labelsEl={appendChild(){}};globalThis.proj=()=>({x:0,y:0,z:0});
+  document.getElementById=()=>({parentElement:{open:true}});globalThis.groundLayerOn=k=>k==='supply';/* 左下のマップの「補給網」がオン（2026-12-10） */globalThis.labelsEl={appendChild(){}};globalThis.proj=()=>({x:0,y:0,z:0});
   groundSupplyNet={key:'polyline',nodes:[],edges:[{owner:0,rates:[1,0],path:[[7,29],[8,29],[8,30]],x:8,y:29}]};
   groundSupplyDraw();const p=groundSupplyMap.lines[0].geometry.attributes.position;
   return [{name:'補給図の折れ線は各線分の端を対で描く',ok:p.count===4&&p.getX(1)===p.getX(2)&&p.getZ(1)===p.getZ(2)&&p.getZ(3)!==p.getZ(2)}];

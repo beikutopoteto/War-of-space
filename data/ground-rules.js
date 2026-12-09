@@ -23,7 +23,7 @@ window.WOS_GROUND_RULES = {
     // #521 の仮値。km とゲーム秒。盤の縁では経路を段階的に内側へ寄せる。
     patrol:{sectorsPerSquad:4,chaseKm:12,insetKm:[1.2,2,3,4,5,6.5],cornerKm:2.8,minCornerKm:1,
       sampleKm:.25,entrySamples:12,entryDistanceWeight:.2,retrySec:.25,phaseResponse:.8,variationMix:.12,
-      wingKm:.18,pairKm:.55,npcSectors:2},
+      wingKm:.18,pairKm:.55,npcSectors:2,npcFighterSectors:[2,4],npcReselectSec:30,npcAttackTriggerSec:10},
     pitchSpeedFactor:.65, speedResponse:3, stepSec:.05, boundaryMarginKm:1,
     pairDelaySec:.55, wingDelaySec:.14, pairAngleDeg:23, wingAngleDeg:2.5, reentryAngleDeg:110,
     ground:{entryKm:11,pullKm:8,diveKm:4,exitKm:4.5,lowKm:.24,diveDeg:18},
@@ -151,7 +151,31 @@ window.WOS_GROUND_RULES = {
     }
   },
   // 索敵の距離・高さは戦闘単位。空の部隊が支援機を探知する距離は20 km（80戦闘単位）。距離・高さは仮値。
-  sight: { site:30, basic:30, scout:40, concealment:{scout:.5,drone:.5}, supportAircraft:100, highSupportTarget:80, forest:.6, eyeHeight:.35, heightGain:.3, heightForMax:1.2, rayStep:.5, fogStep:2, fogEvery:.5, fogAlpha:110 },
+  sight: { site:30, basic:30, scout:30,   // 斥候の視界 4→3 km（ユーザー決定 2026-12-08）
+    concealment:{scout:.5,drone:.5}, supportAircraft:100, highSupportTarget:80, forest:.6, eyeHeight:.35, heightGain:.3, heightForMax:1.2, rayStep:.5, fogStep:2, fogEvery:.5, fogAlpha:110 },
+  // 天候と夜（ユーザー決定 2026-12-09。効き目の値は仮）。夜はどの作戦でも作戦の時計で来る。天候は作戦の weather に書いた所だけ（ユーザーが指示した所のみ）。
+  // sight は視界の倍率 [地上, 空（航空機・ドローン）]、offroad は道のない所の速さ、noDrone はドローンを上げられない、supply は補給の減り。
+  // look は見た目: amb/sun は光 [色, 強さ]、fog は遠くの靄 [色, 近い所, 遠い所]（カメラと注視点の距離に対する割合）、sky は空 [地平, 天頂]、
+  // fogRGB は見えていない所を覆う色（雪は白、承認済みの B 案）、particles は粒 {kind:'rain'|'snow'|'dust', n, streak}、cover は雪の積もり。
+  weather: {
+    night: { dusk:'18:30', dawn:'05:30', fadeMin:60, sight:[.6,.7],
+      look:{amb:[0x8aa0c8,.62],sun:[0xbccbea,.68],fog:[0x1c2a44,1.6,6.5],sky:[0x1c2a44,0x070e1c]},
+      lights:{share:.18,size:3.2} }, // 街の灯り: 建物のおよそ2割の窓に灯り（ユーザー承認 2026-12-09）
+    // 雲（見本承認 2026-12-09）: alt は地面からの雲の層の高さ（戦闘単位、6 km）、few/many は1万平方戦闘単位あたりの雲の数（晴れ／効き目のある天候）、
+    // kmh は作戦に wind がないときの風の速さ、color は [晴れ, 雨雲, 夜]。types の clouds:true が効き目のある雲を出す。
+    clouds:{alt:24,few:1.9,many:6.3,max:700,kmh:2.5,opacity:.6,color:[0xffffff,0xaab2ba,0x4a5670]},
+    types: {
+      rain:{name:'雨',clouds:true,sight:[.8,.8],look:{amb:[0xa4b0b8,.46],sun:[0xc8d2dc,.6],fog:[0x8a969f,.9,4.2],sky:[0x8a969f,0x6c7884],fogRGB:[138,150,159],particles:{kind:'rain',n:2200,len:1.0}},
+        night:{amb:[0x7a8cb0,.54],sun:[0xa8b8d8,.56],fog:[0x1a2434,1.2,5.0],sky:[0x1a2434,0x060a12],particles:{kind:'rain',n:3600,len:1.2,color:0x8a9ab4}}},
+      storm:{name:'嵐',clouds:true,sight:[.6,.5],noDrone:true,look:{amb:[0x8c98a0,.38],sun:[0xb0bcc8,.36],fog:[0x66717a,.6,2.8],sky:[0x66717a,0x4a545e],fogRGB:[102,113,122],particles:{kind:'rain',n:5200,len:1.5}}},
+      snow:{name:'雪',clouds:true,sight:[.8,.8],offroad:.85,look:{amb:[0xe4ecf4,.62],sun:[0xf4f8ff,.6],fog:[0xd4dce4,.9,4.2],sky:[0xd4dce4,0xb6c4d2],fogRGB:[236,241,246],cover:[0xc4ceda,.72],particles:{kind:'snow',n:2600}}},
+      blizzard:{name:'吹雪',clouds:true,sight:[.5,.4],offroad:.7,noDrone:true,look:{amb:[0xe4ecf4,.58],sun:[0xf4f8ff,.4],fog:[0xdfe5ea,.4,2.3],sky:[0xdfe5ea,0xd0d8e0],fogRGB:[236,241,246],cover:[0xc4ceda,.85],particles:{kind:'snow',n:5000,streak:true}}},
+      overcast:{name:'曇り',clouds:true,look:{amb:[0xb4bcc4,.5],sun:[0xd0d6dc,.7],fog:[0xa0a8b0,1.0,4.6],sky:[0xa0a8b0,0x8a949e]}}, // 降らない雲。視界は高高度とのあいだだけ切れる
+      fog:{name:'霧',sight:[.5,.6],look:{amb:[0xc8d0d4,.55],sun:[0xe8ecee,.45],fog:[0xbcc4c8,.3,2.0],sky:[0xbcc4c8,0xaab4ba],fogRGB:[188,196,200]}},
+      sandstorm:{name:'砂嵐',sight:[.4,.4],noDrone:true,look:{amb:[0xd8b484,.55],sun:[0xffc890,.5],fog:[0xb88f58,.4,2.3],sky:[0xb88f58,0x9a7444],fogRGB:[184,143,88],particles:{kind:'dust',n:4500}}},
+      heat:{name:'猛暑',supply:1.2,look:{amb:[0xf0dcc0,.62],sun:[0xfff0d0,1.45],fog:[0xe6dcc6,1.2,5.5],sky:[0xe6dcc6,0x9cb8d0]}}
+    }
+  },
   // 地点攻撃の試作値。距離は戦闘単位。散布は着弾中心の最大ずれ、威力は unitTypes の dmg。
   // 2026-11-17決定の最大値で遊ぶ。initialは将来の研究用データだけで、現在は参照しない。
   // dmgScale は地点攻撃の弾だけに掛ける威力の倍率（対地の直射は unitTypes の weapons を参照）。間接の砲撃は2倍（ユーザー決定 2026-11-17）。
@@ -306,7 +330,8 @@ window.WOS_GROUND_RULES = {
     // #511。時刻はゲーム秒。機体数と射程・電池はユーザー決定、ほかの性能は仮。
     drone: {
       name:'ドローン',airframes:3,rangeKm:15,researchRangeKm:50,batterySec:60,
-      speedKmPerSecond:1,heightKm:.25,sightKm:2,orbitKm:.5,chargeSec:30,
+      speedKmPerSecond:3,heightKm:.25,sightKm:4,   // 速さ1→3・視界の半径2→4 km（ユーザー決定 2026-12-08）
+      orbitKm:.5,chargeSec:30,
       diveInterval:.25,otherHit:.1, // ユーザー決定 2026-11-27
       diveHeightKm:.05,diveOffsetKm:.025,seaAAKm:3, // 仮。落下を始める高さと手前の距離、艦の近接対空。
       replenishSec:30,replenishSupply:.5,aaHit:.5,
@@ -322,7 +347,9 @@ window.WOS_GROUND_RULES = {
       town:{direct:{h:.5,m:.55},blast:{h:.3,m:.6}},
       dug:{direct:{h:.7,m:.8},blast:{h:.5,m:.7}}
     },
-    commandoCoverPower:1.5
+    commandoCoverPower:1.5,
+    // 町の守りは占領している側だけ（ユーザー決定 2026-12-08）。siteKm: 町の持ち主を決める拠点までの距離。士気の減り: 町 .4・陣地 .25（仮。前は町×陣地で .44）
+    townHold:{siteKm:4,morale:.4,moraleDug:.25}
   },
   capture: { group:2, seconds:30, roadSeconds:5, neutralSeconds:.5, roadSegmentKm:3, radiusKm:2, roadWidthKm:1.25, decayPerSec:1, decayDelay:2, contestedRate:.5 }, // group: ほかの兵科は1隊 1/group 点。contestedRate: 拠点の競合中の速さ（ユーザー決定 2026-11-20）
   movement: { timeScale:1.2, roadFactor:1.5,

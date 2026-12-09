@@ -63,7 +63,7 @@ function nodeChecks(){
 
   const rows=[],check=(name,code)=>{assert.equal(run(code),true,name);rows.push({name,ok:true});};
 
-  check('友軍の戦闘機は守備の組を分担し、組の移動で巡回区画を更新する',`(()=>{
+  check('友軍の戦闘機は守備の組を分担し、視界の縁を含む2〜4区画を巡回し、組の移動で選び直す',`(()=>{
     const commander=npcGroundState.commanders.get('0:ally');
     const fighters=fleets.filter(f=>f.ally&&f.groundKind==='fighter');
     for(const f of fighters)groundAirFinishTransit(f);
@@ -71,21 +71,26 @@ function nodeChecks(){
     update();
     const [f,g]=fighters,group=commander.airGroups.get(f.id),before=f.groundAirPatrol;
     if(!before?.defend||!g.groundAirPatrol?.defend||group.id===commander.airGroups.get(g.id)?.id)return false;
-    if(!before.keys.has(groundAirSectorAt(group.center)?.key))return false;
+    // 2026-12-08 ユーザー決定: NPC の戦闘機は、航空機以外の味方の視界の縁を含む2〜4区画を巡回する（組の中心の区画とは限らない）
+    const edges=groundNonAirSightEdges(0);
+    if(before.keys.size<2||before.keys.size>4||![...before.keys].some(k=>edges.sectors.has(k)))return false;
     const enemy=fleets.find(u=>u.team===1&&u.groundKind==='fighter');
     groundAirFinishTransit(enemy);
     enemy.groundVisible[0]=true;
-    enemy.pos.copy(group.center);f.pos.copy(group.center);
+    // 巡回している区画の中の敵機は迎え撃ち、巡回の外へ出た敵機は追わない
+    const grid=groundAirSectorGrid(),cell=grid.cells.get([...before.keys][0]);
+    enemy.pos.copy(cell.center);f.pos.copy(cell.center);
     if(!groundAirPatrolTarget(f,enemy,null))return false;
-    const cell=groundAirSectorAt(group.center);
-    enemy.pos.copy(groundAirSectorGrid().cells.get(cell.neighbors[2]).center);
+    const outKey=[...before.keys].flatMap(k=>grid.cells.get(k).neighbors).find(k=>k&&!before.keys.has(k)&&grid.cells.has(k));
+    if(!outKey)return false;
+    enemy.pos.copy(grid.cells.get(outKey).center);
     if(groundAirPatrolDistance(before.route,enemy.pos)>12*GROUND_SCALE||
        groundAirPatrolTarget(f,enemy,enemy))return false;
     update();
     if(f.groundAirPatrol!==before)return false;
     for(const u of fleets.filter(u=>group.unitIds.has(u.id)))u.pos.copy(groundPoint(30,30));
     update();
-    const moved=f.groundAirPatrol!==before&&f.groundAirPatrol.keys.has(groundAirSectorAt(groundPoint(30,30)).key);
+    const moved=f.groundAirPatrol!==before&&f.groundAirPatrol.keys.size>=2&&f.groundAirPatrol.keys.size<=4;   // 組が巡回の外へ出たら選び直す
     setupGulfWar3();
     return moved;
   })()`);
@@ -377,7 +382,7 @@ function nodeChecks(){
 
   check('増援は指定時刻に盤外へ出現し、シュアイバ沖通過前の通信は05:00',`(()=>{
     setupGulfWar3();
-    for(const [id,at,start,count] of [['flank',255,[40,-8],4],['wave2',450,[86,-12],4],['wave3',600,[86,-12],6],['flankReserve',680,[40,-8],5]]){
+    for(const [id,at,start,count] of [['flank',255,[40,-8],2],['wave2',450,[86,-12],2],['flankReserve',680,[40,-8],1]]){
       gameSec=at-.5;groundScriptStep(.05);
       if(groundScriptState.done[id]!==undefined)return false;
       const before=fleets.length;
@@ -400,7 +405,7 @@ function nodeChecks(){
     gameSec=75;groundScriptStep(.05);
     const [f]=wave(),c=npcGroundState.commanders.get(1);
     const player=fleets.find(u=>u.team===0&&!u.ally);
-    if(wave().length!==3||groundMapX(f.pos.x)!==86||groundMapY(f.pos.z)!==-12||
+    if(wave().length!==2||groundMapX(f.pos.x)!==86||groundMapY(f.pos.z)!==-12||
       !groundAbsent(f)||groundSeenBy(1,f)||groundCaptureCounts(f)||groundFireSolution(f,player)||
       npcGroundSituation(c).units.some(u=>u.id===f.id))return false;
     const start=f.pos.clone();

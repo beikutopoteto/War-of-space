@@ -383,6 +383,7 @@ function groundHud(){
     b.title=onlyWas&&band==='ground'?'超低空巡航へ':onlyWas&&band==='low'?'低高度へ':'';
     b.setAttribute('aria-pressed',String(!!list.length&&list.every(f=>(f.bandTo||f.band)===groundBandCommandTarget(f,band))));
   });
+  if(typeof groundTogglesHud==='function')groundTogglesHud(list);
   groundSetText(document.getElementById('groundBandStatus'),list.map(f=>f.bandTo?`${GROUND_BAND_NAMES[f.band]} → ${GROUND_BAND_NAMES[f.bandTo]}（${Math.ceil(f.bandLeft)}秒）`:GROUND_BAND_NAMES[f.band]).filter((v,i,a)=>a.indexOf(v)===i).join(' / '));
 }
 function groundSetView(band){
@@ -395,6 +396,7 @@ function groundConfigure(active){
   if(typeof camera!=='undefined'&&camera){camera.far=active?Math.max(3000,Math.max(groundDimensions().widthWorld,groundDimensions().heightWorld)*5):3000;camera.updateProjectionMatrix?.();}
   if(typeof groundPlanReset==='function')groundPlanReset();
   if(typeof groundAirPatrolReset==='function')groundAirPatrolReset();
+  if(typeof groundForceMapReset==='function')groundForceMapReset();
   groundRangesClear();
   groundBridgeNoGoClear();
   document.getElementById('groundCommandBar').hidden=!active;
@@ -409,6 +411,8 @@ function groundConfigure(active){
   groundSites.forEach(s=>s.el.remove()); groundSites=[]; groundTerritory=null;
   document.getElementById('alt').classList.toggle('ground-alt',active);
   document.getElementById('groundAlt').hidden=!active;
+  document.getElementById('groundStatus').hidden=!active;
+  if(typeof groundMissionReset==='function')groundMissionReset();
   if(typeof groundMapConfigure==='function')groundMapConfigure(active);
   document.querySelectorAll('#groundView button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.band==='all')));
 }
@@ -2522,7 +2526,7 @@ function groundInitUnit(f,approaching=false){
   // 古い地上作戦が指定する高高度は、W.A.S. が使える低高度へ収める。
   if(f.groundKind==='was'&&f.band==='high')f.band='low';
   if(f.groundKind==='fighter'&&!groundTrainingEnemy(f)&&!groundStaticTarget(f))f.band='high';
-  f.band=groundBands(f).includes(f.band)?f.band:groundBands(f)[0]; f.bandTo=null; f.bandLeft=0;
+  f.band=groundBands(f).includes(f.band)?f.band:groundBands(f)[0]; f.groundSpawnBand=f.band; f.bandTo=null; f.bandLeft=0;
   // 兵科変更・追加で元の配置が通れなくなった時は、同じ出発点付近の通行可能なセルへ置く。
   if(!approaching&&!groundPass(groundMapX(f.pos.x),groundMapY(f.pos.z),groundMoveKind(f))){
     const size=WOS_TERRAIN[op.ground].meta.cellKm;let best=null,dist=Infinity;
@@ -2746,10 +2750,12 @@ function groundDraw(realDt,mix=1){
   plumes.sort((a,b)=>b.boost-a.boost);
   for(const {body,config} of plumes)groundWasPlume(body,animationTime,config);
   for(const {body,config,transitionPower} of plumes)groundWasPlume(body,animationTime,config,true,transitionPower);
+  if(typeof groundWeatherDraw==='function')groundWeatherDraw(realDt);
   groundFogDraw(); groundCaptureDraw(realDt!==undefined); groundHud();
   groundStrikeDraw(); groundFxDraw(now); groundTransportDraw(); groundSupplyDraw(); groundScriptDraw();
   if(typeof groundPlanDraw==='function')groundPlanDraw();
   if(typeof groundAirPatrolDraw==='function')groundAirPatrolDraw();
+  if(typeof groundForceMapDraw==='function')groundForceMapDraw();
   if(typeof groundAreaDraw==='function')groundAreaDraw();
   if(typeof groundMapDraw==='function')groundMapDraw();
 }
@@ -2760,6 +2766,7 @@ function groundRearPaced(f){
   return GROUND_REAR_KINDS.has(f.groundKind)&&groundMoveKind(f)!=='air'&&!f.groundBuilding&&!f.groundGiving&&!f.groundUnloading&&
     !f.groundRout&&!f.groundSupplyTrip&&f.order?.groundSupplyMove!=='retreat'&&(f.order?.type==='move'||f.order?.type==='attack');
 }
+const GROUND_TOWN_AT_KINDS=['infantry','heavyInfantry','commando','mechanicalAssault'],GROUND_ARMORED_KINDS=['vehicle','apc','mobileAA','artillery','guidedRocket','engineer'];
 function groundDirectTarget(f){
   const target=f.order?.type==='attack'?f.order.target:null;
   let ranges,permissionOnly;
@@ -2771,7 +2778,14 @@ function groundDirectTarget(f){
     const patrolTarget=f.groundAirSquad?.target;
     return patrolTarget&&canFire(patrolTarget)?patrolTarget:null;
   }
-  return f.stance==='evade'||groundStaticTarget(f)?null:groundSelectEnemy(f,t=>t.team!==f.team&&groundSeenBy(f.team,t)&&canFire(t));
+  if(f.stance==='evade'||groundStaticTarget(f))return null;
+  const pred=t=>t.team!==f.team&&groundSeenBy(f.team,t)&&canFire(t);
+  // 町の中の歩兵は、撃てる装甲車両を先に狙う（ユーザー決定 2026-12-08。ゲリラ的な対戦車火器）
+  if(f.band==='ground'&&GROUND_TOWN_AT_KINDS.includes(f.groundKind)&&groundTerrainCover(f)==='town'){
+    const armored=groundSelectEnemy(f,t=>pred(t)&&t.band==='ground'&&GROUND_ARMORED_KINDS.includes(t.groundKind));
+    if(armored)return armored;
+  }
+  return groundSelectEnemy(f,pred);
 }
 let groundFirstContact=false;
 function groundRecoverWater(f){
@@ -3047,12 +3061,26 @@ function groundDamageFactor(t,blast=false){
   const descent=groundScriptDescending(t)?1.5:1;
   if(t.groundUnloading)return {h:groundLandingRules().damageFactor*descent,m:1};
   if(t.band!=='ground'||!['infantry','heavyInfantry','commando'].includes(t.groundKind))return {h:descent,m:1};
-  const {infantryCover,commandoCoverPower}=groundRuleSet().combat,mode=blast?'blast':'direct';
-  const terrain=infantryCover[groundTerrainCover(t)]?.[mode];
+  const {infantryCover,commandoCoverPower,townHold}=groundRuleSet().combat,mode=blast?'blast':'direct';
+  const cover=groundTerrainCover(t),power=t.groundKind==='commando'?commandoCoverPower:1;
   const stoppedAt=Math.max(t.groundSpawnAt??-Infinity,t.groundMovedAt??-Infinity);
-  const dug=Number.isFinite(stoppedAt)&&gameSec-stoppedAt>=groundSupplyRules().dugSec?infantryCover.dug[mode]:null;
-  const power=t.groundKind==='commando'?commandoCoverPower:1;
-  return {h:descent*((terrain?.h??1)*(dug?.h??1))**power,m:((terrain?.m??1)*(dug?.m??1))**power};
+  const dugNow=Number.isFinite(stoppedAt)&&gameSec-stoppedAt>=groundSupplyRules().dugSec;
+  // 町の守り（ユーザー決定 2026-12-08）: 被害の軽減・陣地・士気の減りにくさは、その町の拠点を占領している側だけ。
+  // 敵の町の中の歩兵は軽減も陣地もなし。持ち主のない町（近くに拠点がない）は今までどおり誰にでも付く。
+  const owner=cover==='town'&&townHold?groundTownOwner(t):null;
+  if(owner!=null&&owner!==t.team)return {h:descent,m:1};
+  const terrain=infantryCover[cover]?.[mode];
+  const dug=dugNow?infantryCover.dug[mode]:null;
+  const h=descent*((terrain?.h??1)*(dug?.h??1))**power;
+  if(owner===t.team)return {h,m:(dugNow?townHold.moraleDug:townHold.morale)**power};
+  return {h,m:((terrain?.m??1)*(dug?.m??1))**power};
+}
+// 町の持ち主: 町の中の点から townHold.siteKm 以内で一番近い拠点の持ち主（なければ null）
+function groundTownOwner(t){
+  const km=groundRuleSet().combat.townHold?.siteKm;if(!km)return null;
+  let best=null,bd=km*GROUND_SCALE;
+  for(const s of groundSites){const d=Math.hypot(s.pos.x-t.pos.x,s.pos.z-t.pos.z);if(d<=bd){bd=d;best=s;}}
+  return best&&best.owner!=null?best.owner:null;
 }
 function groundWasReactiveArmor(body,weapon){
   if(!body?.alive||body.groundWasArmorSpent||!weapon)return 1;
@@ -3064,10 +3092,15 @@ function groundWasReactiveArmor(body,weapon){
 // 航空機の回避（ユーザー決定 2026-11-29）。航空機でなければ null
 function groundAirEvasion(t){return ['fighter','attack','supportAircraft'].includes(t.groundKind)?groundUnitRules(t).evasion??null:null;}
 function groundTargetEvasion(t,rules){
-  if(t.groundKind==='was')return groundWasFlying(t)?groundWasFlightRules(t,rules).evasion:groundUnitRules(t,rules).evasion;
-  return groundAirEvasion(t)??t.eva??0;
+  const base=t.groundKind==='was'?(groundWasFlying(t)?groundWasFlightRules(t,rules).evasion:groundUnitRules(t,rules).evasion):(groundAirEvasion(t)??t.eva??0);
+  return Math.min(.95,base+(t.elite?.evade??0));
 }
 function groundDamageAmount(t,raw,src,impact,weapon,body=null){
+  if(src?.elite?.attack)raw*=src.elite.attack;
+  if(src&&t&&src.team!==t.team){
+    src.groundLastAttacked={target:t,at:gameSec};
+    t.groundLastAttackedBy={source:src,at:gameSec};
+  }
   const rules=groundRuleSet(),unit=groundUnitRules(t,rules),cover=groundDamageFactor(t,!!impact);
   let morale=impact?groundStrikeMoraleFactor(impact,t,src):(weapon?.morale??1)*(unit?.directMorale??1);
   // airMoraleFactor: 空から（航空機・飛んでいる W.A.S. ＝巡航・低空・高空）の攻撃で受ける士気の減りの倍率。自走対空砲は0.1（ユーザー決定 2026-11-29）
@@ -3076,7 +3109,8 @@ function groundDamageAmount(t,raw,src,impact,weapon,body=null){
   // 航空機からの攻撃は打撃が強い分、受ける士気の減りを0.5倍（ユーザー決定 2026-11-29）。自走対空砲は上の airMoraleFactor を使う
   else if(src&&groundFlyingAircraft(src))morale*=rules.airCombat.moraleFactor??1;
   if(impact?.damagePerBody!=null||weapon?.damagePerBody!=null){
-    const evasion=t.groundKind==='was'&&groundWasFlying(t)?groundWasFlightRules(t,rules).evasion:groundAirEvasion(t)??t.eva??0;
+    const baseEv=t.groundKind==='was'&&groundWasFlying(t)?groundWasFlightRules(t,rules).evasion:groundAirEvasion(t)??t.eva??0;
+    const evasion=Math.min(.95,baseEv+(t.elite?.evade??0));
     let hit=weapon?.evasionFactor==null?raw:raw*(1-evasion*weapon.evasionFactor);
     // W.A.S. のリアクティブアーマーは、爆弾・赤外線ミサイルの初撃も半分にする（ユーザー決定 2026-11-29）
     if(t.groundKind==='was'&&body?.alive&&!body.groundWasArmorSpent&&hit>0){hit*=rules.wasCombat.reactiveArmor.fixedDamageFactor??.5;body.groundWasArmorSpent=true;}
@@ -3113,6 +3147,7 @@ function groundMechanicalWear(f,dt){
   if(!want){
     // 人間の小隊長の損害とは分け、機械部の稼働終了として扱う。
     groundTransportDestroyed(f,f);groundClearOrders(f);f.alive=false;f.el.remove();unselect(f);
+    if(typeof groundForceOnDestroyed==='function')groundForceOnDestroyed(f);
     logEvent(`${f.name} 稼働終了`,'機械部の消耗により、この中隊は行動を終了しました。');
   }
 }
@@ -3211,10 +3246,12 @@ function groundCaptureInit(){
     ring.renderOrder=5;groundVisuals.add(ring); s.ring=ring;
   }
   const canvas=document.createElement('canvas'),maxKm=Math.max(d.meta.widthKm,d.meta.heightKm);
+  const lightTerritory=typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT;
   const legacyScale=Math.min(10,480/maxKm),smooth=d.scenery?.smoothTerritory;
-  const pixelScale=smooth?Math.max(legacyScale,Math.min(24,2304/maxKm)):legacyScale;
+  const pixelScale=(smooth?Math.max(legacyScale,Math.min(24,2304/maxKm)):legacyScale)*(lightTerritory?.5:1);
   canvas.width=Math.round(d.meta.widthKm*pixelScale);canvas.height=Math.round(d.meta.heightKm*pixelScale);
-  const texture=new THREE.CanvasTexture(canvas), geometry=new THREE.PlaneBufferGeometry(d.meta.widthKm,d.meta.heightKm,groundMeshGrid().segmentsX,groundMeshGrid().segmentsZ);
+  const grid=groundMeshGrid(),segX=lightTerritory?Math.max(1,Math.ceil(grid.segmentsX/4)):grid.segmentsX,segZ=lightTerritory?Math.max(1,Math.ceil(grid.segmentsZ/4)):grid.segmentsZ;
+  const texture=new THREE.CanvasTexture(canvas), geometry=new THREE.PlaneBufferGeometry(d.meta.widthKm,d.meta.heightKm,segX,segZ);
   geometry.rotateX(-Math.PI/2); const p=geometry.attributes.position;
   for(let i=0;i<p.count;i++)p.setY(i,groundElevation(p.getX(i)+d.meta.widthKm/2,d.meta.heightKm/2-p.getZ(i))/GROUND_SCALE+.025);
   const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide}));

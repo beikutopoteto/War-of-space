@@ -237,7 +237,7 @@ function groundAirPatrolTarget(f,t,previous){
  const mission=f.groundAirPatrol,rules=groundRuleSet().airCombat;
  if(!mission||f.groundKind==='supportAircraft'||!groundSeenBy(f.team,t))return false;
  const inside=groundAirPatrolInside(mission,t.pos),air=groundUsesAirRange(f,t);
- if(!air)return f.groundKind==='attack'&&inside;
+ if(!air)return f.groundKind==='attack'&&!mission.npc&&inside;
  const max=rules.patrol.chaseKm*GROUND_SCALE;
  if(!groundAirPatrolStrict(f)){
   if(groundAirPatrolDistance(mission.route,t.pos)>max)return false;

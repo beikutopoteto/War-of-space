@@ -40,6 +40,9 @@ groundScript:{
 | `{spawn:{team:1,units:[…],via:'air',warnSec:20,descentSec:10}}` | 出来事発生時に赤い予告円と残り秒。warnSec後に出現、descentSecの間は移動・攻撃不可、被弾1.5倍（仮） |
 | `{say:['話し手','文']}` | logEventで通信 |
 | `{objective:'文'}` | 任務欄の目標を更新。初期文はgroundScript.objective、省略時op.win.text |
+| `{goalShort:'文'}` | 任務欄（地形マップつき、2026-12-10）の上に出す短い目標。初期文は groundScript.goalShort、省略時は objective |
+| `{flash:{pre,from,to,text,orders,post}}` | 作戦中の緊急通信（2026-12-09、`battle/ground-flash.js`）。pre（会話欄の一言）→ 緊急通信の枠（from → to、text）→ 命令の枚（`op.briefing[orders]`、作戦説明の画面）→ post（会話欄の一言）。その間は戦闘が止まり、速さは変えない。物語の設定がオフでも出す。台詞は全部記録にも残す。自動モードと step 直叩きの早送りでは記録だけ |
+| `{frontLine:{id,label,pts:[[x,y],…]}}` | 戦場とミニマップに線を引く（新しい前線など、2026-12-10）。西から東へ引くと右（南）が敵の側で、そちらに歯。左下のマップの「前線」で隠せる |
 | `{setWin:<条件>}`・`{setLose:<条件>}` | 試合中の勝敗条件を差し替える。結果理由の一覧も使用可 |
 | `{intent:{team:1,type:'hold',zones:['F'],until:600,style:'firm'}}` | 指揮官の意図を上書き。既存seize / hold / delay / withdrawだけ。次の判断で読む |
 | `{owner:{site:'C',team:1}}` | 拠点の持ち主を変更。両軍の占拠進捗を0へ |

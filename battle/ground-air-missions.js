@@ -140,7 +140,7 @@ function groundSupportThreat(f){
  for(const fighter of fleets){
   if(fighter.team===f.team||fighter.groundKind!=='fighter'||!fighter.alive||fighter.embarked||
      fighter.locked||groundAbsent(fighter)||groundTrainingEnemy(fighter)||groundStaticTarget(fighter)||
-     groundAirSquadTarget(fighter,fighter.groundAirSquad?.target)!==f||!groundSeenBy(fighter.team,f))continue;
+     groundAirSquadTarget(fighter,fighter.groundAirSquad?.target)!==f||!groundSeenFrom(fighter,f))continue;
   const d=groundDistanceTo(f,fighter);
   if(d<distance){nearest=fighter;distance=d;}
  }
@@ -159,7 +159,7 @@ function groundSupportStep(f,dt){
  const rules=groundRulesFor(f).airCombat,cruise=rules.cruiseKmSec.supportAircraft*GROUND_SCALE,track=groundAirSquadTrack(f),b=track.bodies[0];
  if(!f.bodies[0].alive)return true;
  const order=f.order,path=order?.type==='move'?order.path:null,point=path?.points[path.atIndex];
- if(!f.groundAirState&&!f.groundBombRun&&order?.type==='attack'&&groundManualTargetAllowed(f,order.target)&&groundSeenBy(f.team,order.target)&&
+ if(!f.groundAirState&&!f.groundBombRun&&order?.type==='attack'&&groundManualTargetAllowed(f,order.target)&&groundSeenFrom(f,order.target)&&
     (f.groundStrikeCooldown||0)<=1e-8)groundBombPrepare(f,{point:groundStrikeTargetPoint(f,0,order.target)});
  const run=f.groundBombRun,before=f.pos.clone();
  const contact=!run&&!f.groundVolley&&!f.groundAirState?groundSupportThreat(f):null;

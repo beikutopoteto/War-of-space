@@ -1,6 +1,12 @@
 /* 航空機の連続飛行。編成のある航空隊は各機の座標で進める。 */
 const GROUND_AIR_CONTROL=Object.freeze({turnRate:.8,lookAhead:.7,waypoint:.8,fireCone:Math.PI/5});
 function groundFlyingAircraft(f){return !!f&&['fighter','attack','supportAircraft'].includes(f.groundKind);}
+// 部隊 f から t が狙えるか: 味方の誰かが見ていて、かつ f と t のあいだに効き目のある雲がない（高高度の機体⇔地上・低高度。battle/ground-weather.js）
+function groundSeenFrom(f,t){
+  if(!groundSeenBy(f.team,t))return false;
+  if(typeof groundCloudKey!=='function'||!groundCloudKey()||typeof groundEye!=='function')return true;
+  return !groundCloudBlocksLine(groundEye(f),groundEye(t));
+}
 function groundAirAngleDelta(a,b){return Math.atan2(Math.sin(b-a),Math.cos(b-a));}
 function groundAirForward(f){
  const d=f.heading?.clone()||new THREE.Vector3(0,0,1);d.y=0;
@@ -119,7 +125,7 @@ function groundAirMotion(f,dt){
   if(p.atIndex>=p.points.length){groundFormationArrive(f);f.order=null;dropArrow(f.arrow);f.arrow=null;f.groundLoiterCenter=o.dest?.clone()||f.pos.clone();if(!f.groundAirState)nextOrder(f);}
   return true;
  }
- if(o?.type==='attack'&&o.target?.alive&&groundSeenBy(f.team,o.target)){
+ if(o?.type==='attack'&&o.target?.alive&&groundSeenFrom(f,o.target)){
   const t=o.target;
   if(f.groundKind==='supportAircraft'&&['ground','sea'].includes(t.band||'ground')){
    if((f.groundStrikeCooldown||0)<=1e-8&&groundBombPrepare(f,{point:groundStrikeTargetPoint(f,0,t)}))return groundBombApproach(f,dt);
@@ -136,7 +142,7 @@ function groundAirMotion(f,dt){
  if(f.groundAirState)return true;
  // 自動交戦も観測済みの敵だけを追う。射界外へ旋回中でも接近を続ける。
  if(f.stance!=='evade'&&f.groundKind!=='supportAircraft'&&!f.groundHoldFire&&!f.silent){
-  const t=fleets.filter(t=>t.alive&&t.team!==f.team&&!t.embarked&&!groundAbsent(t)&&groundSeenBy(f.team,t)&&groundFireFactor(f,t)>0&&groundTargetRange(f,t)>0).sort((a,b)=>groundDistanceTo(f,a)-groundDistanceTo(f,b))[0];
+  const t=fleets.filter(t=>t.alive&&t.team!==f.team&&!t.embarked&&!groundAbsent(t)&&groundSeenFrom(f,t)&&groundFireFactor(f,t)>0&&groundTargetRange(f,t)>0).sort((a,b)=>groundDistanceTo(f,a)-groundDistanceTo(f,b))[0];
   if(t){groundAirTurnMove(f,t.pos,dt);return true;}
  }
  groundAirLoiter(f,dt);return true;
@@ -671,8 +677,8 @@ function groundAirSquadTarget(f,previous){
  const track=f.groundAirSquad;
  const inGroundPass=track?.target===previous&&track.aim&&(!track.airTarget||track.wasPass)&&
   track.bodies.some((b,i)=>f.bodies[i].alive&&['align','approach','pull','dive'].includes(b.phase));
- if(ready(previous)&&(groundSeenBy(f.team,previous)||inGroundPass))return previous;
- return fleets.filter(t=>ready(t)&&groundSeenBy(f.team,t)).sort((a,b)=>groundDistanceTo(f,a)-groundDistanceTo(f,b))[0]||null;
+ if(ready(previous)&&(groundSeenFrom(f,previous)||inGroundPass))return previous;
+ return fleets.filter(t=>ready(t)&&groundSeenFrom(f,t)).sort((a,b)=>groundDistanceTo(f,a)-groundDistanceTo(f,b))[0]||null;
 }
 function groundAirLowTarget(t,rules){
  return groundWasCruising(t)||['was','drone'].includes(t.groundKind)&&
@@ -728,7 +734,7 @@ function groundFighterMissileStep(f){
 function groundAirSquadStep(f,dt){
  if(!(Number.isFinite(dt)&&dt>0))return true;
  const track=groundAirSquadTrack(f),rules=groundRulesFor(f).airCombat,cruise=rules.cruiseKmSec[f.groundKind]*GROUND_SCALE;
- const target=groundAirSquadTarget(f,track.target),visible=target&&groundSeenBy(f.team,target),order=f.order;
+ const target=groundAirSquadTarget(f,track.target),visible=target&&groundSeenFrom(f,target),order=f.order;
  const patrolFight=target&&!order?f.groundAirPatrol||null:null;
  const patrolAir=!!(patrolFight&&groundUsesAirRange(f,target));
  const fighter=f.groundKind==='fighter',limits=fighter?rules.air:rules.air.attack;

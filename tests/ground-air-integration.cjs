@@ -36,9 +36,11 @@ function nodeChecks(){
  }
  function airTick(dt=.05){gameSec+=dt;groundStep(dt);}
  function airUntil(pred,seconds=150){for(let t=0;t<seconds&&!pred();t+=.05)groundStep(.05);return pred();}
- function airGunOnly(...squads){for(const f of squads)for(const b of f.bodies)b.missilesLeft=0;}
+ // 機銃だけの空戦を見る場面。ミサイルを撃ち切った戦闘機は帰る（2026-12-09）ので、ここでは帰らせない
+ function airNoReturn(){const o=op.groundRuleOverrides||{};op.groundRuleOverrides={...o,supply:{...(o.supply||{}),airGunAfterBombsSec:1e9}};}
+ function airGunOnly(...squads){airNoReturn();for(const f of squads)for(const b of f.bodies)b.missilesLeft=0;}
  function airKeepSortie(f){
-  op.groundRuleOverrides={...op.groundRuleOverrides,supply:{airReturn:-1}};
+  op.groundRuleOverrides={...op.groundRuleOverrides,supply:{airReturn:-1,airGunAfterBombsSec:1e9}};
   if(f.groundKind==='attack')for(const body of f.bodies)body.bombsLeft=100;
  }
  function airArea(f,count=2){const area={...groundAreaShape([new THREE.Vector3()],1,'bomb-test'),sent:new Map()};f.groundAreaSalvo={area,remaining:count,total:count};return area;}
@@ -375,7 +377,7 @@ function nodeChecks(){
  `);
  check('同方向へ飛ぶ相手は後ろから短く追撃し、旋回を始めて離脱する',`
   op.groundStaticEnemies=false;
-  const f=airSquad('fighter',-14),t=airSquad('attack',-5,1),track=groundAirSquadTrack(f),lead=track.bodies[0];
+  const f=airSquad('fighter',-14),t=airSquad('attack',-5,1),track=groundAirSquadTrack(f),lead=track.bodies[0];airNoReturn();
   t.heading.set(1,0,0);
   order(t,{type:'move',dest:new THREE.Vector3(72,0,0)});
   order(f,{type:'attack',target:t});
@@ -436,7 +438,7 @@ function nodeChecks(){
  `);
  check('一撃離脱で戦闘機の各機が30ゲーム秒に1 km以上繰り返し上下する',`
   op.groundRuleOverrides={bands:{heights:{low:1.5*GROUND_SCALE}}};
-  const f=airSquad('fighter',-25,0,'high'),t=airUnit('fighter',0,1);
+  const f=airSquad('fighter',-25,0,'high'),t=airUnit('fighter',0,1);airNoReturn();
   const bodies=groundAirSquadTrack(f).bodies;
   const heights=bodies.map(()=>({high:0,low:Infinity,dives:0,climbs:0,phase:null,counted:false}));
   order(f,{type:'attack',target:t});
@@ -797,7 +799,7 @@ function nodeChecks(){
   const rules=groundRuleSet().airCombat,scale=GROUND_SCALE,shots=new Set();
   for(const [attackAt,fighterAt] of [[[24,14],[24,20]],[[18,18],[24,18]],[[24,20],[24,14]]]){
    airSetup();airExercise();revealMode=false;
-   const a=airExerciseSpawn(0,'attack',attackAt,'low'),f=airExerciseSpawn(1,'fighter',fighterAt);
+   const a=airExerciseSpawn(0,'attack',attackAt,'low'),f=airExerciseSpawn(1,'fighter',fighterAt);airNoReturn();
    // 機動の確認中は撃墜で打ち切らず、8機すべての飛び方を追う。
    groundFireDirect=()=>{};
    groundUpdateSight();
@@ -868,6 +870,19 @@ function nodeChecks(){
    }
   }
   return true;
+ `);
+ // 乱数の順を前の場面と変えないよう、最後に置く
+ check('戦闘機はミサイルを撃ち切ると、フレアが残っていても機銃のあと帰投する（ユーザー決定 2026-12-09）',`
+  airHQ();
+  const f=airSquad('fighter',-26);
+  if(!f.bodies.length||!f.bodies.every(b=>Number.isFinite(b.missilesLeft)))throw Error('ミサイルの数がない');
+  f.bodies.forEach(b=>{b.missilesLeft=0;if(b.flaresLeft!=null)b.flaresLeft=20;});
+  f.groundSupply=groundSupplyUnitMax(f);
+  airTick();
+  if(f.groundAirState)throw Error('撃ち切った直後に帰った');
+  for(let n=0;n<(groundSupplyRules().airGunAfterBombsSec+5)/.05&&f.groundAirState!=='out';n++)airTick();
+  if(f.groundAirState!=='out')throw Error(JSON.stringify({state:f.groundAirState,supply:f.groundSupply,active:groundAirSupplyActive(),missiles:f.bodies.map(b=>b.missilesLeft),gun:groundSupplyRules().airGunAfterBombsSec,spent:f.groundBombsSpentAt,abs:groundAbsent(f),appr:!!f.groundApproach}));
+  return f.groundSupply>groundSupplyRules().airReturn;
  `);
  return rows;
 }

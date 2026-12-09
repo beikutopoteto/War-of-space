@@ -9,7 +9,7 @@ const GROUND_MAP_COLORS={
 const GROUND_MAP_RGB=Object.fromEntries(Object.entries(GROUND_MAP_COLORS).map(([k,hex])=>[
   k,[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)]
 ]));
-const GROUND_MAP_WIDTH_CSS=210;
+const GROUND_MAP_WIDTH_CSS=160;   // 任務欄の中の地図（2026-12-10。前は左下の地形タブで 210）
 const GROUND_MAP_INTERVAL_MS=100; // オーバーレイの通常更新間隔（ms、仮）。タブ閉時は描かない。
 
 const groundMapCache=new WeakMap();
@@ -165,7 +165,7 @@ function groundMapBuildBase(d){
   const wKm=d.meta.widthKm, hKm=d.meta.heightKm;
   const cssW=GROUND_MAP_WIDTH_CSS;
   const cssH=Math.max(110,Math.min(180,Math.round(cssW*hKm/wKm)));
-  const dpr=Math.min(2,window.devicePixelRatio||1);
+  const dpr=(typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT)?1:Math.min(2,window.devicePixelRatio||1);
   const cw=Math.round(cssW*dpr), ch=Math.round(cssH*dpr);
   const scaleX=cw/wKm, scaleY=ch/hKm, scale=Math.min(scaleX,scaleY);
   const toX=km=>km*scaleX, toY=km=>(hKm-km)*scaleY;
@@ -464,6 +464,7 @@ function groundMapCameraBoundsKm(d){
 
 function groundMapDraw(force=false){
   if(!groundMapActive||!groundMapOpen||typeof op==='undefined'||!op?.ground)return;
+  if(!groundMapEls().wrap?.offsetParent)return;   // 任務欄をたたんだとき・パネルを隠したときは描かない
   const now=performance.now();
   if(!force&&now-groundMapLastOverlayAt<GROUND_MAP_INTERVAL_MS)return;
   groundMapLastOverlayAt=now;
@@ -520,6 +521,9 @@ function groundMapDraw(force=false){
       ctx.fillStyle=f.team===0?'#7fc8ff':'#ff6a45';ctx.fill();
     }
   }
+
+  // 拠点の四角（陣営の色）と、引いた線（battle/ground-mission.js）
+  if(typeof groundMissionMapDraw==='function')groundMissionMapDraw(ctx,toX,toY,dpr);
 
   // 4. ホバー地点の輪
   if(groundMapHover){
@@ -684,8 +688,10 @@ function groundMapConfigure(active){
   groundMapHover=null;
   groundMapLastOverlayAt=-Infinity;
   const els=groundMapEls();
-  if(els.tabs)els.tabs.hidden=!active;
+  if(els.tabs)els.tabs.hidden=true;
   groundMapSetTab('ops');
+  groundMapOpen=!!active;   // 地図は任務欄にあり、地上戦のあいだはいつも描く（2026-12-10）
+  if(active){groundMapEnsureBase();groundMapDraw(true);}
   groundMapRenderInfo(null);
   if(!active){
     groundMapRenderedData=null;
@@ -715,12 +721,14 @@ function groundMapInitEvents(){
       if(!pt)return;
       groundMapHover=pt;
       groundMapRenderInfo(groundMapInspect(pt.xKm,pt.yKm));
+      if(typeof groundPointInfoShow==='function')groundPointInfoShow(true,e);
       groundMapDraw(true);
     });
     els.overlay.addEventListener('pointerleave',()=>{
       if(!groundMapHover)return;
       groundMapHover=null;
       groundMapRenderInfo(null);
+      if(typeof groundPointInfoShow==='function')groundPointInfoShow(false);
       groundMapDraw(true);
     });
     els.overlay.addEventListener('click',e=>{

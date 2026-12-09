@@ -18,10 +18,23 @@ EMB[2] = EMB[0]; EMB[3] = EMB[1];
 const colOf = u => { const c=u.carrier||u; return c.ally ? 2 : c.ace ? 3 : u.team; };
 const TEAM_NAME = ['地球連合','惑星共和国'];
 
+/* ---------- light mode (phone / tablet) ---------- */
+const WOS_LIGHT = (() => {
+  const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('light') : null;
+  if (q === '1') return true;
+  if (q === '0') return false;
+  const touch = typeof matchMedia === 'function'
+    ? (matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches))
+    : false;
+  const shortSide = Math.min(innerWidth, innerHeight, screen.width || Infinity, screen.height || Infinity);
+  return touch && shortSide < 900;
+})();
+window.WOS_LIGHT = WOS_LIGHT;
+
 /* ---------- renderer / scene ---------- */
 const stage = document.getElementById('stage');
 const renderer = new THREE.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setPixelRatio(WOS_LIGHT ? 1 : Math.min(devicePixelRatio,2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 stage.appendChild(renderer.domElement);

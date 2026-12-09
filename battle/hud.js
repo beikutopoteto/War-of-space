@@ -30,11 +30,13 @@ function logEvent(title,desc){
 /* the selection: one fleet, several picked with Shift, or a whole army group (g). `selected` is the one the altitude bar and rings follow */
 function setSel(list,g=null){
   if(op.ground)groundClearAiming();
-  list=list.filter(f=>f&&f.alive); selGroup=g&&list.length?g:null; selMulti=list;
+  list=list.filter(f=>f&&f.alive&&!(op.ground&&groundNotMine(f))); selGroup=g&&list.length?g:null; selMulti=list;
   selected=(selGroup?groupFlag(selGroup):null)||(list.includes(selected)?selected:list[0])||null;
   if(!selected) hideGhost(); if(typeof closePick==='function') closePick(); fleets.forEach(x=>x.el.classList.toggle('sel',list.includes(x)));
   if(selected){ setAlt(selected.order&&selected.order.type==='move'?selected.order.dest.y:selected.pos.y,false); }
   document.getElementById('alt').hidden=!op.ground&&!selected; if(op.ground) groundHud(); openSelectedRoster(list); updateRoster(); }
+/* 地上戦の友軍（ally・ward）は選べず、命令もできない（ユーザー 2026-12-09「デバッグの仕様でなければ直す」）。クリックはその地点への命令になる */
+function groundNotMine(f){ return !!f&&f.team===0&&(f.ally||f.ward); }
 function select(f){ setSel(f?[f]:[]); }
 /* a fleet that is lost leaves the selection */
 function unselect(f){ if(selected===f||selMulti.includes(f)) setSel(selGroup?groupAlive(selGroup):selMulti,selGroup); }
@@ -246,7 +248,7 @@ function tap(x,y,cmdOnly=false,queue=false,labelTarget=null){
   // 味方クリックは通常の選択。搭乗・補給を明示したときだけ相手指定。
   if(op.ground&&!deploying&&!cmdOnly){
     const target=labelTarget||pick(x,y).best;
-    if(target&&target.team===0){
+    if(target&&target.team===0&&!groundNotMine(target)){
       const list=orderTargets();
       if(!queue&&groundSupplyAiming&&groundSupplyCanGive(list.length===1?list[0]:null,target)){groundSupplyCommand(list,target);groundHud();return;}
       if(!queue&&groundWorkAiming==='board'&&(target.groundKind==='apc'||groundLandingShip(target))){groundBoardCommand(list,target);return;}
@@ -265,12 +267,12 @@ function tap(x,y,cmdOnly=false,queue=false,labelTarget=null){
   if(labelEnemy) labelEnemy.el.classList.remove('label-picked');
   labelEnemy=best&&best.team===1?best:null; if(labelEnemy) labelEnemy.el.classList.add('label-picked');
   /* the deploy step: a click on one of ours picks its army group; a click on the plane puts the selection there */
-  if(deploying){ if(best&&best.team===0){ if(!cmdOnly){ const g=groupOf(best); if(g) selectGroup(g); else select(best); } return; }
+  if(deploying){ if(best&&best.team===0&&!(op.ground&&groundNotMine(best))){ if(!cmdOnly){ const g=groupOf(best); if(g) selectGroup(g); else select(best); } return; }
     const hit=groundAt(x,y); if(hit) placeAt(hit); return; }
   /* an own fleet: select it (again to let go); with Shift, add it to the selection or take it out */
   if(op.ground&&cmdOnly&&best&&best.team===0&&(best.groundKind==='apc'||groundLandingShip(best))&&orderTargets().length===1&&(groundLandingShip(best)?groundShipBoardable(orderTargets()[0]):groundBoardable(orderTargets()[0]))){groundBoardCommand(orderTargets(),best);return;}
   if(op.ground&&groundWorkAiming==='board')return;
-  if(best&&best.team===0){ if(cmdOnly) return; if(queue){ toggleMulti(best); return; } const t=orderTargets(); select(t.length===1&&t[0]===best?null:best); return; }
+  if(best&&best.team===0&&!(op.ground&&groundNotMine(best))){ if(cmdOnly) return; if(queue){ toggleMulti(best); return; } const t=orderTargets(); select(t.length===1&&t[0]===best?null:best); return; }
   if(selected&&selected.alive){
     const hit=groundAt(x,y);
     /* on an enemy or the fortress, a small choice: attack it, or move to this point */
@@ -351,9 +353,9 @@ const groundKeys='<tbody>'+[
   ['編集・統合・削除','「編集・削除」を開く。「編集」は前線・侵攻線をクリックして引き直す。「統合」は移す隊の前線、統合先の前線の順にクリック。「削除」は線をクリックで削除、所属部隊をクリックで前線から外す'],
   ['進撃経路の編集','「編集」で隊ごとの矢印を左クリックして中間点を追加。○をドラッグで移動、Shift＋クリックかタッチ長押しで複数選択。○のクリックで削除や自動経路へのリセット。矢印の右クリックでその隊、侵攻線の右クリックで全隊をリセット'],
   ['追撃と復帰','前線を越えた敵は前へ7km・後ろへ35kmまで追う。追撃中の隊を選び、固有命令の「持ち場へ戻る」で復帰'],
-  ['高度','航空機は左下で「低」「高」を選ぶ。飛行中の W.A.S. は「低」で低高度へ、「地上」で超低空巡航へ切り替える'],
+  ['高度','航空機は下の命令の「高度」を押すたびに 地上→低→高 と切り替わる。飛行中の W.A.S. は「低」と「超低空」を行き来する'],
   ['W.A.S. の飛行・着陸','固有命令の「飛行」で地表すれすれの巡航に入り、「着陸」で歩きに戻る。低高度からは超低空巡航まで降りてから着陸する'],
-  ['自動交戦・命令優先','R、左下の方針ボタン、右下の部隊一覧（中隊のマスの三角。旅団・大隊の見出しの「全自動／全命令」で配下をまとめて）。命令優先は通常攻撃を命じた敵だけに行う。航空機以外の対空装備は発見・射程・射線を満たすと、どちらの方針でも独立して自動迎撃'],
+  ['自動交戦・命令優先','R、下の命令の「自動⇄命令」（宇宙戦は左下の方針ボタン）、右下の部隊一覧（中隊のマスの三角。旅団・大隊の見出しの「全自動／全命令」で配下をまとめて）。命令優先は通常攻撃を命じた敵だけに行う。航空機以外の対空装備は発見・射程・射線を満たすと、どちらの方針でも独立して自動迎撃'],
   ['戦闘中の部隊編成','右下の一覧で Shift＋クリックして中隊を選び、「＋大隊」／「＋旅団」で編成。見出しで解散し、中隊のマスや大隊の名前をドラッグして所属を変更'],
   ['補給','補給部隊は停止中、補給が8割を切った大隊の中隊へ自動で分配。ボタンを押して味方1隊を選ぶと集中補給し、満タンで自動に戻る。補給切れでは拠点で補充して大隊へ戻る'],
   ['停止・帰投','停止で未投下の任務を解除。発射・投下済みの弾は消えない。帰投補給は未発射の命令・予約を保存し、復帰後に再開'],
@@ -453,6 +455,7 @@ addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT'||e.repeat) return;
     return;
   }
   if(e.code==='Escape'){
+    if(typeof groundForceSelectedId!=='undefined'&&groundForceSelectedId){groundForceSelect(null);return;}   // 試しは hud.js の一部だけを読むので typeof で確かめる
     if(op.ground&&(groundSupplyAiming||groundWorkAiming||groundStrikeAiming)){groundClearAiming();groundHud();return;}
     if(op.ground&&orderTargets().filter(f=>f.team===0).map(groundSupplyCancelFocus).some(Boolean)){groundHud();return;}
     openPause();return;
@@ -651,6 +654,7 @@ function updateGoal(){
   const gh=flash?'<div class="upd">目標更新中</div>':gates.length?gatesHtml():mode==='deflect'?nukeHtml():''; goalGates.hidden=!gh; if(goalGates._h!==gh){ goalGates._h=gh; goalGates.innerHTML=gh; }
   goalEl.classList.toggle('gonly',!!(gh&&op.goalGatesOnly));   // 第5節: the panel shows the gates and the garrison only (op.goalGatesOnly)
   hudTab.goal.hidden=goalEl.hidden;   // no goal, no 任務 tab
+  if(typeof groundMissionUpdate==='function')groundMissionUpdate();   // 地上戦の任務欄（地形マップつき。battle/ground-mission.js）
 }
 
 /* short conversations before and after an operation: one line at a time in a small strip at the bottom; the battle waits while it shows.
@@ -665,7 +669,8 @@ function talkFor(lines){ const flags={...(lastCfg&&lastCfg.flags||{}),rescued};
   return (lines||[]).filter(l=>!l[2]||(l[2][0]==='!'?!flags[l[2].slice(1)]:flags[l[2]])); }
 /* the story option (prep.js WOS_OPT, off by default) turns the conversations off; without the menu they show */
 const storyOn=()=>!window.WOS_OPT||!!window.WOS_OPT.story;
-function startTalk(lines,done){ talkQ=(storyOn()&&lines||[]).slice(); talkDone=done||null; if(!talkQ.length){ endTalk(); return; } talking=true; talkText.hidden=false;document.getElementById('talkSkip').textContent='とばす'; talkEl.classList.remove('tutorial-talk'); talkEl.querySelector('.ctl span').textContent='クリック・Enter で次へ／Ctrl 長押しで早送り'; talkEl.hidden=false; nextTalk(); }
+/* force: 物語の設定がオフでも出す（作戦中の緊急通信の前後の一言。battle/ground-flash.js） */
+function startTalk(lines,done,force){ talkQ=((force||storyOn())&&lines||[]).slice(); talkDone=done||null; if(!talkQ.length){ endTalk(); return; } talking=true; talkText.hidden=false;document.getElementById('talkSkip').textContent='とばす'; talkEl.classList.remove('tutorial-talk'); talkEl.querySelector('.ctl span').textContent='クリック・Enter で次へ／Ctrl 長押しで早送り'; talkEl.hidden=false; nextTalk(); }
 /* a line with no speaker is narration; a fourth element is the still scene to show behind it (cut.js showCut) */
 function nextTalk(){ const l=talkQ.shift(); if(!l){ endTalk(); return; } talkWho.textContent=l[0]; talkWho.hidden=!l[0]; talkEl.classList.toggle('narr',!l[0]); talkText.textContent=fillText(l[1]); showCut(l[3]); }
 function endTalk(){ showCut(null); talkEl.hidden=true; talking=false; talkQ=[]; const d=talkDone; talkDone=null; if(d) d(); tutorialTalk(); }
@@ -696,3 +701,222 @@ function toggleUi(){ const off=document.body.classList.toggle('noui'); vUi.setAt
 function toggleLabels(){ const off=document.body.classList.toggle('nolabels'); vLb.setAttribute('aria-pressed',String(!off)); }
 vUi.addEventListener('click',toggleUi); vLb.addEventListener('click',toggleLabels);
 addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT') return; if(e.key==='h'||e.key==='H') toggleUi(); if(e.key==='l'||e.key==='L') toggleLabels(); });
+
+/* 兵力の欄（ユーザー承認 2026-12-08、見本3・包囲下・地図表示）: groundForces のある作戦だけ、作戦概要を開くと文と実況の代わりに
+   左に地球連合・右に惑星共和国（推定）の組ごとの残り兵力を出す。見つけていない敵の組は出さず、見つけたら足す。1秒に1回 */
+const GROUND_FORCE_ECH={corps:'XXX',division:'XX',brigade:'X',battalion:'II'};
+const GROUND_FORCE_CLUSTER_KM=4;
+let groundForceSelectedId=null, groundForceUnknownId=null, groundForceUnknownTimer=0;
+let groundForceMapState={camKey:'',lastAt:-Infinity,selId:null};
+/* 単位: 作戦の組がどれも1万人未満なら「人」、そうでなければ「万」（ホルムズ撤退の 200〜2,400人が 0.02万 と出ないように） */
+function groundForceSmall(){ const g=(typeof op!=='undefined'&&op&&op.groundForces)||[]; return g.length>0&&g.every(d=>(d.troops||0)<1e4); }
+function groundForceMan(v){ const n=Math.max(0,v); return groundForceSmall()?n.toLocaleString('ja-JP')+'人':(n/1e4).toFixed(2)+'万'; }
+function groundForceEnemyMan(v){
+  const n=Math.max(0,v);
+  if(groundForceSmall()) return n<=0?'0人':'約'+(Math.max(1,Math.round(n/100))*100).toLocaleString('ja-JP')+'人';
+  if(n<=0)return '0万';
+  return '約'+(+(Math.max(1,Math.round(n/1000))/10).toFixed(1))+'万';
+}
+function groundForceCap(v){ const n=Math.max(0,v); return groundForceSmall()?n.toLocaleString('ja-JP')+'人':(+(n/1e4).toFixed(2))+'万'; }
+function groundForceKnownUnits(forceId){
+  const out=[];
+  if(typeof fleets==='undefined')return out;
+  for(const f of fleets){
+    if(typeof groundForceCountsUnit==='function'&&!groundForceCountsUnit(f,forceId))continue;
+    if(f.embarked||(typeof groundAbsent==='function'&&groundAbsent(f)))continue;
+    if(f.team===0){
+      out.push({pos:f.pos,current:true,at:gameSec});
+    }else if(typeof groundSeenBy==='function'&&groundSeenBy(0,f)){
+      out.push({pos:f.pos,current:true,at:gameSec});
+    }else if(f.everSeen&&f.lastSeenPos){
+      out.push({pos:f.lastSeenPos,current:false,at:f.lastSeenAt});
+    }
+  }
+  return out;
+}
+function groundForceClusters(units){
+  const scale=typeof GROUND_SCALE==='undefined'?1:GROUND_SCALE;
+  const maxD2=(GROUND_FORCE_CLUSTER_KM*scale)**2;
+  const visited=new Uint8Array(units.length),clusters=[];
+  for(let i=0;i<units.length;i++){
+    if(visited[i])continue;
+    visited[i]=1;
+    const q=[i],grp=[];
+    for(let qi=0;qi<q.length;qi++){
+      const a=units[q[qi]];grp.push(a);
+      for(let j=0;j<units.length;j++){
+        if(visited[j])continue;
+        const dx=a.pos.x-units[j].pos.x,dz=a.pos.z-units[j].pos.z;
+        if(dx*dx+dz*dz<=maxD2){visited[j]=1;q.push(j);}
+      }
+    }
+    clusters.push(grp);
+  }
+  clusters.sort((a,b)=>b.length-a.length);
+  return clusters;
+}
+function groundForceHull2D(pts,pad=38){
+  const samples=[];
+  const N=12;
+  for(const p of pts){
+    for(let k=0;k<N;k++){
+      const a=k*Math.PI*2/N;
+      samples.push([p.x+pad*Math.cos(a),p.y+pad*Math.sin(a)]);
+    }
+  }
+  samples.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const cross=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+  const lower=[];
+  for(const p of samples){while(lower.length>1&&cross(lower[lower.length-2],lower[lower.length-1],p)<=0)lower.pop();lower.push(p);}
+  const upper=[];
+  for(let i=samples.length-1;i>=0;i--){const p=samples[i];while(upper.length>1&&cross(upper[upper.length-2],upper[upper.length-1],p)<=0)upper.pop();upper.push(p);}
+  lower.pop();upper.pop();
+  return lower.concat(upper);
+}
+function groundForceSelect(forceId){
+  if(!forceId||groundForceSelectedId===forceId){
+    groundForceSelectedId=null;
+    groundStrengthUpdate();
+    groundForceMapDraw(true);
+    return;
+  }
+  const units=groundForceKnownUnits(forceId);
+  if(!units.length){
+    groundForceUnknownId=forceId;
+    clearTimeout(groundForceUnknownTimer);
+    groundForceUnknownTimer=setTimeout(()=>{groundForceUnknownId=null;groundStrengthUpdate();},2000);
+    groundStrengthUpdate();
+    return;
+  }
+  groundForceUnknownId=null;
+  clearTimeout(groundForceUnknownTimer);
+  groundForceSelectedId=forceId;
+  const clusters=groundForceClusters(units);
+  const main=clusters[0];
+  let sx=0,sy=0,sz=0;
+  for(const u of main){sx+=u.pos.x;sy+=(u.pos.y||0);sz+=u.pos.z;}
+  const center=new THREE.Vector3(sx/main.length,sy/main.length,sz/main.length);
+  const d=camera.position.clone().sub(controls.target);
+  flyTo(center,d);
+  groundStrengthUpdate();
+  groundForceMapDraw(true);
+}
+function groundForceMapReset(){
+  groundForceSelectedId=null;groundForceUnknownId=null;clearTimeout(groundForceUnknownTimer);
+  groundForceMapState={camKey:'',lastAt:-Infinity,selId:null};
+  const svg=document.getElementById('groundForceMap'),lbl=document.getElementById('groundForceLabel');
+  if(svg){svg.innerHTML='';svg.setAttribute('hidden','');}
+  if(lbl){lbl.textContent='';lbl.setAttribute('hidden','');}
+}
+function groundForceMapDraw(force=false){
+  const svg=document.getElementById('groundForceMap'),lbl=document.getElementById('groundForceLabel');
+  if(!svg||!lbl)return;
+  const on=!!(typeof op!=='undefined'&&op&&op.ground&&op.groundForces&&typeof groundForceStatus==='function'&&typeof camera!=='undefined'&&camera&&typeof controls!=='undefined'&&controls);
+  if(!on){svg.setAttribute('hidden','');lbl.setAttribute('hidden','');return;}
+  const camKey=`${camera.position.x.toFixed(2)},${camera.position.y.toFixed(2)},${camera.position.z.toFixed(2)}|${controls.target.x.toFixed(2)},${controls.target.y.toFixed(2)},${controls.target.z.toFixed(2)}|${W}x${H}`;
+  const now=typeof performance!=='undefined'?performance.now():Date.now();
+  if(!force&&camKey===groundForceMapState.camKey&&groundForceSelectedId===groundForceMapState.selId&&now-groundForceMapState.lastAt<1000)return;
+  groundForceMapState={camKey,lastAt:now,selId:groundForceSelectedId};
+  const list=groundForceStatus();
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const parts=[];
+  let labelData=null;
+  for(const r of list){
+    if(r.team===1&&!r.seen)continue;
+    const isSel=r.id===groundForceSelectedId;
+    const isPocket=!!r.inPocketKnown;
+    if(!isSel&&!isPocket)continue;
+    const units=groundForceKnownUnits(r.id);
+    if(!units.length)continue;
+    const clusters=groundForceClusters(units);
+    const color=isPocket?'#f2b84b':(r.team===0?'#8fe8c0':'#ff6a45');
+    const fill=isPocket?'rgba(242,184,75,.10)':(r.team===0?'rgba(143,232,192,.08)':'rgba(255,106,69,.08)');
+    const dash=isPocket?' stroke-dasharray="9 6"':'';
+    const opAttr=isSel?'':' opacity="0.45"';
+    clusters.forEach((grp,ci)=>{
+      const projected=[];
+      for(const u of grp){
+        const p=proj(u.pos);
+        if(p.z>=-1&&p.z<=1)projected.push({p,u});
+      }
+      if(!projected.length)return;
+      const hull=groundForceHull2D(projected.map(x=>x.p),38);
+      const ptsStr=hull.map(v=>v[0].toFixed(1)+','+v[1].toFixed(1)).join(' ');
+      parts.push(`<polygon points="${ptsStr}" fill="${fill}" stroke="${color}" stroke-width="2"${dash} stroke-linejoin="round"${opAttr}/>`);
+      if(isSel){
+        for(const {p,u} of projected){
+          const cx=p.x.toFixed(1),cy=p.y.toFixed(1);
+          if(u.current){
+            parts.push(`<circle cx="${cx}" cy="${cy}" r="14" fill="none" stroke="${color}" stroke-width="2"/>`);
+          }else{
+            const atMin=Math.max(0,(u.at??0)-(typeof clockHeld==='number'?clockHeld:0))*CLOCK_RATE;
+            parts.push(`<circle cx="${cx}" cy="${cy}" r="14" fill="none" stroke="${color}" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.65"/>`);
+            parts.push(`<text x="${cx}" y="${(p.y+24).toFixed(1)}" class="gf-seen" fill="${color}">最終確認 ${esc(clockStr(atMin))}</text>`);
+          }
+        }
+        if(ci===0&&hull.length){
+          let minX=Infinity,maxX=-Infinity,minY=Infinity;
+          for(const [hx,hy] of hull){if(hx<minX)minX=hx;if(hx>maxX)maxX=hx;if(hy<minY)minY=hy;}
+          const eTxt=GROUND_FORCE_ECH[r.echelon]?GROUND_FORCE_ECH[r.echelon]+' ':'';
+          const pkTxt=isPocket?(r.team===1?' 包囲下（推定）':' 包囲下'):'';
+          const numTxt=r.team===0?groundForceMan(r.left):groundForceEnemyMan(r.left);
+          labelData={x:(minX+maxX)/2,y:Math.max(24,minY-8),color,text:`${eTxt}${r.name}${pkTxt} ${numTxt}`};
+        }
+      }
+    });
+  }
+  const html=parts.join('');
+  if(parts.length){
+    svg.removeAttribute('hidden');
+    if(svg._html!==html){svg.innerHTML=html;svg._html=html;}
+  }else{
+    svg.setAttribute('hidden','');
+    if(svg._html){svg.innerHTML='';svg._html='';}
+  }
+  if(labelData){
+    lbl.removeAttribute('hidden');
+    lbl.textContent=labelData.text;
+    lbl.style.left=labelData.x.toFixed(1)+'px';
+    lbl.style.top=labelData.y.toFixed(1)+'px';
+    lbl.style.color=labelData.color;
+    lbl.style.borderColor=labelData.color;
+  }else{
+    lbl.setAttribute('hidden','');
+  }
+}
+function groundStrengthUpdate(){
+  const on=!!(typeof op!=='undefined'&&op&&op.ground&&op.groundForces&&typeof groundForceStatus==='function');
+  let box=document.getElementById('str');
+  document.body.classList.toggle('hasStr',on);
+  if(!on){ if(box) box.remove(); return; }
+  if(!briefEl.classList.contains('open')) return;
+  if(!box){
+    box=document.createElement('div'); box.id='str'; briefEl.insertBefore(box,document.getElementById('log'));
+    box.addEventListener('click',e=>{
+      const row=e.target.closest('.r[data-force]');
+      if(!row)return;
+      e.stopPropagation();
+      groundForceSelect(row.dataset.force);
+    });
+  }
+  const list=groundForceStatus();
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const col=(team,title)=>{
+    const rows=list.filter(r=>r.team===team&&(team===0||r.seen));
+    const total=rows.reduce((a,r)=>a+Math.max(0,r.left),0);
+    const totTxt=team===0?groundForceMan(total):groundForceEnemyMan(total);
+    return `<div class="sd ${team===0?'ea':'en'}"><div class="sh">${title}<span class="tot">総軍 ${totTxt}</span></div>`+
+      rows.map(r=>{
+        const left=Math.max(0,r.left), pct=r.troops>0?Math.round(left/r.troops*100):0;
+        const isPk=!!r.inPocketKnown, isRt=!!r.retreating, isSel=r.id===groundForceSelectedId, isUnk=r.id===groundForceUnknownId;
+        const pkTag=isPk?`<span class="pk">${team===1?'包囲下（推定）':'包囲下'}</span>`:'';
+        const rtTag=isRt?'<span class="rt">撤退</span>':'';
+        const valTxt=team===0?groundForceMan(left):groundForceEnemyMan(left);
+        return `<div class="r${isSel?' sel':''}${isPk?' pk-on':''}" data-force="${esc(r.id)}"><span class="n"><span class="e">${GROUND_FORCE_ECH[r.echelon]||''}</span>${esc(r.name)}${pkTag}${rtTag}</span><span class="v">${valTxt}<small> / ${groundForceCap(r.troops)}</small></span><span class="bar"><i style="width:${pct}%"></i></span>${isUnk?'<span class="unk">位置不明</span>':''}</div>`;
+      }).join('')+'</div>';
+  };
+  const html=col(0,'地球連合')+col(1,'惑星共和国（推定）');
+  if(box._html!==html){ box.innerHTML=html; box._html=html; }
+}
+setInterval(groundStrengthUpdate,1000);
+briefEl.addEventListener('click',()=>setTimeout(groundStrengthUpdate,0));
