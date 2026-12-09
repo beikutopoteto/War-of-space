@@ -391,6 +391,21 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
       {text:'ヒッラへ',at:[42,1.5],color:'#8a96a3',size:1.2},{text:'クートへ',at:[70,5],color:'#8a96a3',size:1.2},{text:'バアクーバへ',at:[70,78],color:'#8a96a3',size:1.2}]},slides:opSlides}});
   },{geo,ovSlides,opSlides,opGroups:OP_GROUPS,cities:cities.map(([n,a,b])=>[n,...O(a,b)]),mountains:mountains.map(([n,pts,at])=>[n,OL(pts),O(...at)]),
      roads:roads.map(([n,pts,at])=>[n,LL(pts),at?L(...at):null]),sites:sites.map(([id,n,a,b])=>[id,n,...L(a,b)]),O:{w:ov.w,h:ov.h},lcSize:{w:lc.w,h:lc.h}});
+  // WOS_EXPORT=<出力先.js> のとき、ゲームの作戦説明（data/briefing-mesopotamia.js）を書き出して終わる（2026-12-09）
+  if(process.env.WOS_EXPORT){
+    const got=await page.evaluate(()=>({ov:__p.OPS.find(o=>o.id==='__ov').briefing,op:__p.OPS.find(o=>o.id==='__op').briefing}));
+    const days=[['09.03',0],['09.08',5],['09.14',11],['09.20',17],['09.24',21]];
+    const out={...got.op,en:'OPERATION MESOPOTAMIA',duration:1440,scaleLabel:'大きさ＝規模（旅団・師団・軍団）',
+      map:{...got.op.map,viewBox:[-2,-80,82,80],roads:null},
+      overview:{en:'MIDDLE EAST FRONT',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OV-2-02',theater:'EGYPT — IRAN　約3,600 × 3,100 km',
+        dateRange:'A.E.45.09.03–09.24',totalDays:21,days,mapId:'mideast',viewBox:[0,-ov.h,ov.w,ov.h],groups:OV_JSON?.groups||null,slides:got.ov.slides}};
+    delete out.map.roads;
+    // 経度・緯度のままの元の項目は、items・frontLine・pocketLine に直してあるので外す
+    out.overview.slides=out.overview.slides.map(({arrows,labels,drops,mapUnits,...x})=>x);
+    out.slides=out.slides.map(({front,pocket,ring,...x})=>x);
+    fs.writeFileSync(path.resolve(process.env.WOS_EXPORT),'/* 第二章第2節「オペレーション・メソポタミア」の作戦説明（俯瞰＋作戦）。tools/maps/briefing-sample-baghdad.cjs を WOS_EXPORT つきで動かして作る（見本帳 版49 の B改2）。 */\nwindow.WOS_BRIEFING_DATA=window.WOS_BRIEFING_DATA||{};\nwindow.WOS_BRIEFING_DATA.mesopotamia='+JSON.stringify(out)+';\n');
+    console.log('wrote',process.env.WOS_EXPORT);await browser.close();return;
+  }
 
   await page.evaluate(()=>{
     const {geo,cities,mountains,roads,el,d}=window.__geo;

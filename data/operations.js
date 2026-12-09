@@ -2067,7 +2067,7 @@ WOS_DATA.operations.push((()=>{
   return {
     id:'mesopotamia',hidden:true,chapter:'第二章 第2節',chapterTitle:'重力',requires:'gulfWar3',
     stage:0.15,ground:'baghdad',groundScale:'division',
-    name:'オペレーション・メソポタミア',place:{body:'地球'},date:'A.E. 45.09.24',start:'05:00',scale:'M',phase:'包囲反攻',reward:600,
+    name:'オペレーション・メソポタミア',briefing:(typeof window!=='undefined'&&window.WOS_BRIEFING_DATA&&window.WOS_BRIEFING_DATA.mesopotamia)||null,place:{body:'地球'},date:'A.E. 45.09.24',start:'05:00',scale:'M',phase:'包囲反攻',reward:600,
     weather:[{at:1200,type:'rain'}],  // 翌 01:00 から雨（作戦開始からの分。ユーザー決定 2026-12-08）。夜は作戦の時計で自動に来る
     summary:'バグダッド市街の8割を奪われた危機に、南北の橋頭堡から両翼を破って市街の敵主力を包囲し、バグダッド飛行場 F を確保・保持する反攻作戦。',
     threat:'市街西岸 B に損耗した敵主力、タージ C・マフムーディーヤ E に二線級守備隊、市街西方に機甲予備。西の10号線・南の8号線から外部救援のおそれ。',
