@@ -2,7 +2,7 @@
 let npcGroundState=null;
 function npcGroundActive(team){return !!(op.ground&&!op.groundDrill&&(op.npc?.[team]||team===0&&op.npc&&autoMode));}
 function npcGroundControlled(f){
-  if(!npcGroundActive(f.team)||f.groundConvoy)return false;
+  if(!npcGroundActive(f.team)||f.groundConvoy||f.groundRetreating)return false;
   if(f.team===0&&op.npc?.[0]?.side==='ally'&&!(typeof autoMode!=='undefined'&&autoMode))return !!f.ally;
   return !npcAutoPlayerUnit(f);
 }
@@ -111,7 +111,7 @@ function npcGroundPower(f){
   return (window.WOS_DATA.npc.power.ground[f.groundKind]??1)*hp;
 }
 function npcGroundFree(f){
-  return !f.groundDrone&&f.alive&&f.hpPool>0&&!f.locked&&!f.embarked&&!f.groundRout&&!f.groundRecover&&!f.groundAirState&&!f.groundBuilding&&!f.groundUnloading&&
+  return !f.groundDrone&&f.alive&&f.hpPool>0&&!f.locked&&!f.embarked&&!f.groundRout&&!f.groundRecover&&!f.groundRetreating&&!f.groundAirState&&!f.groundBuilding&&!f.groundUnloading&&
     !f.groundSupplyTrip&&!f.groundSupplyRetreat&&!f.order?.groundEntry&&!(f.groundKind==='supply'&&groundSupplyActive()&&f.groundSupply===0)&&
     !['board','bridge','land'].includes(f.order?.type)&&groundCommandAllowed(f,'move');
 }
@@ -193,7 +193,7 @@ function npcGroundSituation(c){
     for(const id of a.raid?.keys()||[])blocking.add(id);
     for(const id of a.was?.keys()||[])blocking.add(id);
   }
-  const units=fleets.filter(f=>f.team===team&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundApproach&&!f.groundDrone&&!f.groundConvoy&&(!c.allyOnly||f.ally)&&(!c.debugAuto||!f.ally)).map(f=>({id:f.id,role:N.roles.ground[f.groundKind]||'line',power:npcGroundPower(f),antiArmor:!!counters[f.groundKind]?.length,
+  const units=fleets.filter(f=>f.team===team&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundApproach&&!f.groundRetreating&&!f.groundDrone&&!f.groundConvoy&&(!c.allyOnly||f.ally)&&(!c.debugAuto||!f.ally)).map(f=>({id:f.id,role:N.roles.ground[f.groundKind]||'line',power:npcGroundPower(f),antiArmor:!!counters[f.groundKind]?.length,
     x:groundMapX(f.pos.x),z:groundMapY(f.pos.z),speed:speedOf(f)/GROUND_SCALE,health:Math.max(0,f.hpPool/(f.groundMaxHp||f.n*f.hp)),
     canHold:groundCanCapture(f),canPair:groundCaptureCounts(f),morale:(f.groundMorale??max)/max,supply:(f.groundSupply??max)/max,free:npcGroundFree(f)&&(f.groundKind!=='sea'||npcGroundLiftActive()&&groundLandingShip(f)),
     ...(npcGroundLiftActive()?npcGroundLiftUnit(f):{}),
@@ -1748,7 +1748,7 @@ function npcGroundGroupCommander(c,id){
   return g;
 }
 function npcGroundGroupPool(c){
-  return fleets.filter(f=>f.team===c.team&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundApproach&&
+  return fleets.filter(f=>f.team===c.team&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundApproach&&!f.groundRetreating&&
     !f.groundDrone&&!f.groundConvoy&&(!c.allyOnly||f.ally)&&(!c.debugAuto||!f.ally)&&
     (!c.unitIds||c.unitIds.has(f.id))&&!npcAutoPlayerUnit(f));
 }
@@ -1759,7 +1759,7 @@ function npcGroundGroupCenter(units){
   return {x:x/units.length,z:z/units.length};
 }
 function npcGroundGroupMetrics(c,g){
-  const units=fleets.filter(f=>g.unitIds.has(f.id)&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundApproach);
+  const units=fleets.filter(f=>g.unitIds.has(f.id)&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundApproach&&!f.groundRetreating);
   const max=groundSupplyRules().max;
   const land=units.filter(f=>f.band==='ground'||f.groundKind==='was');
   const power=units.reduce((s,f)=>s+npcGroundPower(f),0);
@@ -1836,7 +1836,7 @@ function npcGroundForceOrder(forceId,spec){
   const ids=new Set();
   let team=null;
   for(const f of fleets){
-    if(f.force===forceId&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundApproach&&!f.groundDrone&&!f.groundConvoy){
+    if(f.force===forceId&&f.alive&&f.hpPool>0&&!f.groundExited&&!f.groundApproach&&!f.groundRetreating&&!f.groundDrone&&!f.groundConvoy){
       ids.add(f.id);team=f.team;
     }
   }
@@ -1972,6 +1972,14 @@ function npcGroundBrainThink(c,sit){
   const frontOwn=ownZ.filter(z=>g.next(z.id).some(j=>!isOwn(j)));
   const safeOwn=ownZ.filter(z=>(z.supply??1)>0);
   const metrics=new Map(c.groups.map(bg=>[bg,npcGroundGroupMetrics(c,bg)]));
+  if(c.side==='ally'){
+    for(const bg of c.groups){
+      if(bg.post!==undefined)continue;
+      if(!ownZ.length){bg.post=null;continue;}
+      const m=metrics.get(bg);
+      bg.post=ownZ.slice().sort((a,b)=>Math.hypot(a.x-m.center.x,a.z-m.center.z)-Math.hypot(b.x-m.center.x,b.z-m.center.z))[0].id;
+    }
+  }
   const G=sit.goal||{},axes=npcGroundAxes(c,sit),axisById=axes?new Map(axes.map(a=>[a.id,a])):null;
   const intentKey=JSON.stringify({type:G.type,zones:G.zones,until:G.until,notBefore:G.notBefore,style:G.style,axes:axes?.map(a=>a.id)});
   const intentChanged=brain.lastIntent!==intentKey;
@@ -2059,6 +2067,7 @@ function npcGroundBrainThink(c,sit){
     return pool.slice().sort((a,b)=>Math.hypot(a.x-m.center.x,a.z-m.center.z)-Math.hypot(b.x-m.center.x,b.z-m.center.z))[0].id;
   };
   const pickGuard=bg=>{
+    if(ally&&bg.post!=null&&isOwn(bg.post))return bg.post;
     const m=metrics.get(bg),pool=ownZ;
     if(!pool.length)return home;
     return pool.slice().sort((a,b)=>(threatAt.get(b.id)-threatAt.get(a.id))||Math.hypot(a.x-m.center.x,a.z-m.center.z)-Math.hypot(b.x-m.center.x,b.z-m.center.z))[0].id;
@@ -2237,7 +2246,7 @@ function npcGroundBrainThink(c,sit){
   for(const bg of c.groups){
     const cmd=bg.commander;if(cmd===c)continue;
     const ax=axes&&bg.axis?axisById.get(bg.axis):null;
-    const noBase=!!axes&&bg.target!==base?.id;
+    const noBase=(!!axes||ally&&bg.role==='guard'&&bg.post!=null&&bg.target===bg.post)&&bg.target!==base?.id;
     const axisVia=ax?.via?.length&&bg.target!==ax.stage?ax.via:null;
     if(G.type==='withdraw')cmd.groupGoal={type:'withdraw',zones:G.zones||[bg.target]};
     // 占領したが中に敵が残る拠点は、その拠点に留まって守りの形で掃討する

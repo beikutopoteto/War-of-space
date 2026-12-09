@@ -2088,7 +2088,8 @@ WOS_DATA.operations.push((()=>{
       {id:'tajiGuard',team:1,name:'タージの守備隊',echelon:'brigade',troops:5000,respawnDelaySec:30},
       {id:'mahmudiyaGuard',team:1,name:'マフムーディーヤの守備隊',echelon:'brigade',troops:5000,respawnDelaySec:30},
       {id:'westRelief',team:1,name:'西の救援',echelon:'division',troops:15000,respawnDelaySec:30,approach:westApproach},
-      {id:'southRelief',team:1,name:'南の救援',echelon:'brigade',troops:5000,respawnDelaySec:30,approach:southApproach}
+      {id:'southRelief',team:1,name:'南の救援',echelon:'brigade',troops:5000,respawnDelaySec:30,approach:southApproach},
+      {id:'alvarez',team:1,name:'先進開発局 アルバレス隊',echelon:'company',troops:200,respawn:false,approach:swApproach}
     ],
     view:{targetKm:[42,42],dist:245,dir:[0,1,.75],max:650},
     npc:{
@@ -2183,10 +2184,10 @@ WOS_DATA.operations.push((()=>{
             enemy('機甲予備 第2 戦車中隊','vehicle',-9,41.3,'ground',{force:'enemyReserve'}),
             enemy('機甲予備 第3 重歩兵中隊','heavyInfantry',-10,41.3,'ground',{force:'enemyReserve'}),
             enemy('機甲予備 第4 突撃中隊','mechanicalAssault',-11,41.3,'ground',{force:'enemyReserve'}),
-            enemy('機甲予備 陸戦W.A.S.中隊','was',-12,41.3,'ground',{force:'enemyReserve'})
+            enemy('機甲予備 第5 戦車中隊','vehicle',-12,41.3,'ground',{force:'enemyReserve'})
           ]}},
           {intent:{team:1,type:'seize',zones:['C','A']}},
-          {say:['リコ軍曹','少佐、南方に大規模な装甲反応！ 照合します……市街西方の敵機甲予備です。陸戦型 W.A.S. も混じっています。']},
+          {say:['リコ軍曹','少佐、南方に大規模な装甲反応！ 照合します……市街西方の敵機甲予備です。']},
           {say:['中東方面司令部','新兵大隊は正面で受け止めろ。第1打撃群が西から回り込み、東岸砲兵群が火力を被せる。ここで叩き潰せ。']}
         ]},
         {id:'cutRoute10',when:{at:540},do:[
@@ -2233,6 +2234,9 @@ WOS_DATA.operations.push((()=>{
             enemy('解囲主攻 第4 突撃中隊','mechanicalAssault',-11,34.0,'ground',{force:'westRelief'}),
             enemy('解囲主攻 第5 自走砲中隊','artillery',-12,34.0,'ground',{force:'westRelief'}),
             enemy('解囲主攻 陸戦W.A.S.中隊','was',-13,34.0,'ground',{force:'westRelief'})
+          ]}},
+          {spawn:{team:1,approach:swApproach,units:[
+            enemy('先進開発局 アルバレス隊','was',-14,34.0,'ground',{force:'alvarez',elite:{attack:1.25,hp:1.25,evade:.10,speed:1.2,supply:1.5},retreat:{hpRatio:.7,at:swApproach.path[1],radiusKm:2.5,say:['リコ軍曹','少佐、敵の新型 W.A.S. が後退していきます！ ……深追いはしなくていいです。飛行場の南を固めましょう。']}})
           ]}},
           {forceSurge:{force:'westRelief',approach:westApproach,units:[
             enemy('10号線足止め 第1 戦車中隊','vehicle',-8,41.3,'ground',{force:'westRelief'}),

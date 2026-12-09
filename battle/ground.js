@@ -3088,10 +3088,11 @@ function groundWasReactiveArmor(body,weapon){
 // 航空機の回避（ユーザー決定 2026-11-29）。航空機でなければ null
 function groundAirEvasion(t){return ['fighter','attack','supportAircraft'].includes(t.groundKind)?groundUnitRules(t).evasion??null:null;}
 function groundTargetEvasion(t,rules){
-  if(t.groundKind==='was')return groundWasFlying(t)?groundWasFlightRules(t,rules).evasion:groundUnitRules(t,rules).evasion;
-  return groundAirEvasion(t)??t.eva??0;
+  const base=t.groundKind==='was'?(groundWasFlying(t)?groundWasFlightRules(t,rules).evasion:groundUnitRules(t,rules).evasion):(groundAirEvasion(t)??t.eva??0);
+  return Math.min(.95,base+(t.elite?.evade??0));
 }
 function groundDamageAmount(t,raw,src,impact,weapon,body=null){
+  if(src?.elite?.attack)raw*=src.elite.attack;
   if(src&&t&&src.team!==t.team){
     src.groundLastAttacked={target:t,at:gameSec};
     t.groundLastAttackedBy={source:src,at:gameSec};
@@ -3104,7 +3105,8 @@ function groundDamageAmount(t,raw,src,impact,weapon,body=null){
   // 航空機からの攻撃は打撃が強い分、受ける士気の減りを0.5倍（ユーザー決定 2026-11-29）。自走対空砲は上の airMoraleFactor を使う
   else if(src&&groundFlyingAircraft(src))morale*=rules.airCombat.moraleFactor??1;
   if(impact?.damagePerBody!=null||weapon?.damagePerBody!=null){
-    const evasion=t.groundKind==='was'&&groundWasFlying(t)?groundWasFlightRules(t,rules).evasion:groundAirEvasion(t)??t.eva??0;
+    const baseEv=t.groundKind==='was'&&groundWasFlying(t)?groundWasFlightRules(t,rules).evasion:groundAirEvasion(t)??t.eva??0;
+    const evasion=Math.min(.95,baseEv+(t.elite?.evade??0));
     let hit=weapon?.evasionFactor==null?raw:raw*(1-evasion*weapon.evasionFactor);
     // W.A.S. のリアクティブアーマーは、爆弾・赤外線ミサイルの初撃も半分にする（ユーザー決定 2026-11-29）
     if(t.groundKind==='was'&&body?.alive&&!body.groundWasArmorSpent&&hit>0){hit*=rules.wasCombat.reactiveArmor.fixedDamageFactor??.5;body.groundWasArmorSpent=true;}

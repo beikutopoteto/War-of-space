@@ -258,7 +258,7 @@ function groundDirectDecay(f,dt,r=groundSupplyRules()){
 function groundYieldStep(f,dt,r=groundSupplyRules()){
   f.groundYielding=false;
   const y=r.yield;if(!y||!r.directSlow)return;
-  if(f.stance==='evade'||f.groundRout||f.embarked||!f.alive||groundStaticTarget(f)||groundWasFlying(f)||groundFlyingAircraft(f)||!Number.isFinite(f.groundMorale)||f.groundKind==='sea'){f.groundYieldFrom=null;return;}
+  if(f.stance==='evade'||f.groundRout||f.groundRetreating||f.embarked||!f.alive||groundStaticTarget(f)||groundWasFlying(f)||groundFlyingAircraft(f)||!Number.isFinite(f.groundMorale)||f.groundKind==='sea'){f.groundYieldFrom=null;return;}
   // 自分の側の拠点の円の中では下がらない（持ち場を明け渡さない）
   const mx0=groundMapX(f.pos.x),my0=groundMapY(f.pos.z);
   if(typeof groundSites!=='undefined'&&groundSites.some(s=>s.owner===f.team&&groundSiteRatio(s,mx0,my0)<=1))return;
@@ -278,7 +278,7 @@ function groundYieldStep(f,dt,r=groundSupplyRules()){
   f.pos.x=nx;f.pos.z=nz;f.pos.y=groundUnitHeight(f);
 }
 function groundAirSupplyActive(){return !!op.ground&&(!op.groundDrill||groundSupplyActive());}
-function groundSupplySpend(f,amount){if((groundSupplyAir(f)?groundAirSupplyActive():groundSupplyActive())&&Number.isFinite(f.groundSupply))f.groundSupply=Math.max(0,f.groundSupply-amount);}
+function groundSupplySpend(f,amount){if((groundSupplyAir(f)?groundAirSupplyActive():groundSupplyActive())&&Number.isFinite(f.groundSupply))f.groundSupply=Math.max(0,f.groundSupply-amount/(f.elite?.supply||1));}
 function groundSupplyShot(f,strike=false,share=1){
   f.groundSupplyCombatAt=gameSec;
   const r=groundSupplyRules(),base=groundSupplyAir(f)?(strike?r.airStrike:r.airShot):(strike?r.strike:r.shot);

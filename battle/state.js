@@ -78,6 +78,8 @@ function makeFleet(team,o){
     const u=o.groundKind==='sea'?groundSeaStats(o.type,!!o.groundLanding,unit.groundTechStage)
       :o.groundKind==='drone'?groundDroneFleetStats(unit):groundUnitRules(unit);
     o={...unit,...u,name:o.name,sub:o.groundLanding?'海の揚陸艦（仮）':u.name||u.sub};
+    if(o.elite?.hp)o={...o,hp:o.hp*o.elite.hp};
+    if(o.elite?.speed)o={...o,speed:o.speed*o.elite.speed};
   }
   if(o.hp==null){ const derived=techFleet(team,o); if(o.dmg!=null) delete derived.byType; o={...o,...derived}; }
   if(o.hurt) o={...o,hp:o.hp*o.hurt};   // 第6節 (2026-10-24): an allied unit still hurt from the last battle, every ship at that share of its hit points

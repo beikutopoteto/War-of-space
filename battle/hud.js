@@ -904,10 +904,11 @@ function groundStrengthUpdate(){
     return `<div class="sd ${team===0?'ea':'en'}"><div class="sh">${title}<span class="tot">総軍 ${totTxt}</span></div>`+
       rows.map(r=>{
         const left=Math.max(0,r.left), pct=r.troops>0?Math.round(left/r.troops*100):0;
-        const isPk=!!r.inPocketKnown, isSel=r.id===groundForceSelectedId, isUnk=r.id===groundForceUnknownId;
+        const isPk=!!r.inPocketKnown, isRt=!!r.retreating, isSel=r.id===groundForceSelectedId, isUnk=r.id===groundForceUnknownId;
         const pkTag=isPk?`<span class="pk">${team===1?'包囲下（推定）':'包囲下'}</span>`:'';
+        const rtTag=isRt?'<span class="rt">撤退</span>':'';
         const valTxt=team===0?groundForceMan(left):groundForceEnemyMan(left);
-        return `<div class="r${isSel?' sel':''}${isPk?' pk-on':''}" data-force="${esc(r.id)}"><span class="n"><span class="e">${GROUND_FORCE_ECH[r.echelon]||''}</span>${esc(r.name)}${pkTag}</span><span class="v">${valTxt}<small> / ${groundForceCap(r.troops)}</small></span><span class="bar"><i style="width:${pct}%"></i></span>${isUnk?'<span class="unk">位置不明</span>':''}</div>`;
+        return `<div class="r${isSel?' sel':''}${isPk?' pk-on':''}" data-force="${esc(r.id)}"><span class="n"><span class="e">${GROUND_FORCE_ECH[r.echelon]||''}</span>${esc(r.name)}${pkTag}${rtTag}</span><span class="v">${valTxt}<small> / ${groundForceCap(r.troops)}</small></span><span class="bar"><i style="width:${pct}%"></i></span>${isUnk?'<span class="unk">位置不明</span>':''}</div>`;
       }).join('')+'</div>';
   };
   const html=col(0,'地球連合')+col(1,'惑星共和国（推定）');

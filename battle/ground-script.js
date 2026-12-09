@@ -102,9 +102,10 @@ function groundScriptApproach(f,spec){
         const mid=(lo+hi)/2;
         if(pass(at(mid)))hi=mid;else lo=mid;
       }
-      points.push(groundPoint(...at(hi)));
+      const entry=at(hi);
+      points.push(groundPoint(...entry));
       const speed=spec.kmPerSec===undefined?f.speed*3:spec.kmPerSec*GROUND_SCALE;
-      return {speed,points,atIndex:1,via:route.slice(i).map(p=>groundPoint(...p))};
+      return {speed,points,entry,atIndex:1,via:route.slice(i).map(p=>groundPoint(...p))};
     }
     points.push(groundPoint(tx,ty));
   }
@@ -143,6 +144,7 @@ function groundScriptSpawn(spec){
     if(approach){
       f.groundForceApproach=approach;
       const path=f.groundApproach=groundScriptApproach(f,{...approach,path:[at,...approach.path.slice(1)]});
+      f.groundApproachEntry=path.entry;
       // 既存の移動列が使う経路も同じにして、体ごとに前の体の道をたどらせる。
       f.order={type:'move',dest:path.points.at(-1),path};
       f.heading.copy(path.points[1]).sub(path.points[0]).setY(0).normalize();f.march.copy(f.heading);
@@ -183,11 +185,46 @@ function groundScriptApply(a){
   if(a.end)return a.end;
   return null;
 }
+function groundScriptRetreatStep(){
+  const r=groundScriptState;
+  if(!r)return;
+  for(const f of fleets){
+    if(!f.retreat||!f.alive||f.hpPool<=0||f.groundExited||f.groundApproach)continue;
+    const exitAt=f.groundApproachEntry||f.retreat.at;
+    if(!exitAt)continue;
+    if(!f.groundRetreating){
+      const maxHp=f.groundMaxHp||f.n*f.hp;
+      if(!(maxHp>0&&f.hpPool/maxHp<f.retreat.hpRatio))continue;
+      f.groundRetreating=true;
+      f.groundWasStayGround=true;
+      if(f.retreat.say&&!f.groundRetreatSaid){
+        f.groundRetreatSaid=true;
+        if(typeof logEvent==='function')logEvent(...f.retreat.say);
+      }
+      const exId='retreat:'+f.id;
+      if(!r.exits.some(ex=>ex.id===exId)){
+        r.exits.push({id:exId,team:f.team,unitId:f.id,at:[...exitAt],radiusKm:f.retreat.radiusKm??2.5,hidden:true});
+      }
+      if(typeof groundClearOrders==='function')groundClearOrders(f);
+      f.stance='engage';
+      if(typeof groundPoint==='function'&&typeof order==='function'){
+        const dest=groundPoint(...exitAt);dest.y=f.pos.y;
+        order(f,{type:'move',dest});
+      }
+    }else if((!f.order||f.order.type!=='move')&&(typeof groundCommandAllowed!=='function'||groundCommandAllowed(f,'move'))){
+      if(typeof groundPoint==='function'&&typeof order==='function'){
+        const dest=groundPoint(...exitAt);dest.y=f.pos.y;
+        order(f,{type:'move',dest});
+      }
+    }
+  }
+}
 function groundScriptExitStep(){
   const r=groundScriptState;
   let changed=false;
   for(const ex of r.exits)for(const f of fleets){
-    if(f.team!==ex.team||!f.alive||f.hpPool<=0||f.embarked||groundAbsent(f)||f.band!=='ground'||groundScriptDescending(f))continue;
+    if(ex.unitId!=null&&f.id!==ex.unitId)continue;
+    if(f.team!==ex.team||!f.alive||f.hpPool<=0||f.embarked||groundAbsent(f)||(!ex.unitId&&f.band!=='ground')||groundScriptDescending(f))continue;
     if(Math.hypot(groundMapX(f.pos.x)-ex.at[0],groundMapY(f.pos.z)-ex.at[1])>ex.radiusKm)continue;
     changed=true;f.groundExited=ex.id;f.groundExitHp=f.hpPool;groundForceOnExited(f);groundCancelWork(f);groundClearOrders(f);unselect(f);
     f.groundVisible=[false,false];f.groundContacts=[null,null];f.el.style.visibility='hidden';
@@ -209,6 +246,7 @@ function groundScriptStep(dt){
   if(!groundScriptState||groundScriptState.op!==op)groundScriptReset();
   const r=groundScriptState;
   for(const p of [...r.pending])if(gameSec+1e-8>=p.due){groundScriptSpawn(p.spec);r.pending.splice(r.pending.indexOf(p),1);}
+  groundScriptRetreatStep();
   groundScriptExitStep();
   const state=groundScriptSnapshot();state.eventsDue=state.time+1e-8>=r.nextEvent;
   const script=groundScriptCurrent(),answer=groundScriptEval(script,state);
@@ -805,6 +843,7 @@ function groundForceSpawnOne(item,reason='respawn',fromQueue=false){
   if(approach){
     f.groundForceApproach=approach;
     const path=f.groundApproach=groundScriptApproach(f,{...approach,path:[at,...approach.path.slice(1)]});
+    f.groundApproachEntry=path.entry;
     f.order={type:'move',dest:path.points.at(-1),path};
     f.heading.copy(path.points[1]).sub(path.points[0]).setY(0).normalize();f.march.copy(f.heading);
     f.groundMovedAt=groundForceNow();
@@ -1179,9 +1218,10 @@ function groundForceStatus(){
   const graph=groundForceState.supplyCache,pockets=groundForceState.pocketCache;
   return groundForceState.list.map(entry=>{
     const d=entry.def;
-    let seen=entry.seen,seenInPocket=false;
+    let seen=entry.seen,seenInPocket=false,retreating=false;
     for(const f of fleets){
       if(f.force!==d.id)continue;
+      if((f.groundRetreating&&f.alive&&f.hpPool>0)||f.groundExited)retreating=true;
       if(d.team===1&&f.everSeen){
         seen=true;
         if(entry.inPocket&&groundForceCountsUnit(f,d.id)&&f.lastSeenPos&&groundForcePointInPocket(1,f.lastSeenPos,graph,pockets)){
@@ -1207,6 +1247,7 @@ function groundForceStatus(){
       reserve:groundForceReserve(entry),
       inPocket:entry.inPocket,
       inPocketKnown,
+      retreating,
       pocketSites:inPocketKnown?entry.pocketSites.slice():[],
       breakoutCount:entry.breakoutCount,
       hasSurrendered:entry.hasSurrendered,
