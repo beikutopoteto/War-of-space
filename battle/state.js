@@ -522,6 +522,7 @@ function updateRoster(){
 let lastCfg=null, groups=[], selGroup=null, selMulti=[];
 function reset(cfg=lastCfg){
   deploying=false;deployZone.visible=false;deployEl.hidden=true;document.getElementById('deployGo').disabled=false;
+  if(typeof groundFlashClear==='function')groundFlashClear();   // 作戦中の緊急通信の枠（battle/ground-flash.js）
   lastCfg=cfg; undoStack=[]; updateUndo();
   if(fleets) fleets.forEach(f=>{f.el.remove();dropArrow(f.arrow);});
   if(fortress&&fortress.el) fortress.el.remove();

@@ -151,6 +151,7 @@
 
 <div id="roster" class="hud" aria-label="自軍艦隊"></div>
 
+<div id="groundFlash" hidden role="alertdialog" aria-label="緊急通信"><div class="gf-edge"></div><div class="gf-box"><div class="gf-eye"><span><b>FLASH</b>　緊急通信</span><span class="gf-time"></span></div><div class="gf-who"></div><p class="gf-text"></p><div class="gf-ctl"><span>戦闘は一時停止中</span><button class="gf-go"></button></div></div></div>
 <div id="talk" hidden aria-live="polite"><span class="eye">COMMS<span>通信</span></span><b id="talkWho"></b><p id="talkText"></p><div class="ctl"><span>クリック・Enter で次へ／Ctrl 長押しで早送り</span><button id="talkSkip">とばす</button></div></div>
 <div id="pause" hidden><div class="card" role="dialog" aria-label="メニュー">
   <h2>一時停止中</h2>
@@ -230,6 +231,7 @@
 <script src="battle/ground-drone.js"></script>
 <script src="battle/ground-weather.js"></script>
 <script src="battle/ground-script.js"></script>
+<script src="battle/ground-flash.js"></script>
 <script src="battle/npc-core.js"></script>
 <script src="battle/npc-ground.js"></script>
 <script src="battle/npc-space.js"></script>

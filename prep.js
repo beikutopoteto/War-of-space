@@ -381,7 +381,7 @@ menu.innerHTML=`
   <div class="plate det"><div id="opDetail"></div><div id="fixedNote"></div><div class="det-row"><span id="opReward"></span><span class="det-buttons"><button id="goBrief" class="brief-btn" hidden>作戦説明</button><button id="goQuick" class="quick" hidden>クイック出撃</button><button id="goBattle" class="primary">出撃する</button></span></div></div>
 </section>
 <section class="scr" data-s="briefing" hidden>
-  <header class="br-top"><button class="back" data-go="sortie">← 作戦を選ぶ</button><h2 class="br-head"><b>BRIEFING</b><span id="briefTitle"></span></h2></header>
+  <header class="br-top"><button class="back" data-go="sortie">← 作戦を選ぶ</button><button id="briefResume" class="back br-resume" hidden>戦闘に戻る ▶</button><h2 class="br-head"><b>BRIEFING</b><span id="briefTitle"></span></h2></header>
   <div id="briefingView" class="br-body"></div>
 </section>
 <section class="scr sortie-screen forces-screen" data-s="forces" hidden>
@@ -1669,6 +1669,28 @@ function brClockFn(op){
 }
 const brGroups=B=>B?.mapStyle==='front'&&B.groups?.length?B.groups:null;
 const brOverviewGroups=B=>B?.overview?.groups?.length?B.overview.groups:(B?.overview?.slides?.length?B.overview.slides.map((_,i)=>({subs:[i]})):null);
+// 戦闘中に差し込む命令の枚（battle/ground-flash.js が WOS_MENU.showMidBriefing で開く。2026-12-09）。開いている間、作戦説明はこの枚だけを見せる
+let briefingMid=null;
+function brCur(){
+  if(briefingMid) return {op:briefingMid.op,B:briefingMid.B};
+  const op=OPS.find(o=>o.id===sortieOp);
+  return {op,B:op?.briefing};
+}
+function showMidBriefing(opId,mid,done){
+  const op=OPS.find(o=>o.id===opId), base=op?.briefing;
+  if(!op||!base||!mid?.slides?.length) return false;
+  briefingMid={op,B:{...base,overview:null,groups:mid.groups,slides:mid.slides,duration:mid.duration||base.duration},done};
+  briefingOpId=null; briefingSlide=0;
+  menu.hidden=false; show('briefing');
+  return true;
+}
+function closeMidBriefing(){
+  if(!briefingMid) return;
+  const done=briefingMid.done;
+  brStopPlayback(); briefingMid=null; briefingOpId=null; briefingSlide=0;
+  screen='title'; menu.hidden=true; WOS_BG.screen('title');
+  if(done) done();
+}
 function brPhaseInfo(B,phase){
   const ovGroups=brOverviewGroups(B), ovCount=ovGroups?.length||0;
   const opGroups=brGroups(B), opCount=opGroups?.length||B?.slides?.length||0;
@@ -1689,7 +1711,7 @@ function brStopPlayback(){
 function brPlayStage(){
   brStopPlayback();
   if(screen!=='briefing'||briefingPinned) return;
-  const B=OPS.find(o=>o.id===sortieOp)?.briefing;
+  const {B}=brCur();
   if(!B) return;
   const info=brPhaseInfo(B,briefingSlide);
   const count=info.group?.subs.length||0;
@@ -1710,7 +1732,7 @@ function brSelectPhase(index){
 }
 // 撮影用に、指定した組の段階を表示して自動送りを止める。
 function showBriefingStage(gi,k=0){
-  const B=OPS.find(o=>o.id===sortieOp)?.briefing;
+  const {B}=brCur();
   if(screen!=='briefing'||(!B?.overview&&B?.mapStyle!=='front')||!Number.isInteger(gi)||!Number.isInteger(k)||gi<0||k<0) return false;
   const info=brPhaseInfo(B,gi);
   if(gi>=info.total) return false;
@@ -2196,7 +2218,7 @@ function brUpdateOverviewSlide(root,ov,info){
   root.querySelector('#briefNext').disabled=phase===total-1;
 }
 function updateBriefingSlide(){
-  const op=OPS.find(o=>o.id===sortieOp), B=op?.briefing;
+  const {op,B}=brCur();
   if(!B||!B.slides?.length) return;
   const info=brPhaseInfo(B,briefingSlide);
   briefingSlide=info.phase;
@@ -2250,7 +2272,7 @@ function updateBriefingSlide(){
   root.querySelector('#briefNext').disabled=phase===total-1;
 }
 function stepBriefing(delta){
-  const B=OPS.find(o=>o.id===sortieOp)?.briefing;
+  const {B}=brCur();
   if(!B) return;
   const {total}=brPhaseInfo(B,briefingSlide);
   if(!total) return;
@@ -2280,7 +2302,7 @@ function brFrontLegend(B){
 }
 
 function renderBriefing(){
-  const op=OPS.find(o=>o.id===sortieOp), B=op?.briefing;
+  const {op,B}=brCur();
   if(!B||!B.slides?.length){ show('sortie'); return; }
   const info=brPhaseInfo(B,briefingSlide);
   briefingSlide=info.phase;
@@ -2291,7 +2313,9 @@ function renderBriefing(){
     return {code:group.code||first.code,num:group.num||first.num,title:group.title||first.title,idx:(isOverview?0:info.ovCount)+k};
   }):info.slides.map((s,k)=>({code:s.code,num:s.num,title:s.title,idx:(isOverview?0:info.ovCount)+k}));
   const terrain=op.ground&&window.WOS_TERRAIN?window.WOS_TERRAIN[op.ground]:null;
-  document.getElementById('briefTitle').textContent='作戦説明　'+op.name;
+  document.getElementById('briefTitle').textContent=(briefingMid?'作戦中の命令　':'作戦説明　')+op.name;
+  const backBtn=menu.querySelector('.scr[data-s="briefing"] .br-top .back[data-go]'), resume=document.getElementById('briefResume');
+  backBtn.hidden=!!briefingMid; resume.hidden=!briefingMid; resume.onclick=closeMidBriefing;
   const root=document.getElementById('briefingView');
   root.classList.toggle('br-compact-phases',front&&!info.groups&&info.slides.length>8);
   if(briefingOpId!==op.id||briefingSection!==info.section||!root.querySelector('.br-svg')){
@@ -2347,7 +2371,7 @@ function renderBriefing(){
 function onKey(e){
   if(e.isComposing||menu.hidden||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target&&e.target.tagName||'')) return;
   if(screen==='briefing'){
-    if(e.key==='Escape'){ e.preventDefault(); show('sortie'); return; }
+    if(e.key==='Escape'){ e.preventDefault(); if(briefingMid) closeMidBriefing(); else show('sortie'); return; }
     if(e.key==='ArrowRight'){ e.preventDefault(); if(typeof stepBriefing==='function') stepBriefing(1); return; }
     if(e.key==='ArrowLeft'){ e.preventDefault(); if(typeof stepBriefing==='function') stepBriefing(-1); return; }
     return;
@@ -2366,7 +2390,7 @@ function onKey(e){
   const b=screen==='sortie'?document.getElementById('goBattle'):screen==='forces'?document.getElementById('forcesBattle'):screen==='tech'?document.getElementById('tRes'):null;
   if(b&&!b.disabled){ e.preventDefault(); b.click(); }
 }
-window.WOS_MENU={ autoReturn:()=>dbg.autoReturn, setAutoReturn(value){dbg.autoReturn=!!value;persistDbg();renderDebug();}, setAuto(value){dbg.auto=!!value;persistDbg();renderDebug();}, setReveal(value){dbg.reveal=!!value;persistDbg();renderDebug();}, open(){ menu.hidden=false; show('title'); }, onEnd, onKey, showBriefingStage,
+window.WOS_MENU={ autoReturn:()=>dbg.autoReturn, setAutoReturn(value){dbg.autoReturn=!!value;persistDbg();renderDebug();}, setAuto(value){dbg.auto=!!value;persistDbg();renderDebug();}, setReveal(value){dbg.reveal=!!value;persistDbg();renderDebug();}, open(){ menu.hidden=false; show('title'); }, onEnd, onKey, showBriefingStage, showMidBriefing, closeMidBriefing,
   groundConfig(cfg){
     return {...cfg,groundOrg:cfg.groundOrg===undefined?GROUND.normalize(save.groundOrg):cfg.groundOrg,
       groundResearch:cfg.groundResearch??groundResearchStages()};

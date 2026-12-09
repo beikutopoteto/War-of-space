@@ -668,7 +668,8 @@ function talkFor(lines){ const flags={...(lastCfg&&lastCfg.flags||{}),rescued};
   return (lines||[]).filter(l=>!l[2]||(l[2][0]==='!'?!flags[l[2].slice(1)]:flags[l[2]])); }
 /* the story option (prep.js WOS_OPT, off by default) turns the conversations off; without the menu they show */
 const storyOn=()=>!window.WOS_OPT||!!window.WOS_OPT.story;
-function startTalk(lines,done){ talkQ=(storyOn()&&lines||[]).slice(); talkDone=done||null; if(!talkQ.length){ endTalk(); return; } talking=true; talkText.hidden=false;document.getElementById('talkSkip').textContent='とばす'; talkEl.classList.remove('tutorial-talk'); talkEl.querySelector('.ctl span').textContent='クリック・Enter で次へ／Ctrl 長押しで早送り'; talkEl.hidden=false; nextTalk(); }
+/* force: 物語の設定がオフでも出す（作戦中の緊急通信の前後の一言。battle/ground-flash.js） */
+function startTalk(lines,done,force){ talkQ=((force||storyOn())&&lines||[]).slice(); talkDone=done||null; if(!talkQ.length){ endTalk(); return; } talking=true; talkText.hidden=false;document.getElementById('talkSkip').textContent='とばす'; talkEl.classList.remove('tutorial-talk'); talkEl.querySelector('.ctl span').textContent='クリック・Enter で次へ／Ctrl 長押しで早送り'; talkEl.hidden=false; nextTalk(); }
 /* a line with no speaker is narration; a fourth element is the still scene to show behind it (cut.js showCut) */
 function nextTalk(){ const l=talkQ.shift(); if(!l){ endTalk(); return; } talkWho.textContent=l[0]; talkWho.hidden=!l[0]; talkEl.classList.toggle('narr',!l[0]); talkText.textContent=fillText(l[1]); showCut(l[3]); }
 function endTalk(){ showCut(null); talkEl.hidden=true; talking=false; talkQ=[]; const d=talkDone; talkDone=null; if(d) d(); tutorialTalk(); }

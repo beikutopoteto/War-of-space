@@ -174,6 +174,7 @@ function groundScriptApply(a){
   }
   if(a.forceSurge)groundForceSurge(a.forceSurge);
   if(a.say){logEvent(...a.say);}
+  if(a.flash&&typeof groundFlashStart==='function')groundFlashStart(a.flash);
   if(a.objective!==undefined)r.objective=a.objective;
   if(a.setWin!==undefined)r.overrides.win=a.setWin;
   if(a.setLose!==undefined)r.overrides.lose=a.setLose;

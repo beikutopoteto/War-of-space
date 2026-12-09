@@ -728,3 +728,14 @@ body.hasStr #brief.open #bp,body.hasStr #brief.open #log{display:none!important}
 #groundForceMap .gf-seen{font:600 10px var(--f-num);text-anchor:middle;paint-order:stroke;stroke:#080e1a;stroke-width:3;opacity:.85}
 #groundForceLabel{position:fixed;pointer-events:none;z-index:2;transform:translate(-50%,-100%);background:rgba(8,14,26,.85);border:1px solid;padding:3px 9px;font:700 13px var(--f-ui);white-space:nowrap;letter-spacing:.02em}
 #groundForceLabel[hidden],body.noui #groundForceLabel,body.inmenu #groundForceLabel,body.incut #groundForceLabel{display:none}
+/* 作戦中の緊急通信（battle/ground-flash.js。2026-12-09 見本どおり） */
+#groundFlash{position:fixed;inset:0;z-index:20}
+#groundFlash .gf-edge{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 120px rgba(255,40,30,.35);background:rgba(0,0,0,.25)}
+#groundFlash .gf-box{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 32px));background:var(--panel);border:1px solid #ff4a3a;border-left:4px solid #ff4a3a;padding:12px 16px;backdrop-filter:blur(6px);box-shadow:0 0 0 1px rgba(255,74,58,.25),0 0 40px rgba(255,74,58,.25)}
+#groundFlash .gf-eye{display:flex;justify-content:space-between;font-family:var(--f-ui);font-size:11px;letter-spacing:.18em;color:#ff6a55}
+#groundFlash .gf-eye b{background:#ff4a3a;color:#120606;padding:1px 6px;letter-spacing:.12em}
+#groundFlash .gf-who{margin-top:8px;font-size:12px;color:var(--brass);letter-spacing:.05em}
+#groundFlash .gf-text{margin:4px 0 10px;font-size:15px;line-height:1.7;color:var(--ink)}
+#groundFlash .gf-ctl{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--ink-dim)}
+#groundFlash .gf-go{font-family:var(--f-ui);font-size:13px;background:#ff4a3a;color:#120606;border:0;padding:5px 14px;cursor:pointer;letter-spacing:.06em}
+body.inmenu #groundFlash{display:none!important}
