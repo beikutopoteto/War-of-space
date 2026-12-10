@@ -44,7 +44,7 @@ function groundScriptReset(){
   groundForceReset();
   if(!op.ground)return;
   groundScriptState={op,initial:[0,0],registered:new Set(),held:new Map(),done:Object.create(null),flags:Object.create(null),
-    intents:{},marks:[],exits:[],pending:[],spawned:[],objective:op.groundScript?.objective??op.win?.text??'',
+    intents:{},forceIntents:{},marks:[],exits:[],pending:[],spawned:[],objective:op.groundScript?.objective??op.win?.text??'',
     overrides:{},result:null,nextEvent:0};
   groundScriptSnapshot();
 }
@@ -83,7 +83,16 @@ function groundScriptSnapshot(){
   });
   return {time:typeof gameSec==='undefined'?0:gameSec,sites,teams,playerAlive,units,flags:r.flags,done:r.done};
 }
-function groundScriptIntent(team){return groundScriptState?.intents[team];}
+function groundScriptIntent(team,force){
+  if(force!=null){
+    const fi=groundScriptState?.forceIntents?.[team]?.[force];
+    if(fi)return fi;
+  }
+  return groundScriptState?.intents[team];
+}
+function groundScriptForceIntent(team,force){
+  return force!=null?(groundScriptState?.forceIntents?.[team]?.[force]??null):null;
+}
 function groundScriptDescending(f){return (f.groundDescentUntil??-Infinity)>(typeof gameSec==='undefined'?0:gameSec)+1e-8;}
 // 既定は兵科の平地速度の3倍。通常の進軍に渡す位置は道筋上の最初の通行可能点。
 function groundScriptApproach(f,spec){
@@ -180,7 +189,16 @@ function groundScriptApply(a){
   if(a.objective!==undefined)r.objective=a.objective;
   if(a.setWin!==undefined)r.overrides.win=a.setWin;
   if(a.setLose!==undefined)r.overrides.lose=a.setLose;
-  if(a.intent)r.intents[a.intent.team]={...a.intent,zones:a.intent.zones&&[...a.intent.zones]};
+  if(a.intent){
+    const spec={...a.intent,zones:a.intent.zones&&[...a.intent.zones]};
+    if(a.intent.force!=null){
+      const forces=Array.isArray(a.intent.force)?a.intent.force:[a.intent.force];
+      const map=r.forceIntents[a.intent.team]||(r.forceIntents[a.intent.team]=Object.create(null));
+      for(const fid of forces)map[fid]={...spec,force:fid,zones:spec.zones&&[...spec.zones]};
+    }else{
+      r.intents[a.intent.team]=spec;
+    }
+  }
   if(a.owner){const s=groundSites.find(s=>s.id===a.owner.site);if(s){groundSetSiteOwner(s,a.owner.team);s.contested=false;s.supplyContested=false;s.capturingTeam=null;s.leading=null;groundScriptSnapshot();}}
   if(a.flag!==undefined)r.flags[a.flag]=true;
   if(a.mark)groundScriptAddMark(a.mark);

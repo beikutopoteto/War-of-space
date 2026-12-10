@@ -2193,17 +2193,27 @@ WOS_DATA.operations.push((()=>{
       win:{all:[{hold:{site:'F',team:0,until:holdUntil,label:'保持期限 09.25 10:00'}},{site:'A',owner:0}]},
       lose:{any:[{lost:'F',team:0},{lost:'A',team:0},{playerWiped:true},{all:[{at:holdUntil},{not:{site:'F',owner:0}}]}]},
       events:[
+        // 段階1〜7の友軍 intent の時刻と目標は仮（進行表 docs/chapter2.md に合わせる）
+        {id:'stage1Hold',when:{at:0},do:[
+          // 仮: 段階1（05:00）東岸は A で牽制・砲撃、各打撃群は持ち場（N・S・A）で待機
+          {intent:{team:0,force:['baghdadGuard','eastArty'],type:'hold',zones:['A']}},
+          {intent:{team:0,force:'strike1',type:'hold',zones:['N']}},
+          {intent:{team:0,force:'strike2',type:'hold',zones:['S']}},
+          {intent:{team:0,force:'strike3',type:'hold',zones:['A']}}
+        ]},
         {id:'prepFire',when:{at:1},do:[
           {say:['中東方面司令部','東岸砲兵群、砲撃開始。バグダッド守備隊は正面から牽制をかけ、敵の目を市街に釘付けにしろ。']},
           {say:['リコ軍曹','東岸からの砲撃、始まりました。……タージ周辺の敵陣地、連絡が混乱しているみたいです。突撃発起位置へ進めてください。']}
         ]},
         {id:'northBreak',when:{at:90},do:[
-          {intent:{team:0,type:'seize',zones:['C']}},
+          // 仮: 段階2（06:30）第1打撃群はタージ C を奪取
+          {intent:{team:0,force:'strike1',type:'seize',zones:['C']}},
           {say:['中東方面司令部','06時30分、北翼主攻を開始。新兵大隊はタージを突き破れ。第1打撃群は西側を回り込み、敵の退路を塞げ。']},
           {say:['リコ軍曹','タージの守備隊は二線級、装甲は薄いようです。第1打撃群と歩調を合わせて1号線を断ちましょう。']}
         ]},
         {id:'southBreak',when:{at:210},do:[
-          {intent:{team:0,type:'seize',zones:['C','E']}},
+          // 仮: 段階3（08:30）第2打撃群はマフムーディーヤ E を奪取
+          {intent:{team:0,force:'strike2',type:'seize',zones:['E']}},
           {say:['中東方面司令部','08時30分、南翼も突撃せよ。第2打撃群はマフムーディーヤを落とし、南の8号線を完全に断ち切れ。']},
           {say:['リコ軍曹','南の第2打撃群も動きました。……こちらはタージから南西へ転進する準備をしてください。']}
         ]},
@@ -2220,17 +2230,24 @@ WOS_DATA.operations.push((()=>{
           {say:['中東方面司令部','新兵大隊は正面で受け止めろ。第1打撃群が西から回り込み、東岸砲兵群が火力を被せる。ここで叩き潰せ。']}
         ]},
         {id:'cutRoute10',when:{at:540},do:[
-          {intent:{team:0,type:'seize',zones:['C','D','E']}},
+          // 仮: 段階5（14:00）第1打撃群は D（西方）、第2打撃群は E→D（南方へ）
+          {intent:{team:0,force:'strike1',type:'seize',zones:['D']}},
+          {intent:{team:0,force:'strike2',type:'seize',zones:['E','D']}},
           {say:['中東方面司令部','敵予備の足が止まった。新兵大隊はアブ・グレイブへ突入し、10号線を断て。南の第2打撃群も急げ。']},
           {say:['リコ軍曹','アブ・グレイブまでの道、開きました。10号線を抑えれば、市街の敵の最大の補給路を断てます。']}
         ]},
         {id:'closePocket',when:{at:780},do:[
-          {intent:{team:0,type:'seize',zones:['F','D','E','C']}},
+          // 仮: 段階6（18:00）B の北・東に独立した拠点がないため、第3打撃群は東岸 A の hold を維持（段階7で C へ展開）
+          {intent:{team:0,force:'strike3',type:'hold',zones:['A']}},
           {say:['中東方面司令部','18時00分、南北の部隊が合流し包囲網が閉じた。新兵大隊は東へ進み、バグダッド飛行場を押さえろ。線はまだ薄い、直ちに固めろ。']},
           {say:['リコ軍曹','南北の合流、確認しました。飛行場 F を確保して西の内周を引き受けましょう。補給と損耗も確認しておいてください。']}
         ]},
         {id:'twoLayers',when:{at:960},do:[
-          {intent:{team:0,type:'hold',zones:['D','E','F','C','A']}},
+          // 仮: 段階7（21:00）二層包囲の配置（D・E・C・A を各部隊で hold）
+          {intent:{team:0,force:'strike1',type:'hold',zones:['D']}},
+          {intent:{team:0,force:'strike2',type:'hold',zones:['E']}},
+          {intent:{team:0,force:'strike3',type:'hold',zones:['C']}},
+          {intent:{team:0,force:['baghdadGuard','eastArty'],type:'hold',zones:['A']}},
           {say:['中東方面司令部','21時00分、包囲網を二層に固めろ。西の内周は新兵師団、飛行場は新兵大隊が守れ。第3打撃群は北の内周へ回れ。']},
           {say:['リコ軍曹','内周と外周の配置、照合しました。夜間は市街の敵の脱出と、西・南からの救援に備えます。']}
         ]},

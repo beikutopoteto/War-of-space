@@ -108,7 +108,8 @@ function npcThink(c,sit){
   const home=base?base.id:ownZ.length?ownZ.reduce((a,b)=>E.get(b.id).own>E.get(a.id).own?b:a).id:units.length?units[0].zone:zones[0]?.id;
   const front=id=>g.next(id).some(j=>!isOwn(j));
   // 先導が負けそう（力が初めの rescue 倍以下、または本営を失った）なら、友軍は制限をゆるめて助けに入る。最終目標だけは取らない。
-  const rescue=led&&(leadP<=A.rescue*leadFull||!base), follow=led&&!rescue;
+  const forceOrdered=!!sit.goal?.forceOrdered;
+  const rescue=led&&(leadP<=A.rescue*leadFull||!base), follow=led&&!rescue&&!forceOrdered;
   let leadMain=null; if(led){ let best=A.main*leadP; for(const [id,v] of leadTo)if(!isOwn(id)&&v>0&&v>=best){ best=v; leadMain=id; } } // 先導が攻めている拠点
   if(led){ const mode=rescue?'rescue':quiet?'quiet':'follow'; if(mode!==c.allyMode){ c.allyMode=mode; npcLog(c,t,'ally:'+mode,leadMain,rescue?'先導が危ない':quiet?'とどめは先導に残す':'先導に合わせる'); }
     c.leadSeen=c.leadSeen||new Set(); for(const id of leadIn.keys())c.leadSeen.add(id); }
@@ -189,7 +190,7 @@ function npcThink(c,sit){
   // 友軍は最終目標を取らず、先導より先へ出ない。先頭は front の指定、なければ味方の拠点と先導のいる拠点のうち本営からいちばん遠い所。助けに入るときは先へ出てよい。
   const lead=sit.lead?.front; let leadReach=Infinity;
   if(ally&&home!=null&&!rescue){ if(lead!=null)leadReach=g.dist(home,lead); else if(led)leadReach=Math.max(0,...ownZ.map(z=>g.dist(home,z.id)),...[...leadIn.keys()].map(id=>g.dist(home,id))); }
-  const allowed=z=>!ally||!z.final&&g.dist(home,z.id)<=leadReach+1e-6;
+  const allowed=z=>!ally||forceOrdered||!z.final&&g.dist(home,z.id)<=leadReach+1e-6;
   const commitCap=follow?A.commit*man:Infinity; // 友軍が攻めに出してよい力
   const score=z=>{ const m=mem(z.id);
     return (z.value||1)*(z.goal?D.wGoal:1)+D.wCut*(cutSet.has(z.id)?1:0)-D.wFoe*E.get(z.id).foe/Math.max(own,1e-9)-D.wDist*(home!=null?g.dist(home,z.id):0)/g.span

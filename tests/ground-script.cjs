@@ -25,6 +25,23 @@ function nodeChecks(){
   test('結果の一覧は上の最初の理由',()=>{const r=evalScript({win:[{when:{at:101},text:'まだ'},{when:{at:100},text:'防衛',log:['管制','成功']},{when:{at:0},text:'後'}]},seed());assert.equal(r.why.text,'防衛');assert.deepEqual(r.why.log,['管制','成功']);});
   test('once省略・true・falseと出来事の0.5秒ゲート',()=>{const script={events:[{id:'first',when:{at:0},do:[{flag:'a'}]},{id:'again',once:false,when:{at:0},do:[{flag:'b'}]},{id:'third',once:true,when:{at:0},do:[{flag:'c'}]}]},s=seed();s.done.again=0;assert.deepEqual(evalScript(script,s).fired,['again','third']);s.eventsDue=false;assert.deepEqual(evalScript(script,s).actions,[]);});
   test('全部のすることを順番通り返す・入力を変えない',()=>{const actions=[{spawn:{team:1,via:'edge',units:[]}},{spawn:{team:0,via:'sea',units:[]}},{spawn:{team:1,via:'air',warnSec:20,descentSec:10,units:[]}},{say:['管制','通信']},{objective:'守る'},{setWin:{at:300}},{setLose:{wiped:0}},{intent:{team:1,type:'hold',zones:['F'],until:600,style:'firm'}},{owner:{site:'C',team:1}},{flag:'ok'},{mark:{label:'印',at:[1,2],sec:30}},{exit:{id:'west',team:0,at:[1,2],radiusKm:2}},{end:'win'},{end:'lose'}],script={events:[{id:'new',when:{after:{event:'first',sec:30}},do:actions}]},s=seed(),before=JSON.stringify({script,s});const r=evalScript(script,s);assert.deepEqual(r.actions,actions);assert.equal(JSON.stringify({script,s}),before);assert.deepEqual(r.fired,['new']);});
+  test('force 付き intent は対象 force だけに効き陣営全体の再設定でも残る',()=>{
+    ctx.op={ground:true,groundScript:{}};ctx.groundSites=[];ctx.fleets=[];ctx.groundScriptClearMarks=()=>{};ctx.groundForceReset=()=>{};
+    ctx.groundScriptReset();
+    ctx.groundScriptApply({intent:{team:0,type:'hold',zones:['A']}});
+    ctx.groundScriptApply({intent:{team:0,force:'alpha',type:'seize',zones:['C']}});
+    ctx.groundScriptApply({intent:{team:0,force:['gamma','delta'],type:'hold',zones:['B']}});
+    // 陣営全体の intent を出し直しても force ごとの intent は残る
+    ctx.groundScriptApply({intent:{team:0,type:'hold',zones:['D']}});
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.groundScriptIntent(0))).zones,['D']);
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.groundScriptIntent(0,'alpha'))),{team:0,force:'alpha',type:'seize',zones:['C']});
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.groundScriptIntent(0,'beta'))).zones,['D']);
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.groundScriptIntent(0,'gamma'))),{team:0,force:'gamma',type:'hold',zones:['B']});
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.groundScriptIntent(0,'delta'))),{team:0,force:'delta',type:'hold',zones:['B']});
+    // force ごとに上書きできる
+    ctx.groundScriptApply({intent:{team:0,force:'alpha',type:'hold',zones:['E']}});
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.groundScriptIntent(0,'alpha'))),{team:0,force:'alpha',type:'hold',zones:['E']});
+  });
   return out;
 }
 async function checkGroundScript(page,check,{shot}={}){
@@ -105,7 +122,37 @@ async function checkGroundScript(page,check,{shot}={}){
       return result;
     });
     for(const [name,ok] of Object.entries(actions))check(ok,'地上台本: '+name);
-    const resetResult=await page.evaluate(()=>{scriptTestStart();return fleets.length===9&&!fleets.some(f=>f.groundExited)&&groundScriptState.spawned.length===0&&groundScriptState.marks.length===0&&groundScriptState.exits.length===0&&Object.keys(groundScriptState.flags).length===0&&Object.keys(groundScriptState.done).length===0&&Object.keys(groundScriptState.intents).length===0&&Object.keys(groundScriptState.overrides).length===0&&!groundScriptState.result&&!document.querySelector('.ground-script-mark');});
+    const forceIntentResult=await page.evaluate(()=>{
+      const script={objective:'部隊別目標試験',win:{at:99999},lose:{wiped:0},events:[
+        {id:'init',when:{at:0},do:[
+          {intent:{team:1,type:'hold',zones:['F']}},
+          {intent:{team:1,force:'alpha',type:'seize',zones:['B']}},
+          {intent:{team:1,type:'hold',zones:['F']}}
+        ]}
+      ]};
+      scriptTestStart(script,true);
+      const foes=fleets.filter(f=>f.team===1&&f.alive&&!f.groundExited);
+      foes.forEach((f,i)=>{f.force=i<2?'alpha':'beta';});
+      npcGroundInit();
+      gameSec=.06;groundScriptStep(.06);
+      const c=npcGroundState.commanders.get(1);
+      c.nextThink=gameSec;npcGroundStep();
+      const groups=c.groups||[];
+      const separated=groups.length>=2&&groups.every(g=>{
+        const fs=new Set([...g.unitIds].map(id=>fleets.find(f=>f.id===id)?.force));
+        return fs.size===1;
+      });
+      const alphaG=groups.filter(g=>g.force==='alpha');
+      const betaG=groups.filter(g=>g.force==='beta');
+      const alphaSeize=alphaG.length>0&&alphaG.every(g=>(g.role==='main'||g.role==='sub')&&g.target==='B'&&g.commander.groupGoal?.type==='seize'&&g.commander.groupGoal?.zones?.includes('B'));
+      const betaHold=betaG.length>0&&betaG.every(g=>g.role==='guard'&&g.commander.groupGoal?.type==='hold');
+      const keptAfterTeamIntent=groundScriptIntent(1,'alpha')?.type==='seize'&&groundScriptIntent(1,'beta')?.type==='hold';
+      return {separated,alphaSeize,betaHold,keptAfterTeamIntent,
+        summary:groups.map(g=>({force:g.force,role:g.role,target:g.target,goal:g.commander.groupGoal?.type}))};
+    });
+    check(forceIntentResult.separated&&forceIntentResult.alphaSeize&&forceIntentResult.betaHold&&forceIntentResult.keptAfterTeamIntent,
+      '地上台本: force 付き intent はその force の組だけに効き、他は陣営全体に従う',JSON.stringify(forceIntentResult));
+    const resetResult=await page.evaluate(()=>{scriptTestStart();return fleets.length===9&&!fleets.some(f=>f.groundExited)&&groundScriptState.spawned.length===0&&groundScriptState.marks.length===0&&groundScriptState.exits.length===0&&Object.keys(groundScriptState.flags).length===0&&Object.keys(groundScriptState.done).length===0&&Object.keys(groundScriptState.intents).length===0&&Object.keys(groundScriptState.forceIntents).length===0&&Object.keys(groundScriptState.overrides).length===0&&!groundScriptState.result&&!document.querySelector('.ground-script-mark');});
     check(resetResult,'地上台本: やり直しで隊・旗・印・出口・上書きを初期化');
     for(const side of ['win','lose']){
       const changed=await page.evaluate(side=>{scriptTestStart({win:{at:999},lose:{at:999},events:[{id:'change',when:{at:0},do:[{[side==='win'?'setWin':'setLose']:{flag:'newEnd'}},{flag:'newEnd'}]}]});step(.05);return over&&outcome===(side==='win');},side);

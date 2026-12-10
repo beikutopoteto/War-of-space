@@ -101,8 +101,32 @@ async function runCase(page,profile,seed){
     });
     await page.evaluate(()=>window._simStep(140));
   }else{
+    const sampleTimes=[0,240,540,780,960];
+    const snapPos=()=>page.evaluate(()=>{
+      const dSite=groundSites.find(s=>s.id==='D');
+      const dx=dSite?groundMapX(dSite.pos.x):29.6,dy=dSite?groundMapY(dSite.pos.z):35.63;
+      const byForce={};
+      for(const f of fleets){
+        if(f.team!==0||!f.ally||!f.alive||f.hpPool<=0||f.groundExited||f.groundConvoy||f.groundDrone)continue;
+        const fid=f.force||'other';
+        const x=groundMapX(f.pos.x),y=groundMapY(f.pos.z);
+        (byForce[fid]||=[]).push({x,y,d:Math.hypot(x-dx,y-dy)});
+      }
+      const summary={};
+      for(const [fid,list] of Object.entries(byForce)){
+        const cx=list.reduce((s,u)=>s+u.x,0)/list.length;
+        const cy=list.reduce((s,u)=>s+u.y,0)/list.length;
+        const minD=Math.min(...list.map(u=>u.d));
+        const near10=list.filter(u=>u.d<=10).length;
+        summary[fid]={n:list.length,cx:+cx.toFixed(1),cy:+cy.toFixed(1),dD:+Math.hypot(cx-dx,cy-dy).toFixed(1),minD:+minD.toFixed(1),near10};
+      }
+      return {sec:+gameSec.toFixed(1),clock:clockStr(),owned:groundSites.filter(s=>s.owner===0).map(s=>s.id).join(''),forces:summary};
+    });
+    const posSamples=[];
+    if(sampleTimes.includes(0))posSamples.push(await snapPos());
     for(let target=20;target<=END_SEC;target+=20){
       const done=await page.evaluate(({target})=>window._simStep(target),{target});
+      if(sampleTimes.includes(target))posSamples.push(await snapPos());
       if(process.env.WOS_SIM_TRACE==='1'){
         const sample=await page.evaluate(()=>{
           const live=fleets.filter(f=>f.alive&&f.hpPool>0&&!f.groundConvoy);
@@ -116,6 +140,7 @@ async function runCase(page,profile,seed){
       }
       if(done)break;
     }
+    await page.evaluate(samples=>{window._simPosSamples=samples;},posSamples);
   }
 
   return await page.evaluate((triInfo)=>{
@@ -130,7 +155,7 @@ async function runCase(page,profile,seed){
     const forceLog=typeof groundForceLog==='function'?groundForceLog():[];
     return {over,outcome,sec:+gameSec.toFixed(1),clock:clockStr(),owned,aOwner,fOwner,mine,allies,enemies,
       reason,captures:window._simCaptures,pocketClosedAt:window._simPocketClosedAt,
-      forceCheckCount:window._simForceCheckCount,triInfo,forces,forceLog};
+      forceCheckCount:window._simForceCheckCount,triInfo,forces,forceLog,posSamples:window._simPosSamples||[]};
   },triInfo);
 }
 
@@ -174,6 +199,16 @@ async function runCase(page,profile,seed){
           }else if(x.reason==='respawn'||x.reason==='surge'){
             console.log(`    t=${String(x.t).padStart(6)}s [${x.reason}${x.inPocket?'/pocket':''}] ${x.force} -> ${x.via==='site'?`site:${x.site}(minEnemy=${x.minEnemyDistKm}km)`:'approach'} (${x.name}/${x.kind})`);
           }
+        }
+      }
+      if(r.posSamples?.length){
+        console.log(`  posSamples seed=${r.seed} (D=[29.6,35.6]):`);
+        for(const s of r.posSamples){
+          const cols=['strike1','strike2','strike3','baghdadGuard','eastArty'].map(fid=>{
+            const v=s.forces[fid];
+            return v?`${fid}=(${v.cx},${v.cy})[n=${v.n},dD=${v.dD},min=${v.minD},<=10:${v.near10}]`:`${fid}=none`;
+          }).join(' | ');
+          console.log(`    t=${String(s.sec).padStart(5)}s (${s.clock}) owned=[${s.owned}] | ${cols}`);
         }
       }
       if(profile==='pocket'){
