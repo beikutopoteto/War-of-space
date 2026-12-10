@@ -210,7 +210,7 @@ function groundFireMode(f,t,ranges=groundFireRanges(f)){
   if(groundFireFactor(f,t)>0&&groundShotInRange(f,t,direct))return 'direct';
   if(!r||!groundIndirectTarget(f,t))return null;
   const distance=groundDistanceTo(f,t);
-  return distance>=r.min&&distance<=r.max&&groundStrikeWeapon(f)&&groundAutoIndirect(f)&&groundStrikeInRange(f,t.pos)?'indirect':null;
+  return distance>=r.min&&distance<=r.max&&groundStrikeWeapon(f)&&groundAutoIndirect(f)&&groundStrikeInRange(f,t.pos,t)?'indirect':null;
 }
 function groundEngagementRange(f,t){
   if(!groundManualTargetAllowed(f,t))return 0;
@@ -2767,6 +2767,14 @@ function groundRearPaced(f){
     !f.groundRout&&!f.groundSupplyTrip&&f.order?.groundSupplyMove!=='retreat'&&(f.order?.type==='move'||f.order?.type==='attack');
 }
 const GROUND_TOWN_AT_KINDS=['infantry','heavyInfantry','commando','mechanicalAssault'],GROUND_ARMORED_KINDS=['vehicle','apc','mobileAA','artillery','guidedRocket','engineer'];
+// 仮: 自動交戦の敵選びを隊ごとにずらして間引く間隔（ゲーム秒）と位相の分割数
+const GROUND_TARGET_SCAN_SEC=0.2,GROUND_TARGET_SCAN_SLOTS=4;
+function groundTargetSlotOf(f){
+  const key=String(f.id??f.name??'');
+  let h=0;
+  for(let i=0;i<key.length;i++)h=(h*31+key.charCodeAt(i))|0;
+  return (h>>>0)%GROUND_TARGET_SCAN_SLOTS;
+}
 function groundDirectTarget(f){
   const target=f.order?.type==='attack'?f.order.target:null;
   let ranges,permissionOnly;
@@ -2779,6 +2787,17 @@ function groundDirectTarget(f){
     return patrolTarget&&canFire(patrolTarget)?patrolTarget:null;
   }
   if(f.stance==='evade'||groundStaticTarget(f))return null;
+  const nowSec=typeof gameSec==='number'?gameSec:0;
+  const prev=f.fireTarget;
+  const prevValid=!!prev&&prev.alive&&prev.team!==f.team&&groundSeenBy(f.team,prev)&&canFire(prev);
+  const movedFar=f.groundTargetScanX==null||Math.hypot(f.pos.x-f.groundTargetScanX,f.pos.z-f.groundTargetScanZ)>1;
+  const scanDue=f.groundTargetScanAt==null||nowSec<=f.groundTargetScanAt||nowSec>=f.groundTargetNextScan||movedFar||(prev&&!prevValid);
+  if(!scanDue)return prevValid?prev:null;
+  if(f.groundTargetSlot==null)f.groundTargetSlot=groundTargetSlotOf(f);
+  const firstScan=f.groundTargetScanAt==null;
+  f.groundTargetScanAt=nowSec;
+  f.groundTargetScanX=f.pos.x;f.groundTargetScanZ=f.pos.z;
+  f.groundTargetNextScan=nowSec+(firstScan?(f.groundTargetSlot+1)*(GROUND_TARGET_SCAN_SEC/GROUND_TARGET_SCAN_SLOTS):GROUND_TARGET_SCAN_SEC)-1e-9;
   const pred=t=>t.team!==f.team&&groundSeenBy(f.team,t)&&canFire(t);
   // 町の中の歩兵は、撃てる装甲車両を先に狙う（ユーザー決定 2026-12-08。ゲリラ的な対戦車火器）
   if(f.band==='ground'&&GROUND_TOWN_AT_KINDS.includes(f.groundKind)&&groundTerrainCover(f)==='town'){
@@ -2807,6 +2826,8 @@ function groundRecoverWater(f){
 }
 function groundStep(dt){
   if(over) return;
+  if(typeof groundPathInStep==='number')groundPathInStep=++groundPathStepSeq;
+  try{
   for(const f of fleets)groundRecoverWater(f);
   groundSupplyBefore(dt);
   groundConvoyStep();
@@ -2918,6 +2939,7 @@ function groundStep(dt){
   groundSupplyAfter(dt);
   if(typeof groundFrontStep==='function')groundFrontStep();
   if(op.groundDrill)groundDrillTick();
+  }finally{if(typeof groundPathInStep==='number')groundPathInStep=0;}
 }
 
 function groundStepMove(f,dt,front){

@@ -1032,8 +1032,8 @@ function npcGroundSupportAims(c,k,z){
     if(x.as!=='support')continue;
     const f=fleets.find(f=>f.id===x.id);
     if(!f||f.team!==c.team||!npcGroundGunReady(f)||f.groundAreaSalvo)continue;
-    const valid=p=>npcGroundSafeStrike(f,p)&&groundStrikeInRange(f,p);
-    const nearest=group=>group.filter(t=>valid(t.pos)).sort((a,b)=>groundDistanceTo(f,a)-groundDistanceTo(f,b))[0];
+    const valid=(p,unit=null)=>npcGroundSafeStrike(f,p)&&groundStrikeInRange(f,p,unit);
+    const nearest=group=>group.filter(t=>valid(t.pos,t)).sort((a,b)=>groundDistanceTo(f,a)-groundDistanceTo(f,b))[0];
     const target=nearest(priority)||nearest(attack?.pinned||[])||nearest(enemies); // 先回り、膠着の相手、その他の順
     if(target)aims.set(f,{point:target.pos,target});
     else if(!enemies.length&&valid(center))aims.set(f,{point:center});
