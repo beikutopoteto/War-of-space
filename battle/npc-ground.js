@@ -205,7 +205,9 @@ function npcGroundSituation(c){
   for(const f of fleets){if(f.team===team||!f.alive||f.groundExited||f.groundDrone||f.groundConvoy)continue;const k=f.groundContacts?.[team];if(!k||k.power===undefined)continue;
     contacts.push({id:f.id,x:groundMapX(k.pos.x),z:groundMapY(k.pos.z),power:k.power,role:k.role,armor:armorKinds.has(k.kind),age:f.groundVisible?.[team]?0:Math.max(0,gameSec-k.at)});
   }
-  const intent=c.groupGoal||groundScriptIntent(team)||(c.cfg||op.npc[team])?.intent;
+  const forceId=c.force??(c.groups?.length===1?c.groups[0].force:null);
+  const rawForce=forceId!=null&&typeof groundScriptForceIntent==='function'?groundScriptForceIntent(team,forceId):null;
+  const intent=c.groupGoal||(rawForce?{...rawForce,forceOrdered:true,ordered:rawForce.type==='seize'}:null)||groundScriptIntent(team)||(c.cfg||op.npc[team])?.intent;
   const sit={time:gameSec,captureGroup:groundRuleSet().capture.group,zones,links:[...npcGroundLinks(),...(npcGroundLiftActive()?npcGroundLiftLinks():[])],units,contacts,goal:{type:'seize',...intent}};
   sit.canAssault=(k,since)=>npcGroundCanAssault(c,sit,k,since);
   if(c.allyOnly){
@@ -1771,55 +1773,74 @@ function npcGroundGroupMetrics(c,g){
 }
 function npcGroundFormGroups(c,units){
   const B=npcGroundBrainConfig(c),sorted=units.slice().sort((a,b)=>a.id-b.id);
-  const make=(id,commander,list)=>({id,commander,unitIds:new Set(list.map(f=>f.id)),role:'reserve',target:null,from:null,power0:0,startedAt:-1e9,restAt:null,wave:1});
-  if(sorted.length<=B.maxSize){
-    c.brain.nextId=2;
-    return [make(1,c,sorted)];
-  }
-  const n=sorted.length;
-  const lo=Math.ceil(n/B.maxSize),hi=Math.max(lo,Math.floor(n/B.minSize));
-  const K=Math.max(lo,Math.min(hi,Math.max(2,Math.round(n/B.targetSize))));
-  if(K<=1){c.brain.nextId=2;return [make(1,c,sorted)];}
-  // 決定論的な最遠点選択で地理的な種位置をK個取る
-  const seeds=[sorted[0]];
-  while(seeds.length<K){
-    let best=null,bd=-1;
+  const make=(id,commander,list,force=null)=>({id,commander,force,unitIds:new Set(list.map(f=>f.id)),role:'reserve',target:null,from:null,power0:0,startedAt:-1e9,restAt:null,wave:1});
+  const splitBuckets=list=>{
+    if(list.length<=B.maxSize)return [list];
+    const n=list.length;
+    const lo=Math.ceil(n/B.maxSize),hi=Math.max(lo,Math.floor(n/B.minSize));
+    const K=Math.max(lo,Math.min(hi,Math.max(2,Math.round(n/B.targetSize))));
+    if(K<=1)return [list];
+    // 決定論的な最遠点選択で地理的な種位置をK個取る
+    const seeds=[list[0]];
+    while(seeds.length<K){
+      let best=null,bd=-1;
+      for(const f of list){
+        if(seeds.includes(f))continue;
+        const d=Math.min(...seeds.map(s=>Math.hypot(groundMapX(f.pos.x)-groundMapX(s.pos.x),groundMapY(f.pos.z)-groundMapY(s.pos.z))));
+        if(d>bd){bd=d;best=f;}
+      }
+      if(!best)break;
+      seeds.push(best);
+    }
+    const centers=seeds.map(f=>({x:groundMapX(f.pos.x),z:groundMapY(f.pos.z)}));
+    const buckets=centers.map(()=>[]),cap=Math.ceil(n/K);
+    // 層ごとに均等枠を保ちながら、種位置が近い戦闘団へ配る
+    for(const layer of [1,2,3]){
+      const group=list.filter(f=>npcGroundGroupLayer(c,f)===layer);
+      const layerCap=Math.ceil(group.length/K),counts=buckets.map(()=>0);
+      for(const f of group){
+        const fx=groundMapX(f.pos.x),fz=groundMapY(f.pos.z);
+        let pick=-1,best=Infinity;
+        for(let i=0;i<K;i++){
+          if(buckets[i].length>=cap||counts[i]>=layerCap)continue;
+          const d=Math.hypot(fx-centers[i].x,fz-centers[i].z);
+          if(d<best){best=d;pick=i;}
+        }
+        if(pick<0)for(let i=0;i<K;i++){
+          if(buckets[i].length>=B.maxSize)continue;
+          const d=Math.hypot(fx-centers[i].x,fz-centers[i].z)+buckets[i].length*5;
+          if(d<best){best=d;pick=i;}
+        }
+        if(pick<0)pick=buckets.reduce((a,b,i)=>b.length<buckets[a].length?i:a,0);
+        buckets[pick].push(f);counts[pick]++;
+      }
+    }
+    return buckets.filter(b=>b.length);
+  };
+  const hasForce=sorted.some(f=>f.force!=null);
+  let pairs;
+  if(hasForce){
+    const byForce=new Map();
     for(const f of sorted){
-      if(seeds.includes(f))continue;
-      const d=Math.min(...seeds.map(s=>Math.hypot(groundMapX(f.pos.x)-groundMapX(s.pos.x),groundMapY(f.pos.z)-groundMapY(s.pos.z))));
-      if(d>bd){bd=d;best=f;}
+      const key=f.force??null;
+      if(!byForce.has(key))byForce.set(key,[]);
+      byForce.get(key).push(f);
     }
-    if(!best)break;
-    seeds.push(best);
+    pairs=[];
+    for(const [force,list] of byForce)for(const b of splitBuckets(list))pairs.push({force,list:b});
+  }else{
+    pairs=splitBuckets(sorted).map(list=>({force:null,list}));
   }
-  const centers=seeds.map(f=>({x:groundMapX(f.pos.x),z:groundMapY(f.pos.z)}));
-  const buckets=centers.map(()=>[]),cap=Math.ceil(n/K);
-  // 層ごとに均等枠を保ちながら、種位置が近い戦闘団へ配る
-  for(const layer of [1,2,3]){
-    const group=sorted.filter(f=>npcGroundGroupLayer(c,f)===layer);
-    const layerCap=Math.ceil(group.length/K),counts=buckets.map(()=>0);
-    for(const f of group){
-      const fx=groundMapX(f.pos.x),fz=groundMapY(f.pos.z);
-      let pick=-1,best=Infinity;
-      for(let i=0;i<K;i++){
-        if(buckets[i].length>=cap||counts[i]>=layerCap)continue;
-        const d=Math.hypot(fx-centers[i].x,fz-centers[i].z);
-        if(d<best){best=d;pick=i;}
-      }
-      if(pick<0)for(let i=0;i<K;i++){
-        if(buckets[i].length>=B.maxSize)continue;
-        const d=Math.hypot(fx-centers[i].x,fz-centers[i].z)+buckets[i].length*5;
-        if(d<best){best=d;pick=i;}
-      }
-      if(pick<0)pick=buckets.reduce((a,b,i)=>b.length<buckets[a].length?i:a,0);
-      buckets[pick].push(f);counts[pick]++;
-    }
+  if(pairs.length<=1){
+    c.brain.nextId=2;
+    return pairs.length?[make(1,c,pairs[0].list,pairs[0].force)]:[];
   }
   c.brain.nextId=1;
-  return buckets.filter(b=>b.length).map(b=>{
+  return pairs.map(({force,list})=>{
     const id=c.brain.nextId++,cmd=npcGroundGroupCommander(c,id);
-    for(const f of b)cmd.unitIds.add(f.id);
-    return make(id,cmd,b);
+    cmd.force=force;
+    for(const f of list)cmd.unitIds.add(f.id);
+    return make(id,cmd,list,force);
   });
 }
 function npcGroundGroupOf(f){
@@ -1896,7 +1917,7 @@ function npcGroundSyncGroups(c){
     if(inh&&inh.key===c.key){
       const target=c.groups.find(g=>g.id===inh.groupId);
       delete f.groundInheritGroup;
-      if(target&&(!axes||target.unitIds.size<B.maxSize)){
+      if(target&&(!target.force||!f.force||target.force===f.force)&&(!axes||target.unitIds.size<B.maxSize)){
         target.unitIds.add(f.id);
         if(target.commander!==c)target.commander.unitIds.add(f.id);
         continue;
@@ -1905,35 +1926,38 @@ function npcGroundSyncGroups(c){
     fresh.push(f);
   }
   if(fresh.length){
-    // 未所属（増援など）を近接塊に分ける
+    // 未所属（増援など）を近接塊に分ける（別の force は混ぜない）
     const chunks=[],left=new Set(fresh);
     for(const first of left){
       left.delete(first);const chunk=[first];
       for(const u of chunk)for(const v of left){
-        if(Math.hypot(groundMapX(u.pos.x)-groundMapX(v.pos.x),groundMapY(u.pos.z)-groundMapY(v.pos.z))<=B.reinforceSplitKm){
+        if((u.force??null)===(v.force??null)&&Math.hypot(groundMapX(u.pos.x)-groundMapX(v.pos.x),groundMapY(u.pos.z)-groundMapY(v.pos.z))<=B.reinforceSplitKm){
           left.delete(v);chunk.push(v);
         }
       }
       chunks.push(chunk);
     }
     const addGroup=list=>{
-      const id=c.brain.nextId++,cmd=npcGroundGroupCommander(c,id);
+      const id=c.brain.nextId++,cmd=npcGroundGroupCommander(c,id),force=list[0]?.force??null;
+      cmd.force=force;
       for(const f of list)cmd.unitIds.add(f.id);
-      c.groups.push({id,commander:cmd,unitIds:new Set(cmd.unitIds),role:'reserve',target:null,from:null,power0:0,startedAt:-1e9,restAt:null,wave:c.brain.waves});
+      c.groups.push({id,commander:cmd,force,unitIds:new Set(cmd.unitIds),role:'reserve',target:null,from:null,power0:0,startedAt:-1e9,restAt:null,wave:c.brain.waves});
       c.brain.dirty=true;
     };
     for(const chunk of chunks){
+      const chunkForce=chunk[0]?.force??null;
+      const sameForceGroups=c.groups.filter(g=>(g.force??null)===chunkForce);
       const cc=npcGroundGroupCenter(chunk);
-      const nearest=c.groups.map(g=>({g,d:Math.hypot(cc.x-npcGroundGroupMetrics(c,g).center.x,cc.z-npcGroundGroupMetrics(c,g).center.z)}))
+      const nearest=sameForceGroups.map(g=>({g,d:Math.hypot(cc.x-npcGroundGroupMetrics(c,g).center.x,cc.z-npcGroundGroupMetrics(c,g).center.z)}))
         .sort((a,b)=>a.d-b.d);
-      const makeNew=!c.groups.length||(chunk.length>=B.minSize&&(c.groups.length>=2||c.groups[0].unitIds.size+chunk.length>B.maxSize||(nearest[0]?.d??Infinity)>B.reinforceSplitKm));
+      const makeNew=!sameForceGroups.length||(chunk.length>=B.minSize&&(sameForceGroups.length>=2||sameForceGroups[0].unitIds.size+chunk.length>B.maxSize||(nearest[0]?.d??Infinity)>B.reinforceSplitKm));
       if(makeNew){
         for(let i=0;i<chunk.length;i+=B.maxSize)addGroup(chunk.slice(i,i+B.maxSize));
       }else{
         for(const f of chunk){
           const fx=groundMapX(f.pos.x),fz=groundMapY(f.pos.z);
           const axisLoad=axes?new Map(axes.map(a=>[a.id,c.groups.filter(g=>g.axis===a.id).reduce((s,g)=>s+g.unitIds.size,0)])):null;
-          const candidate=c.groups.filter(g=>g.unitIds.size<B.maxSize)
+          const candidate=c.groups.filter(g=>(g.force??null)===chunkForce&&g.unitIds.size<B.maxSize)
             .map(g=>{
               const dist=Math.hypot(fx-npcGroundGroupMetrics(c,g).center.x,fz-npcGroundGroupMetrics(c,g).center.z);
               const score=axes?(axisLoad.get(g.axis)??0)*12+g.unitIds.size*4+dist*.2:dist+(g.role==='reserve'?0:6);
@@ -1953,6 +1977,7 @@ function npcGroundSyncGroups(c){
   if(c.groups.length>=2){
     for(const g of c.groups)if(g.commander===c){
       const cmd=npcGroundGroupCommander(c,g.id);
+      cmd.force=g.force??null;
       cmd.unitIds=new Set(g.unitIds);
       g.commander=cmd;
       npcGroundState.attacks.delete(c);npcGroundState.mobile.delete(c);
@@ -1981,7 +2006,11 @@ function npcGroundBrainThink(c,sit){
     }
   }
   const G=sit.goal||{},axes=npcGroundAxes(c,sit),axisById=axes?new Map(axes.map(a=>[a.id,a])):null;
-  const intentKey=JSON.stringify({type:G.type,zones:G.zones,until:G.until,notBefore:G.notBefore,style:G.style,axes:axes?.map(a=>a.id)});
+  const forceIntents=typeof groundScriptState!=='undefined'?groundScriptState?.forceIntents?.[c.team]||null:null;
+  const rawForceIntent=bg=>(bg.force&&forceIntents?.[bg.force])||null;
+  const hasForceIntents=c.groups.some(bg=>!!rawForceIntent(bg));
+  const goalOf=bg=>{const fi=rawForceIntent(bg);return fi?{type:'seize',...fi,forceOrdered:true}:G;};
+  const intentKey=JSON.stringify({type:G.type,zones:G.zones,until:G.until,notBefore:G.notBefore,style:G.style,axes:axes?.map(a=>a.id),forces:forceIntents});
   const intentChanged=brain.lastIntent!==intentKey;
   brain.lastIntent=intentKey;
   // 消耗・目標確保による波の切り替え判定（毎思考で即座に検出し、dirtyにする）
@@ -2077,7 +2106,10 @@ function npcGroundBrainThink(c,sit){
   if(base&&threatAt.get(base.id)>0&&G.type!=='withdraw'){
     const ownAtBase=sit.units.filter(u=>Math.hypot(u.x-base.x,u.z-base.z)<=base.r*2.5).reduce((s,u)=>s+u.power,0);
     if(threatAt.get(base.id)>=Math.max(1,ownAtBase)*c.D.alarm){
-      const closest=c.groups.slice().sort((a,b)=>{
+      const guardPool=hasForceIntents
+        ?c.groups.filter(bg=>{const fi=rawForceIntent(bg);return !fi||!fi.zones?.length||fi.zones.includes(base.id);})
+        :c.groups;
+      const closest=guardPool.slice().sort((a,b)=>{
         const ma=metrics.get(a),mb=metrics.get(b);
         return Math.hypot(ma.center.x-base.x,ma.center.z-base.z)-Math.hypot(mb.center.x-base.x,mb.center.z-base.z);
       })[0];
@@ -2107,7 +2139,44 @@ function npcGroundBrainThink(c,sit){
     })[0];
   };
 
-  if(!noAttack&&others.length){
+  if(hasForceIntents){
+    if(others.length){
+      const attackers=[];
+      for(const bg of c.groups){
+        if(assigned.has(bg)||bg.restAt!=null)continue;
+        const bgG=goalOf(bg);
+        const bgNoAttack=bgG.type==='hold'||bgG.type==='withdraw'||bgG.type==='delay'&&(bgG.until==null||t<bgG.until)||
+          bgG.notBefore!=null&&t<bgG.notBefore||(!bgG.forceOrdered&&ally&&lead?.units?.length>0&&leadMain==null);
+        if(bgNoAttack)continue;
+        const bgAllowed=z=>bgG.forceOrdered?true:allowed(z);
+        const bgAllowedOthers=others.filter(bgAllowed);
+        const bgPrio=(bgG.zones||[]).map(id=>bgAllowedOthers.find(z=>z.id===id)).filter(Boolean);
+        const bgCand=bgG.zones?.length?bgPrio:bgAllowedOthers;
+        if(!bgCand.length)continue;
+        if((bg.role==='main'||bg.role==='sub')&&bg.target&&(bgCand.some(z=>z.id===bg.target)||bg.mopUp)){
+          attackers.push(bg);assigned.add(bg);
+          continue;
+        }
+        const m=metrics.get(bg);
+        if(!m.canCapture)continue;
+        const target=bgPrio.length?bgPrio[0]:(()=>{
+          const adj=bgCand.filter(z=>g.next(z.id).some(isOwn));
+          const choices=adj.length?adj:bgCand;
+          return choices.slice().sort((a,b)=>Math.hypot(a.x-m.center.x,a.z-m.center.z)-Math.hypot(b.x-m.center.x,b.z-m.center.z))[0];
+        })();
+        if(!target)continue;
+        const from=g.next(target.id).filter(isOwn).sort((a,b)=>{
+          const za=zById.get(a),zb=zById.get(b);
+          return Math.hypot(za.x-m.center.x,za.z-m.center.z)-Math.hypot(zb.x-m.center.x,zb.z-m.center.z);
+        })[0]??home;
+        bg.role=attackers.length===0?'main':'sub';
+        bg.target=target.id;bg.from=from;bg.power0=Math.max(m.power,.1);bg.startedAt=t;bg.wave=brain.waves;
+        attackers.push(bg);assigned.add(bg);
+        npcLog(c,t,'brain:role',target.id,`BG${bg.id} ${bg.role}/${bg.force||'all'}（波${bg.wave}）`);
+      }
+      if(attackers.length&&!attackers.some(bg=>bg.role==='main'))attackers[0].role='main';
+    }
+  }else if(!noAttack&&others.length){
     const allowedOthers=others.filter(allowed);
     const prio=(G.zones||[]).map(id=>allowedOthers.find(z=>z.id===id)).filter(Boolean);
     const cand=G.zones?.length?prio:allowedOthers;
@@ -2223,8 +2292,19 @@ function npcGroundBrainThink(c,sit){
   }
   for(const bg of c.groups){
     if(assigned.has(bg))continue;
-    if(G.type==='withdraw'){
-      bg.role='guard';bg.target=(G.zones||[]).find(id=>zById.has(id))??home;bg.from=null;
+    const bgG=hasForceIntents?goalOf(bg):G;
+    if(bgG.type==='withdraw'){
+      bg.role='guard';bg.target=(bgG.zones||[]).find(id=>zById.has(id))??home;bg.from=null;
+    }else if(hasForceIntents&&bg.restAt==null&&bgG.zones?.length){
+      const ownGoal=bgG.zones.filter(isOwn);
+      if(ownGoal.length){
+        const m=metrics.get(bg);
+        bg.target=ownGoal.slice().sort((a,b)=>{
+          const za=zById.get(a),zb=zById.get(b);
+          return Math.hypot(za.x-m.center.x,za.z-m.center.z)-Math.hypot(zb.x-m.center.x,zb.z-m.center.z);
+        })[0];
+      }else bg.target=pickGuard(bg);
+      bg.role='guard';bg.from=null;
     }else if(axes&&bg.restAt==null){
       const curAx=bg.axis&&axisById.get(bg.axis);
       const minLoad=Math.min(...stageLoad.values());
@@ -2236,7 +2316,7 @@ function npcGroundBrainThink(c,sit){
     }else if(bg.restAt!=null&&bg.role==='guard'&&bg.target&&isOwn(bg.target)){
       // 目標確保後の立て直し中は、取ったその拠点を守備したまま休む
       bg.from=null;
-    }else if(bg.restAt!=null||(!noAttack&&c.groups.some(x=>x.role==='main'))){
+    }else if(bg.restAt!=null||(!hasForceIntents&&!noAttack&&c.groups.some(x=>x.role==='main'))){
       bg.role='reserve';bg.target=pickSafe(bg);bg.from=null;
     }else{
       bg.role='guard';bg.target=pickGuard(bg);bg.from=null;
@@ -2245,15 +2325,17 @@ function npcGroundBrainThink(c,sit){
   // 各戦闘団指揮官へ目標を渡す
   for(const bg of c.groups){
     const cmd=bg.commander;if(cmd===c)continue;
+    const bgG=hasForceIntents?goalOf(bg):G;
+    const fo=bgG.forceOrdered?{forceOrdered:true}:{};
     const ax=axes&&bg.axis?axisById.get(bg.axis):null;
-    const noBase=(!!axes||ally&&bg.role==='guard'&&bg.post!=null&&bg.target===bg.post)&&bg.target!==base?.id;
+    const noBase=(!!axes||(ally&&bg.role==='guard'&&bg.post!=null&&bg.target===bg.post)||!!bgG.forceOrdered)&&bg.target!==base?.id;
     const axisVia=ax?.via?.length&&bg.target!==ax.stage?ax.via:null;
-    if(G.type==='withdraw')cmd.groupGoal={type:'withdraw',zones:G.zones||[bg.target]};
+    if(bgG.type==='withdraw')cmd.groupGoal={type:'withdraw',zones:bgG.zones||[bg.target],...fo};
     // 占領したが中に敵が残る拠点は、その拠点に留まって守りの形で掃討する
-    else if(bg.mopUp)cmd.groupGoal={type:'hold',local:true,zones:[bg.target],style:'firm',...(noBase?{noBaseGuard:true}:{})};
-    else if(bg.role==='main'||bg.role==='sub')cmd.groupGoal={type:'seize',ordered:true,local:true,zones:[bg.target],from:bg.from,...(noBase?{noBaseGuard:true}:{}),...(axisVia?{axisId:ax.id,axisVia}:{})};
-    else if(bg.role==='reserve')cmd.groupGoal={type:'hold',local:true,reserveOnly:true,zones:[bg.target],style:'firm',...(noBase?{noBaseGuard:true}:{})};
-    else cmd.groupGoal={type:'hold',local:true,zones:[bg.target],style:bg.restAt!=null?'firm':(G.style||c.D.defense),...(noBase?{noBaseGuard:true}:{})};
+    else if(bg.mopUp)cmd.groupGoal={type:'hold',local:true,zones:[bg.target],style:'firm',...(noBase?{noBaseGuard:true}:{}),...fo};
+    else if(bg.role==='main'||bg.role==='sub')cmd.groupGoal={type:'seize',ordered:true,local:true,zones:[bg.target],from:bg.from,...(noBase?{noBaseGuard:true}:{}),...(axisVia?{axisId:ax.id,axisVia}:{}),...fo};
+    else if(bg.role==='reserve')cmd.groupGoal={type:'hold',local:true,reserveOnly:true,zones:[bg.target],style:'firm',...(noBase?{noBaseGuard:true}:{}),...fo};
+    else cmd.groupGoal={type:'hold',local:true,zones:[bg.target],style:bg.restAt!=null?'firm':(bgG.style||c.D.defense),...(noBase?{noBaseGuard:true}:{}),...fo};
   }
 }
 function npcGroundMergePlans(c,plans){
