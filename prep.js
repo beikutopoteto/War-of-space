@@ -133,7 +133,7 @@ dbgClasses();
    playerName: the hero's name for {player} in the lines (empty = ミナセ, user decision 2026-11-29)
    playerNameSet: the name was entered once on the boot screen before the first exercise (simBoot below) */
 const OKEY='wos.opt';
-const opt=window.WOS_OPT={graphics:'',story:false,playerName:'',playerNameSet:false,markSet:'A',groundMarks:'A',unitFmt:'both',grid:'sq'};
+const opt=window.WOS_OPT={graphics:'',clouds:'off',shadows:'on',aa:'on',story:false,playerName:'',playerNameSet:false,markSet:'A',groundMarks:'A',unitFmt:'both',grid:'sq'};
 try{ Object.assign(opt,JSON.parse(localStorage.getItem(OKEY)||'{}')); }catch(e){}
 function persistOpt(){ try{ localStorage.setItem(OKEY,JSON.stringify(opt)); }catch(e){} }
 
@@ -523,6 +523,10 @@ function renderOpt(){
     <p>編成画面と戦闘画面の一覧・名札に出す地上の兵科の印。NATO 兵科記号では敵をひし形で出します。</p><div class="plates">${['infantry','heavyInfantry','commando','vehicle','artillery','guidedRocket','mobileAA','apc','engineer','supply','was','fighter'].map(k=>`<span class="np">${WOS_MARKS.ground(k,opt.groundMarks,false)} ${esc(GROUND.types()[k].name)}</span>`).join('')}</div>
     ${choices('graphics','画質',[['std','標準'],['low','低']],opt.graphics||(typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT?'low':'std'))}
     <p>低: 解像度・影・木や雨の数・霧などを下げて軽くします（試験用）。変えると画面を読み直します。はじめはスマホなら低、パソコンなら標準。</p>
+    ${choices('clouds','雲',[['on','オン'],['off','オフ']])}
+    ${choices('shadows','影',[['on','オン'],['off','オフ']])}
+    ${choices('aa','アンチエイリアス',[['on','オン'],['off','オフ']])}
+    <p>雲・影・アンチエイリアス（ふちを滑らかにする）を切ると軽くなります。雲を切っても、雲で見えなくなる決まりは変わりません。アンチエイリアスを変えると画面を読み直します。</p>
     ${choices('grid','戦闘のグリッド',[['sq','四角'],['polar','円']])}
     <p>四角: 宙域いっぱいに四角の目盛り、選んだ艦隊のまわりに円の目盛り。円: その逆（宙域の中心から円の目盛り、選んだ艦隊のまわりに四角）。</p>`;
   box.querySelector('#optName').onchange=e=>{ opt.playerName=e.target.value.trim().slice(0,12); persistOpt(); };
@@ -531,6 +535,7 @@ function renderOpt(){
     const before=opt[x.dataset.setting]; opt[x.dataset.setting]=x.dataset.value; persistOpt();
     // 画質は起動のときに描き方を決めるので、変えたら読み直す（URL の ?light= があればそちらが先）
     if(x.dataset.setting==='graphics'&&before!==x.dataset.value&&typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT!==(x.dataset.value==='low')){ location.reload(); return; }
+    if(x.dataset.setting==='aa'&&before!==x.dataset.value){ location.reload(); return; }
     renderOpt();});
 }
 /* the debug panel (bottom right of the title, folded at first) */

@@ -186,7 +186,7 @@ function groundFrontLabelsDraw(){
 /* 作戦を始めるとき・やめるとき（battle/ground.js groundConfigure） */
 function groundMissionReset(){
   groundFrontLinesClear();
-  for(const k of Object.keys(groundLayers))groundLayers[k]=k!=='supply'&&k!=='clouds';
+  for(const k of Object.keys(groundLayers))groundLayers[k]=k==='clouds'?(window.WOS_OPT?.clouds==='on'):k!=='supply';
   document.querySelectorAll('#groundLayers button').forEach(b=>b.setAttribute('aria-pressed',String(!!groundLayers[b.dataset.layer])));
   groundPointInfoShow(false);
 }

@@ -1842,14 +1842,14 @@ function groundSetup(id){
   const active=!!id; groundConfigure(active);
   scene.fog=null;
   grid.visible=!active; starField.visible=!active; skyObj.visible=!active; fieldRocks.visible=!active; debrisObj.visible=!active; cloudObj.visible=!active; if(active) farPlanet.visible=false;
-  renderer.shadowMap.enabled=active&&!groundRuleSet().visual?.terrainShadowsOff;
+  renderer.shadowMap.enabled=active&&!groundRuleSet().visual?.terrainShadowsOff&&window.WOS_OPT?.shadows!=='off';
   renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   // Ground shadow casters are static scenery. Clear and repaint whenever the board is rebuilt.
-  sun.shadow.autoUpdate=!active;
-  sun.shadow.needsUpdate=active;
+  sun.shadow.autoUpdate=!renderer.shadowMap.enabled;
+  sun.shadow.needsUpdate=renderer.shadowMap.enabled;
   renderer.toneMapping=active?THREE.NoToneMapping:THREE.ACESFilmicToneMapping;
   ambient.color.setHex(active?0xb7cbd0:0x3a4a66); ambient.intensity=active?.5:.9;
-  sun.intensity=active?1.1:1.6; sun.castShadow=active; rim.visible=!active;
+  sun.intensity=active?1.1:1.6; sun.castShadow=renderer.shadowMap.enabled; rim.visible=!active;
   if(!active){ scene.background=new THREE.Color(0x05080f); return; }
   const dimensions=groundDimensions(),shadowScale=Math.max(1,dimensions.widthWorld/192,dimensions.heightWorld/144);
   const shadowSize=groundLight()?1024:2048;
