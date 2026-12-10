@@ -6,7 +6,7 @@
    - 作戦の出来事 {frontLine:{id,label,pts}} で引く線（新しい前線など）。戦場とミニマップに出す */
 
 /* ---------- 重ねるもの ---------- */
-const groundLayers={clouds:true,weather:true,supply:false,front:true};
+const groundLayers={clouds:false,weather:true,supply:false,front:true};   // 雲は初めは描かない（重さ。ユーザー決定 2026-12-10）。雲で見えなくなる決まりはオフでも効く
 function groundLayerOn(k){return groundLayers[k]!==false;}
 function groundLayerSet(k,on){
   if(!(k in groundLayers))return;
@@ -186,7 +186,7 @@ function groundFrontLabelsDraw(){
 /* 作戦を始めるとき・やめるとき（battle/ground.js groundConfigure） */
 function groundMissionReset(){
   groundFrontLinesClear();
-  for(const k of Object.keys(groundLayers))groundLayers[k]=k!=='supply';
+  for(const k of Object.keys(groundLayers))groundLayers[k]=k!=='supply'&&k!=='clouds';
   document.querySelectorAll('#groundLayers button').forEach(b=>b.setAttribute('aria-pressed',String(!!groundLayers[b.dataset.layer])));
   groundPointInfoShow(false);
 }
