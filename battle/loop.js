@@ -158,11 +158,12 @@ function setClockText(t){ if(t===clockShown) return; clockShown=t; clockEl.inner
 // step() は従来どおり地上の timeScale を適用する。ここでは適用前の秒数を使う。
 const GROUND_STEP_SEC=.05, GROUND_FRAME_BUDGET_MS=25, GROUND_SPEED_SAMPLE_SEC=.5;
 // 高い倍速で描く回数を減らす（2026-12-04 ユーザー「両方を導入して軽く」、仮）: 4倍以上は描く間隔をあけ、残りの時間を戦闘の計算に回す
-// 描く間隔は前に描くのにかかった時間の2倍（時間の半分までを描画に使う）。毎秒30回〜10回のあいだ
-const GROUND_FAST_DRAW_SPEED=4, GROUND_FAST_DRAW_MS=33, GROUND_FAST_DRAW_MAX_MS=100, GROUND_FAST_STEP_BUDGET_MS=45;
+// 仮: 4倍以上では計算時間も踏まえて描く間隔を決め、4倍は最低1フレーム・8倍以上は最低2フレームあけて計算に回す
+const GROUND_FAST_DRAW_SPEED=4, GROUND_FAST_DRAW_MS=33, GROUND_FAST_DRAW_MAX_MS=200, GROUND_FAST_STEP_BUDGET_MS=45;
+const GROUND_FAST_DRAW_MIN_SKIPS_4X=1, GROUND_FAST_DRAW_MIN_SKIPS_8X=2;
 const SPACE_HULL_DRAW_DRIFT=1; // 仮: 艦の描画だけに使う補間の残り幅（world）
 const spaceHullDrawOffset=new THREE.Vector3();
-let groundDrawnAt=-Infinity,groundSkipElapsed=0,groundSkipDt=0,groundDrawCost=0;
+let groundDrawnAt=-Infinity,groundSkipElapsed=0,groundSkipDt=0,groundDrawCost=0,groundStepCost=0,groundSkipFrames=0;
 const speedActualEl=document.getElementById('speedActual');
 let groundStepRemainder=0,groundSampleReal=0,groundSampleSim=0,groundSampleLimited=false;
 function resetGroundSpeed(){
@@ -206,21 +207,32 @@ function frame(now){
   /* the debug auto mode reads the talk on by itself, a line every AUTO_TALK seconds of real time (仮) */
   if(autoMode&&talking&&!menuOpen){ if(!autoTalkAt) autoTalkAt=now; else if(now-autoTalkAt>=AUTO_TALK*1000){ autoTalkAt=now; nextTalk(); } } else autoTalkAt=0;
   // 描かないフレームは描画の時間がいらないので、計算に GROUND_FAST_STEP_BUDGET_MS まで使う
-  const groundGap=Math.min(GROUND_FAST_DRAW_MAX_MS,Math.max(GROUND_FAST_DRAW_MS,groundDrawCost*2));
-  const groundSkipping=op.ground&&!menuOpen&&speed>=GROUND_FAST_DRAW_SPEED&&!over&&!talking&&!deploying&&now-groundDrawnAt<groundGap&&now>=groundDrawnAt;
-  if(dt>0){ if(op.ground)dt=advanceGroundFrame(elapsed,performance.now()+(groundSkipping?GROUND_FAST_STEP_BUDGET_MS:GROUND_FRAME_BUDGET_MS)); else step(dt); }
+  const fastDraw=op.ground&&!menuOpen&&speed>=GROUND_FAST_DRAW_SPEED&&!over&&!talking&&!deploying;
+  const minSkips=speed>=8?GROUND_FAST_DRAW_MIN_SKIPS_8X:GROUND_FAST_DRAW_MIN_SKIPS_4X;
+  const groundGap=Math.min(GROUND_FAST_DRAW_MAX_MS,Math.max(GROUND_FAST_DRAW_MS,(groundDrawCost+groundStepCost)*2));
+  const groundSkipping=fastDraw&&groundDrawnAt>-Infinity&&(groundSkipFrames<minSkips||now-groundDrawnAt<groundGap&&now>=groundDrawnAt);
+  if(dt>0){
+    if(op.ground){
+      const ts=performance.now();
+      dt=advanceGroundFrame(elapsed,ts+(groundSkipping?GROUND_FAST_STEP_BUDGET_MS:GROUND_FRAME_BUDGET_MS));
+      groundStepCost=performance.now()-ts;
+    }else step(dt);
+  }
   // Three.js が描画用 UUID を作るときに戦闘側の乱数列を消費させない。
   if(op.ground&&!menuOpen){
-    // 4倍以上では描く間隔をあける（下の groundGap）。あいだのフレームは計算だけ進め、描く回に時間をまとめて渡す
+    // 4倍以上では描く間隔をあける（上の groundGap と minSkips）。あいだのフレームは計算だけ進め、描く回に時間をまとめて渡す
     groundSkipElapsed+=elapsed;groundSkipDt+=dt;
     // 計算のあとで倍速・会話・終わりが変わったら、その場で描く
     const skip=groundSkipping&&speed>=GROUND_FAST_DRAW_SPEED&&!over&&!talking&&!deploying;
-    if(!skip){
-      const e=groundSkipElapsed,d=groundSkipDt;groundSkipElapsed=groundSkipDt=0;groundDrawnAt=now;
-      const t=performance.now();groundWithVisualRandom(()=>drawFrame(now,e,Math.min(.1,e),d));groundDrawCost=performance.now()-t;
+    if(skip){
+      groundSkipFrames++;
+    }else{
+      const e=groundSkipElapsed,d=groundSkipDt;groundSkipElapsed=groundSkipDt=0;groundSkipFrames=0;
+      const t=performance.now();groundWithVisualRandom(()=>drawFrame(now,e,Math.min(.1,e),d));
+      const done=performance.now();groundDrawCost=done-t;groundDrawnAt=done;
     }
   }
-  else{groundSkipElapsed=groundSkipDt=0;groundDrawnAt=-Infinity;drawFrame(now,elapsed,rdt,dt);}
+  else{groundSkipElapsed=groundSkipDt=0;groundSkipFrames=0;groundDrawnAt=-Infinity;drawFrame(now,elapsed,rdt,dt);}
   requestAnimationFrame(frame);
 }
 function drawFrame(now,elapsed,rdt,dt){

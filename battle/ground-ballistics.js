@@ -2,8 +2,11 @@
    全て仮設定。敵・視界・命令・散布・groundStrikeInRangeは読まない（再帰を避ける）。 */
 const GROUND_BALLISTIC_PROFILE=Object.freeze({gravity:9.81,physicalSecondsPerGameSecond:10,
   muzzleHeightM:2,preferredAngle:Math.PI/4,maxMuzzle:900,rocketMaxMuzzle:1000,directSpeed:1500});
-let groundBallisticCache=new WeakMap(),groundBallisticBuildingIndex=null;
-function groundBallisticReset(){groundBallisticCache=new WeakMap();groundBallisticBuildingIndex=null;}
+// 仮: 同じ発射元と目標の隊の射線判定（通る・通らない）を使い回す時間（ゲーム秒）と移動上限（m）
+const GROUND_BALLISTIC_PAIR_TTL_SEC=0.25,GROUND_BALLISTIC_PAIR_MOVE_M=10;
+let groundBallisticCache=new WeakMap(),groundBallisticPairCache=new WeakMap(),groundBallisticBuildingIndex=null;
+function groundBallisticReset(){groundBallisticCache=new WeakMap();groundBallisticPairCache=new WeakMap();groundBallisticBuildingIndex=null;}
+function groundBallisticSameScene(a,b){return !!a&&!!b&&['data','terrain','heightSpec','cells','height','heights','buildings','board','analyticHeight','grid','e','scale'].every(k=>a[k]===b[k]);}
 function groundBallisticFinite(p){return !!p&&[p.x,p.y,p.z].every(Number.isFinite);}
 function groundBallisticFail(reason){return {clear:false,reason,origin:null,target:null,impact:null,duration:0,physicalDuration:0,velocityMeters:null,collision:null};}
 // 非誘導の落下予測。入力・出力はm、時間は物理秒。段階7の投下位置ソルバーは別。
@@ -207,7 +210,7 @@ function groundBallisticPoint(f,p,options={ignoreRange:false}){
   const scene=groundBallisticScene();if(!scene)return groundBallisticFail('invalid-scene');
   const range=groundStrikeRange(f),sourceKey=[f.pos.x,f.pos.y,f.pos.z,f.band,f.groundKind,f.type,f.alive,!!f.embarked,f.groundAirState,range?.direct,range?.min,range?.max].join('/');
   let entry=groundBallisticCache.get(f);
-  if(!entry||entry.key!==sourceKey||['data','terrain','heightSpec','cells','height','heights','buildings','board','analyticHeight','grid','e','scale'].some(k=>entry.scene[k]!==scene[k])){
+  if(!entry||entry.key!==sourceKey||!groundBallisticSameScene(entry.scene,scene)){
     entry={key:sourceKey,scene,points:new Map()};groundBallisticCache.set(f,entry);
   }
   const key=[p.x,p.y,p.z,options?.ignoreRange===true].join('/');if(entry.points.has(key))return entry.points.get(key);
@@ -216,4 +219,23 @@ function groundBallisticPoint(f,p,options={ignoreRange:false}){
   entry.scene=groundBallisticScene();entry.points.set(key,solution);
   if(entry.points.size>64)entry.points.delete(entry.points.keys().next().value);
   return solution;
+}
+// 射線の通り判定だけを隊の組で短時間・小移動のあいだ使い回す。弾の飛び方・命中計算は groundBallisticPoint を使う。
+function groundBallisticClear(f,p,targetUnit=null){
+  if(!targetUnit||typeof targetUnit!=='object')return groundBallisticPoint(f,p).clear;
+  if(!f||typeof f!=='object'||!groundBallisticFinite(f.pos)||!groundBallisticFinite(p))return false;
+  const scene=groundBallisticScene();if(!scene)return false;
+  const range=groundStrikeRange(f),sourceKey=[f.band,f.groundKind,f.type,f.alive,!!f.embarked,f.groundAirState,range?.direct,range?.min,range?.max].join('/');
+  const nowSec=typeof gameSec==='number'?gameSec:0;
+  let bySource=groundBallisticPairCache.get(f);
+  const entry=bySource?.get(targetUnit);
+  if(entry&&entry.sourceKey===sourceKey&&groundBallisticSameScene(entry.scene,scene)&&nowSec>=entry.at&&nowSec-entry.at<=GROUND_BALLISTIC_PAIR_TTL_SEC){
+    const py=p.y||0;
+    if(Math.hypot(f.pos.x-entry.fx,f.pos.y-entry.fy,f.pos.z-entry.fz)*scene.m<GROUND_BALLISTIC_PAIR_MOVE_M&&
+      Math.hypot(p.x-entry.tx,py-entry.ty,p.z-entry.tz)*scene.m<GROUND_BALLISTIC_PAIR_MOVE_M)return entry.clear;
+  }
+  const solution=groundBallisticPoint(f,p);
+  if(!bySource){bySource=new WeakMap();groundBallisticPairCache.set(f,bySource);}
+  bySource.set(targetUnit,{sourceKey,scene:groundBallisticScene()||scene,fx:f.pos.x,fy:f.pos.y,fz:f.pos.z,tx:p.x,ty:p.y||0,tz:p.z,at:nowSec,clear:solution.clear,reason:solution.reason});
+  return solution.clear;
 }

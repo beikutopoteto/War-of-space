@@ -2806,6 +2806,7 @@ function groundPathChecksum(v){
   walk(v);return '#'+h.toFixed(6)+'/'+n;
 }
 function groundPathWithin(x,y,b,pad=0){return x>=b.minX-pad&&x<=b.maxX+pad&&y>=b.minY-pad&&y<=b.maxY+pad;}
+let groundPathInStep=0,groundPathStepSeq=0;
 /* straight: 道路を速い道として選ばない（進撃の道。ユーザーの指示 2026-11-21「できるだけ最短ルート（直線ルート）」）。
    道路は沼地の遅さを打ち消すだけ（倍率1）。海・池・川・沼地の扱いは同じ。実際に動く速さは、足元の道路で今までどおり上がる */
 function groundPath(from,to,kind='vehicle',dryOnly=false,straight=false,{bridgesOnly=false,shortest=false,maxKm=Infinity}={}){
@@ -2819,12 +2820,15 @@ function groundPath(from,to,kind='vehicle',dryOnly=false,straight=false,{bridges
   }
   // 所有・部隊位置はコストに関係しない。地形・道路・橋・規則の変更だけで格子を破棄する。
   // セル配列の内容も比較し、同じ配列への地形編集を次の探索で反映する。
-  // 2026-12-10: 前は毎回、水・道路・橋の座標ぜんぶを JSON にしていた（バグダッドでは文字列づくりが重い）。同じ配列の中の座標の書き換えも拾えるよう、数の合計（チェックサム）で見る
+  // 戦闘の1ステップ中（groundPathInStep>0）は配列内の地形・道路・規則の書き換えは起きないため、同じ盤・同じ参照・同じ橋の版なら指紋計算を使い回す。
   const refs=[d.display.board,d.water.sea,d.water.ponds,d.water.rivers,d.objects.roads,d.objects.bridges,d.objects.fords];
-  const fingerprint=d.terrain.cells.join('|')+groundPathChecksum(refs)+JSON.stringify([d.meta.widthKm,d.meta.heightKm,cell,cols,rows,rules.movement.marsh,rules.movement.river,rules.movement.roadFactor,rules.movement.road,rules.capture.roadWidthKm]);
   let gridCache=groundPathGrids.get(d);
-  if(!gridCache||gridCache.fingerprint!==fingerprint||gridCache.revision!==groundBridgeRevision||gridCache.refs.some((r,i)=>r!==refs[i])){
-    gridCache={fingerprint,refs,revision:groundBridgeRevision,profiles:new Map(),geometry:null};groundPathGrids.set(d,gridCache);groundRoadGeometry.delete(d);
+  const sameRefs=!!gridCache&&gridCache.revision===groundBridgeRevision&&!gridCache.refs.some((r,i)=>r!==refs[i]);
+  if(!sameRefs||!groundPathInStep){
+    const fingerprint=d.terrain.cells.join('|')+groundPathChecksum(refs)+JSON.stringify([d.meta.widthKm,d.meta.heightKm,cell,cols,rows,rules.movement.marsh,rules.movement.river,rules.movement.roadFactor,rules.movement.road,rules.capture.roadWidthKm]);
+    if(!sameRefs||gridCache.fingerprint!==fingerprint){
+      gridCache={fingerprint,refs,revision:groundBridgeRevision,profiles:new Map(),geometry:null};groundPathGrids.set(d,gridCache);groundRoadGeometry.delete(d);
+    }
   }
   const bounds=poly=>{let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(const [x,y] of poly){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}return {poly,minX,minY,maxX,maxY};};
   if(!gridCache.geometry){

@@ -64,11 +64,11 @@ function groundStrikeRange(f){
   if(f.groundKind==='supportAircraft'){const s=groundBombSolution(f);return {min:0,max:s?groundDistanceTo(f,{pos:s.impact}):0,ballistic:true};}
   return r.indirect||{min:0,max:0};
 }
-function groundStrikeInRange(f,p){
+function groundStrikeInRange(f,p,targetUnit=null){
   if(!groundStrikeWeapon(f)||!Number.isFinite(p.x)||!Number.isFinite(p.z))return false;
   if(f.groundKind==='supportAircraft')return groundAirInside(p)&&!!groundBombPlan(f,p);
   const r=groundStrikeRange(f),distance=groundDistanceTo(f,{pos:p});
-  return r.max>0&&distance>=r.min&&distance<=r.max&&groundPass(groundMapX(p.x),groundMapY(p.z),'air')&&(!r.direct||distance<=groundSightRange(f)&&groundClearLine(groundEye(f),{x:p.x,z:p.z,y:groundSightHeight(p.x,p.z)+groundSightRules().eyeHeight}))&&(f.groundKind==='supportAircraft'||groundBallisticPoint(f,p).clear);
+  return r.max>0&&distance>=r.min&&distance<=r.max&&groundPass(groundMapX(p.x),groundMapY(p.z),'air')&&(!r.direct||distance<=groundSightRange(f)&&groundClearLine(groundEye(f),{x:p.x,z:p.z,y:groundSightHeight(p.x,p.z)+groundSightRules().eyeHeight}))&&(f.groundKind==='supportAircraft'||groundBallisticClear(f,p,targetUnit));
 }
 function groundStrikeCanLaunch(f,p,volley=null){
   const bomb=f.groundKind==='supportAircraft',run=f.groundBombRun;
