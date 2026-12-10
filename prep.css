@@ -689,8 +689,14 @@ body.inmenu .hud,body.inmenu #labels,body.inmenu #cursorAlt,body.inmenu #talk,bo
 }
 
 /* 技術ツリー（地上軍）の「地形と移動の倍率」（2026-12-10。前は地上戦の左下の地形タブ） */
-.tr-terrain{margin-top:8px;font-size:12px;color:var(--ink-dim)}
-.tr-terrain summary{cursor:pointer;color:var(--blue);font-size:13px}
+.trhead .tr-terrain-btn{margin-left:auto;align-self:center;border:0;padding:4px 14px;font:12px var(--f-ui);color:var(--ink);background:rgba(127,200,255,.1);cursor:pointer;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}
+.trhead .tr-terrain-btn:hover,.trhead .tr-terrain-btn[aria-expanded="true"]{background:rgba(127,200,255,.24)}
+#trSum{position:relative}
+.tr-terrain{position:absolute;right:10px;top:44px;z-index:20;padding:10px 12px;font-size:12px;color:var(--ink-dim);background:rgba(8,14,26,.96);border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.tr-terrain[hidden]{display:none}
+.tr-terrain .trt-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:4px}
+.tr-terrain .trt-head b{color:var(--blue);font-size:13px}
+.tr-terrain .trt-head button{border:0;background:transparent;color:var(--ink);font-size:16px;cursor:pointer;padding:0 4px}
 .tr-terrain .gt-legend{max-width:360px;margin-top:6px;border-top:0}
 .tr-terrain .gt-table{font-size:11px}
 .tr-terrain .gt-table th{font-size:10.5px}

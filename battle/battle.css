@@ -773,15 +773,15 @@ body.inmenu #groundFlash{display:none!important}
 #groundPointInfo[hidden]{display:none}
 #groundPointInfo .eye{color:var(--brass)}
 #groundPointInfo .gt-info{margin-top:4px;background:transparent;border:0;padding:0;min-height:0}
-/* 左下の「MAP マップ」: 高さは右下の部隊欄の下端にそろえた 92 */
-#alt.ground-alt{width:226px;height:92px;padding:8px 12px;gap:0;align-content:center;clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
+/* 左下の「MAP マップ」: 高さ 104（行の上下に隙間、ユーザー指示 2026-12-10）。ボタンは命令の帯と同じ 48×25（ユーザー指示 2026-12-10） */
+#alt.ground-alt{width:268px;height:104px;padding:9px 12px;gap:0;align-content:center;clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
 #alt.ground-alt>.cap,#alt.ground-alt #groundAltTabs,#alt.ground-alt #stance,#alt.ground-alt #groundTerrainTab{display:none!important}
-#groundAlt.ground-map-tab,#alt.ground-alt #groundAlt{display:grid;grid-template-rows:auto 1fr 1fr;align-items:center;height:100%;line-height:1.2}
+#groundAlt.ground-map-tab,#alt.ground-alt #groundAlt{display:grid;grid-template-rows:auto 1fr 1fr;row-gap:6px;align-items:center;height:100%;line-height:1.2}
 #alt.ground-alt #groundAlt[hidden]{display:none}
-#groundAlt .gm-row{display:grid;grid-template-columns:40px 1fr;align-items:center}
+#groundAlt .gm-row{display:grid;grid-template-columns:40px auto;align-items:center}
 #groundAlt .gm-row>span{font-size:10.5px;color:var(--ink-dim)}
-#groundAlt .band-buttons{display:flex;gap:3px;margin:0}
-#groundAlt .band-buttons button{flex:1;height:auto;padding:3px 0;font:11px var(--f-ui);white-space:nowrap;clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%)}
+#groundAlt .band-buttons{display:flex;gap:4px;margin:0}
+#groundAlt .band-buttons button{flex:none;width:48px;height:25px;padding:1px 4px;font:11px var(--f-ui);white-space:nowrap;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}
 #groundAlt .band-buttons button[aria-pressed="true"]{color:var(--void);background:var(--blue);font-weight:700}
 #groundAlt .gm-layers button[aria-pressed="true"]{background:var(--brass)}
 /* 選んだ隊の状態（前は左下のパネル）: 命令の帯の上に小さく */
@@ -791,10 +791,9 @@ body.inmenu #groundFlash{display:none!important}
 #groundStatus #groundBandStatus{min-height:0}
 #groundStatus .gs-supply small{color:var(--ink-dim)}
 /* 命令の帯の切り替えボタン（自動⇄命令・高度） */
-#groundCommandBar .command-toggle{display:block;flex:none;width:auto;min-width:56px;height:auto;padding:3px 10px;border:0;text-align:center;line-height:1.15;white-space:nowrap;cursor:pointer;
-  font:11px var(--f-ui);color:var(--void);background:var(--brass);clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%)}
-#groundCommandBar .command-toggle b{display:block;font-weight:700}
-#groundCommandBar .command-toggle small{display:block;font-size:9px;opacity:.75}
+#groundCommandBar .command-toggle{display:flex;flex:none;width:48px;height:25px;padding:1px 4px;border:0;align-items:center;justify-content:center;white-space:nowrap;cursor:pointer;
+  font:11px var(--f-ui);color:var(--void);background:var(--brass);clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}
+#groundCommandBar .command-toggle b{font-weight:700}
 #groundCommandBar .command-toggle.evade{background:#c9a86a}
 #groundCommandBar .command-toggle:hover:not(:disabled){background:#f0d49a;color:var(--void)}
 #groundCommandBar .command-toggle:disabled{opacity:.35;cursor:default}

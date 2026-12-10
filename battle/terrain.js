@@ -289,8 +289,27 @@ function groundRiverFactor(x,y,kind,includeBuilt=true){
 }
 // 町に実際に建てる数。地図のデータの count の0.8倍（建物が重なって見えたため。ユーザー 2026-11-16）
 const GROUND_TOWN_DENSITY=.8;function groundTownCount(spec){return Math.round(spec.count*GROUND_TOWN_DENSITY);}
+// 池は 1 km の升ごとに、外枠が重なるものだけを持つ（2026-12-10。バグダッドは池が多く、1歩に約18万回の内外判定をしていた。結果は前と同じ）
+const groundPondBins=new WeakMap(),GROUND_POND_CELL=1;
+function groundPondIndex(ponds){
+  let c=groundPondBins.get(ponds);
+  if(c&&c.n===ponds.length&&c.first===ponds[0])return c;
+  const bins=new Map(),P=1e-6;
+  for(const p of ponds){
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    for(const [x,y] of p){if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;}
+    for(let cy=Math.floor((minY-P)/GROUND_POND_CELL);cy<=Math.floor((maxY+P)/GROUND_POND_CELL);cy++)
+      for(let cx=Math.floor((minX-P)/GROUND_POND_CELL);cx<=Math.floor((maxX+P)/GROUND_POND_CELL);cx++){
+        const k=cy*100000+cx;let a=bins.get(k);if(!a)bins.set(k,a=[]);a.push(p);
+      }
+  }
+  c={n:ponds.length,first:ponds[0],bins};groundPondBins.set(ponds,c);return c;
+}
 function groundStandingWater(x,y,d=groundData()){
-  return groundInside(x,y,d.water.sea)||d.water.ponds.some(p=>groundInside(x,y,p));
+  if(groundInside(x,y,d.water.sea))return true;
+  const ponds=d.water.ponds;if(!ponds.length)return false;
+  const list=groundPondIndex(ponds).bins.get(Math.floor(y/GROUND_POND_CELL)*100000+Math.floor(x/GROUND_POND_CELL));
+  return !!list&&list.some(p=>groundInside(x,y,p));
 }
 function groundPass(x,y,kind='vehicle',includeBuilt=true){
   const d=groundData();
@@ -2730,34 +2749,61 @@ function groundDryLeg(ax,az,bx,bz){
   return true;
 }
 const groundPathGrids=new WeakMap();
+// 橋と浅瀬を川ごとに分けて覚える（2026-12-10。前は点ごとに盤の全部の橋・浅瀬を見ていた）。配列の差し替えと長さの変化で作り直す
+const groundCrossingsByRiver=new WeakMap();
+function groundCrossingsOf(list,river){
+  let c=groundCrossingsByRiver.get(list);
+  if(!c||c.n!==list.length){c={n:list.length,map:new Map()};for(const b of list){let a=c.map.get(b.river);if(!a)c.map.set(b.river,a=[]);a.push(b);}groundCrossingsByRiver.set(list,c);}
+  return c.map.get(river)||[];
+}
 function groundPathRiverBlocked(x,y,river,d,cell,bridgesOnly){
-  const r=groundRiverAt(x,y,river);
+  // 川の升の索引で、この川の近い線分だけを調べる（2026-12-10。前は点ごとに川の全線分を見ていた）。
+  // 升には最大幅まで届きうる線分が全部入るので、升にこの川がなければ届かない。あれば一番近い線分は升の中にある（groundRiverFactor と同じ）
+  const group=groundNearbyRivers(x,y,d.water.rivers).find(g=>g.river===river);
+  if(!group)return false;
+  const r=groundNearestRiverSegment(x,y,group);
   if(r.dist>=r.width/2+.12)return false;
-  const bridge=d.objects.bridges.some(b=>b.river===river.id&&Math.hypot(x-b.x,y-b.y)<.9)||groundBuiltBridgeAt(x,y,river.id);
-  const ford=!bridgesOnly&&d.objects.fords.some(f=>f.river===river.id&&Math.abs((x-f.x)*r.tx+(y-f.y)*r.ty)<=(f.widthKm+cell)/2&&Math.hypot(x-f.x,y-f.y)<r.width/2+cell);
+  const bridge=groundCrossingsOf(d.objects.bridges,river.id).some(b=>Math.hypot(x-b.x,y-b.y)<.9)||groundBuiltBridgeAt(x,y,river.id);
+  const ford=!bridgesOnly&&groundCrossingsOf(d.objects.fords,river.id).some(f=>Math.abs((x-f.x)*r.tx+(y-f.y)*r.ty)<=(f.widthKm+cell)/2&&Math.hypot(x-f.x,y-f.y)<r.width/2+cell);
   return !bridge&&!ford;
 }
 // 中心は従来と同じ座標で渡河判定を済ませる。中心以外は、川が届き得るセルだけ実座標を検査する。
 function groundPathRiverTable(d,rivers,bridgesOnly){
   const {cols,rows}=d.terrain,cell=d.meta.cellKm,table=new Uint8Array(cols*rows);
-  const mark=(minX,minY,maxX,maxY)=>{
-    const left=Math.max(0,Math.floor(minX/cell)),right=Math.min(cols-1,Math.floor(maxX/cell));
-    for(let y=Math.max(0,Math.floor(minY/cell));y<=Math.min(rows-1,Math.floor(maxY/cell));y++){
-      if(left<=right)table.fill(1,y*cols+left,y*cols+right+1);
-    }
-  };
+  // 升の中のどこかが川の線分から pad 以内に入りうる升だけに印（升の中心からの距離 ≤ pad＋升の半対角。2026-12-10: 前は線分の外枠で、斜めの川では升が多すぎた）
+  // 升ごとに届きうる川を覚え、中心以外の点はその川だけを調べる（結果は前と同じ）
+  const near=new Map(),half=cell*Math.SQRT1_2+1e-9;
   for(const box of rivers){
     const {points}=box.river,pad=box.pad;
     for(let i=1;i<points.length;i++){
-      const [ax,ay]=points[i-1],[bx,by]=points[i];
-      mark(Math.min(ax,bx)-pad,Math.min(ay,by)-pad,Math.max(ax,bx)+pad,Math.max(ay,by)+pad);
+      const [ax,ay]=points[i-1],[bx,by]=points[i],dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy,reach=pad+half;
+      const left=Math.max(0,Math.floor((Math.min(ax,bx)-pad)/cell)),right=Math.min(cols-1,Math.floor((Math.max(ax,bx)+pad)/cell));
+      for(let y=Math.max(0,Math.floor((Math.min(ay,by)-pad)/cell));y<=Math.min(rows-1,Math.floor((Math.max(ay,by)+pad)/cell));y++)for(let x=left;x<=right;x++){
+        const cx=(x+.5)*cell,cy=(y+.5)*cell,t=L2?Math.max(0,Math.min(1,((cx-ax)*dx+(cy-ay)*dy)/L2)):0;
+        if(Math.hypot(cx-ax-dx*t,cy-ay-dy*t)>reach)continue;
+        const k=y*cols+x;table[k]=1;let list=near.get(k);if(!list)near.set(k,list=[]);if(!list.includes(box))list.push(box);
+      }
     }
   }
+  table.near=near;
   for(let i=0;i<table.length;i++)if(table[i]){
     const x=(i%cols+.5)*cell,y=(Math.floor(i/cols)+.5)*cell;
     if(rivers.some(box=>groundPathWithin(x,y,box,box.pad)&&groundPathRiverBlocked(x,y,box.river,d,cell,bridgesOnly)))table[i]=2;
   }
   return table;
+}
+// 地形の配列の中身（数・文字・入れ子）を1つの数にまとめる。位置と順番も混ぜるので、点の移動・入れ替え・足し引きで変わる
+function groundPathChecksum(v){
+  let h=0,n=0;
+  const walk=x=>{
+    n++;
+    if(typeof x==='number'){h=(h*1.000003+x*(1+n%97*.013))%1e12;return;}
+    if(typeof x==='string'){for(let i=0;i<x.length;i++)h=(h*1.000003+x.charCodeAt(i)*(1+n%89*.011))%1e12;return;}
+    if(typeof x==='boolean'){h=(h*1.000003+(x?7:3))%1e12;return;}
+    if(Array.isArray(x)){h=(h+x.length*131)%1e12;for(const y of x)walk(y);return;}
+    if(x&&typeof x==='object'){for(const k in x){walk(k);walk(x[k]);}}
+  };
+  walk(v);return '#'+h.toFixed(6)+'/'+n;
 }
 function groundPathWithin(x,y,b,pad=0){return x>=b.minX-pad&&x<=b.maxX+pad&&y>=b.minY-pad&&y<=b.maxY+pad;}
 /* straight: 道路を速い道として選ばない（進撃の道。ユーザーの指示 2026-11-21「できるだけ最短ルート（直線ルート）」）。
@@ -2773,10 +2819,12 @@ function groundPath(from,to,kind='vehicle',dryOnly=false,straight=false,{bridges
   }
   // 所有・部隊位置はコストに関係しない。地形・道路・橋・規則の変更だけで格子を破棄する。
   // セル配列の内容も比較し、同じ配列への地形編集を次の探索で反映する。
-  const fingerprint=d.terrain.cells.join('|')+JSON.stringify([d.meta.widthKm,d.meta.heightKm,cell,cols,rows,d.display.board,d.water.sea,d.water.ponds,d.water.rivers,d.objects.roads,d.objects.bridges,d.objects.fords,rules.movement.marsh,rules.movement.river,rules.movement.roadFactor,rules.movement.road,rules.capture.roadWidthKm]);
+  // 2026-12-10: 前は毎回、水・道路・橋の座標ぜんぶを JSON にしていた（バグダッドでは文字列づくりが重い）。同じ配列の中の座標の書き換えも拾えるよう、数の合計（チェックサム）で見る
+  const refs=[d.display.board,d.water.sea,d.water.ponds,d.water.rivers,d.objects.roads,d.objects.bridges,d.objects.fords];
+  const fingerprint=d.terrain.cells.join('|')+groundPathChecksum(refs)+JSON.stringify([d.meta.widthKm,d.meta.heightKm,cell,cols,rows,rules.movement.marsh,rules.movement.river,rules.movement.roadFactor,rules.movement.road,rules.capture.roadWidthKm]);
   let gridCache=groundPathGrids.get(d);
-  if(!gridCache||gridCache.fingerprint!==fingerprint||gridCache.revision!==groundBridgeRevision){
-    gridCache={fingerprint,revision:groundBridgeRevision,profiles:new Map(),geometry:null};groundPathGrids.set(d,gridCache);groundRoadGeometry.delete(d);
+  if(!gridCache||gridCache.fingerprint!==fingerprint||gridCache.revision!==groundBridgeRevision||gridCache.refs.some((r,i)=>r!==refs[i])){
+    gridCache={fingerprint,refs,revision:groundBridgeRevision,profiles:new Map(),geometry:null};groundPathGrids.set(d,gridCache);groundRoadGeometry.delete(d);
   }
   const bounds=poly=>{let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(const [x,y] of poly){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}return {poly,minX,minY,maxX,maxY};};
   if(!gridCache.geometry){
@@ -2803,7 +2851,11 @@ function groundPath(from,to,kind='vehicle',dryOnly=false,straight=false,{bridges
   function riverFactor(x,y,centerIndex){
     if(centerIndex!==undefined)return riverTable[centerIndex]===2?crossingFactor:1;
     const col=Math.floor(x/cell),row=Math.floor(y/cell);
-    if(col>=0&&col<cols&&row>=0&&row<rows&&!riverTable[row*cols+col])return 1;
+    if(col>=0&&col<cols&&row>=0&&row<rows){
+      if(!riverTable[row*cols+col])return 1;
+      for(const box of riverTable.near.get(row*cols+col))if(groundPathWithin(x,y,box,box.pad)&&groundPathRiverBlocked(x,y,box.river,d,cell,bridgesOnly))return crossingFactor;
+      return 1;
+    }
     for(const box of rivers)if(groundPathWithin(x,y,box,box.pad)&&groundPathRiverBlocked(x,y,box.river,d,cell,bridgesOnly))return crossingFactor;
     return 1;
   }

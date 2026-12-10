@@ -133,7 +133,7 @@ dbgClasses();
    playerName: the hero's name for {player} in the lines (empty = ミナセ, user decision 2026-11-29)
    playerNameSet: the name was entered once on the boot screen before the first exercise (simBoot below) */
 const OKEY='wos.opt';
-const opt=window.WOS_OPT={story:false,playerName:'',playerNameSet:false,markSet:'A',groundMarks:'A',unitFmt:'both',grid:'sq'};
+const opt=window.WOS_OPT={graphics:'',story:false,playerName:'',playerNameSet:false,markSet:'A',groundMarks:'A',unitFmt:'both',grid:'sq'};
 try{ Object.assign(opt,JSON.parse(localStorage.getItem(OKEY)||'{}')); }catch(e){}
 function persistOpt(){ try{ localStorage.setItem(OKEY,JSON.stringify(opt)); }catch(e){} }
 
@@ -509,7 +509,7 @@ function renderTitle(){
 const mark=t=>`<span class="mk">${WOS_MARKS.svg(t,opt.markSet)}</span>`;
 function renderOpt(){
   const box=document.getElementById('optList');
-  const choices=(key,label,items)=>`<div class="optrow sepr"><b>${label}</b><span class="segc" role="radiogroup" aria-label="${label}">${items.map(([v,n])=>`<button role="radio" data-setting="${key}" data-value="${v}" aria-checked="${opt[key]===v}">${n}</button>`).join('')}</span></div>`;
+  const choices=(key,label,items,cur=opt[key])=>`<div class="optrow sepr"><b>${label}</b><span class="segc" role="radiogroup" aria-label="${label}">${items.map(([v,n])=>`<button role="radio" data-setting="${key}" data-value="${v}" aria-checked="${cur===v}">${n}</button>`).join('')}</span></div>`;
   box.innerHTML=`<div class="optrow"><b>ストーリー</b><label class="toggle sw"><input type="checkbox" data-opt="story" ${opt.story?'checked':''}> ${opt.story?'オン':'オフ'}</label></div>
     <p>作戦の前後の会話を出します。オフにすると会話をとばして、すぐ配置や結果へ進みます。</p>
     <div class="optrow sepr"><b>主人公の名前</b><input id="optName" type="text" maxlength="12" placeholder="ミナセ" value="${esc(opt.playerName||'')}" aria-label="主人公の名前"></div>
@@ -521,11 +521,17 @@ function renderOpt(){
     <p>編成画面・技術ツリー・戦闘画面の名札に出す艦種の印。</p><div class="plates">${SHIPS.map(s=>`<span class="np">${mark(s.id)} ${s.name}</span>`).join('')}</div>
     ${choices('groundMarks','地上の兵科記号',[['A','シルエット'],['B','NATO 兵科記号']])}
     <p>編成画面と戦闘画面の一覧・名札に出す地上の兵科の印。NATO 兵科記号では敵をひし形で出します。</p><div class="plates">${['infantry','heavyInfantry','commando','vehicle','artillery','guidedRocket','mobileAA','apc','engineer','supply','was','fighter'].map(k=>`<span class="np">${WOS_MARKS.ground(k,opt.groundMarks,false)} ${esc(GROUND.types()[k].name)}</span>`).join('')}</div>
+    ${choices('graphics','画質',[['std','標準'],['low','低']],opt.graphics||(typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT?'low':'std'))}
+    <p>低: 解像度・影・木や雨の数・霧などを下げて軽くします（試験用）。変えると画面を読み直します。はじめはスマホなら低、パソコンなら標準。</p>
     ${choices('grid','戦闘のグリッド',[['sq','四角'],['polar','円']])}
     <p>四角: 宙域いっぱいに四角の目盛り、選んだ艦隊のまわりに円の目盛り。円: その逆（宙域の中心から円の目盛り、選んだ艦隊のまわりに四角）。</p>`;
   box.querySelector('#optName').onchange=e=>{ opt.playerName=e.target.value.trim().slice(0,12); persistOpt(); };
   box.querySelector('[data-opt]').onchange=e=>{ opt.story=e.target.checked; persistOpt(); renderOpt(); };
-  box.querySelectorAll('[data-setting]').forEach(x=>x.onclick=()=>{opt[x.dataset.setting]=x.dataset.value; persistOpt(); renderOpt();});
+  box.querySelectorAll('[data-setting]').forEach(x=>x.onclick=()=>{
+    const before=opt[x.dataset.setting]; opt[x.dataset.setting]=x.dataset.value; persistOpt();
+    // 画質は起動のときに描き方を決めるので、変えたら読み直す（URL の ?light= があればそちらが先）
+    if(x.dataset.setting==='graphics'&&before!==x.dataset.value&&typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT!==(x.dataset.value==='low')){ location.reload(); return; }
+    renderOpt();});
 }
 /* the debug panel (bottom right of the title, folded at first) */
 let dbgOpen=false, dbgConfirm=false;
@@ -705,14 +711,19 @@ function renderTech(){
   /* the branch now: each ship class's stats as numbers (the final form is not shown) */
   const stage=ground?groundResearchStage(b):null;
   document.getElementById('trSum').innerHTML=ground
-    ?`<div class="trhead"><b>${esc(b.name)}</b></div>`+groundTechRows(b,stage)+
-      // 地形と移動の倍率（前は地上戦の左下の地形タブにあった表。ユーザー決定 2026-12-10 で戦闘の画面から外し、ここに置く）
-      `<details class="tr-terrain"><summary>地形と移動の倍率（地上戦）</summary><div class="gt-legend" id="techTerrain"></div></details>`
+    ?`<div class="trhead"><b>${esc(b.name)}</b><button type="button" id="techTerrainBtn" class="tr-terrain-btn" aria-haspopup="dialog">地形と移動の倍率</button></div>`+groundTechRows(b,stage)+
+      // 地形と移動の倍率（前は地上戦の左下の地形タブにあった表。ユーザー決定 2026-12-10 で戦闘の画面から外し、ここのボタンで開くポップアップに置く）
+      `<div class="tr-terrain" id="techTerrainPop" role="dialog" aria-label="地形と移動の倍率（地上戦）" hidden><div class="trt-head"><b>地形と移動の倍率（地上戦）</b><button type="button" id="techTerrainClose" aria-label="閉じる">×</button></div><div class="gt-legend" id="techTerrain"></div></div>`
     :`<div class="trhead"><b>${esc(b.name)}</b><span>出撃上限 ${branchCap(b)}隻${b.id==='was'?`・強襲母艦 ${mascCap()}隻`:''}</span></div>`+
     b.types.map(t=>`<div class="trrow"><span class="tname">${SHIP[t].name}</span>${RATED.map(k=>`<i>${STAT_NAME[k]} <em>${num(SHIP[t][k]*statRate(b,k))}</em></i>`).join('')}</div>`).join('')+
     crafts(b).map(c=>{ const o=craftOwner(c)||b; return `<div class="trrow"><span class="tname">${D.crafts[c].name}</span>${o===b?CRAFT_STATS.map(k=>`<i>${CRAFT_NAME[k]} <em>${num2(D.crafts[c][k]*craftRate(b,c,k))}</em></i>`).join(''):`<i>機体の研究は${esc(o.name)}</i>`}`+
       `<i>出撃 <em>${craftOut(b,c)}</em>隊</i><i>補給 <em>${num(D.crafts[c].rearm/craftTurn(b))}</em>秒</i></div>`; }).join('');
   if(ground&&typeof groundMapBuildLegend==='function'){ try{ groundMapBuildLegend({terrain:{cells:['山岳']},objects:{fords:[1]}},document.getElementById('techTerrain')); }catch(e){ console.warn('地形の表',e); } }
+  if(ground){ const pop=document.getElementById('techTerrainPop'),btn=document.getElementById('techTerrainBtn');
+    const show=on=>{ pop.hidden=!on; btn.setAttribute('aria-expanded',on); };
+    btn.onclick=e=>{ e.stopPropagation(); show(pop.hidden); };
+    document.getElementById('techTerrainClose').onclick=()=>show(false);
+    pop.onclick=e=>e.stopPropagation(); }
   /* the web: nodes at (col,row), a curve from each requirement to the node */
   const R=21, PADX=80, PADY=10;
   const NODES=nodesOf(b), ROWS=[...new Set(NODES.map(n=>n.row))].sort((x,y)=>x-y);
@@ -2415,3 +2426,6 @@ window.WOS_MENU={ autoReturn:()=>dbg.autoReturn, setAutoReturn(value){dbg.autoRe
 render();
 {const groundPreview=new URLSearchParams(location.search).get('ground'),previewOps={exercise2:'groundExercise2',field150:'groundfield150',field300:'groundfield300'};if(previewOps[groundPreview])window.WOS.start({op:previewOps[groundPreview]});}
 })();
+/* 技術ツリーの「地形と移動の倍率」のポップアップ: 外を押すか Esc で閉じる */
+document.addEventListener('click',()=>{ const p=document.getElementById('techTerrainPop'); if(p&&!p.hidden){ p.hidden=true; document.getElementById('techTerrainBtn')?.setAttribute('aria-expanded',false); } });
+document.addEventListener('keydown',e=>{ const p=document.getElementById('techTerrainPop'); if(e.key==='Escape'&&p&&!p.hidden&&p.offsetParent){ e.stopImmediatePropagation(); e.preventDefault(); p.hidden=true; document.getElementById('techTerrainBtn')?.setAttribute('aria-expanded',false); } },true);

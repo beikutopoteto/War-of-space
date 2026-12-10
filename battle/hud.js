@@ -110,7 +110,8 @@ function order(f,o){
       if(npcIssuing&&o.type==='move')o.groundSupplyNpcMove=true;
       if(!npcIssuing)f.groundSupplyRetreat=null;
     }
-    if(o.type==='attack')f.groundChaseT=0;
+    // NPC が同じ相手への攻撃を出し直したときは、引いた道と引き直しの待ちを引き継ぐ（2026-12-10。毎回0に戻して経路探索が重かった）
+    if(o.type==='attack'){const prev=f.order;if(npcIssuing&&prev?.type==='attack'&&prev.target===o.target&&prev.path)o.path=prev.path;else f.groundChaseT=0;}
   }
   dropArrow(f.arrow); f.arrow=null; f.order=o; if(o.type==='attack') f.strike=o.target; /* a carrier's craft keep this target until it falls or another attack is ordered (sim.js) */
   if(o.type==='move') o.path=op.ground?(o.groundPreparedPath?.bridgeRevision===groundBridgeRevision&&o.groundPreparedPath.s===0&&Math.hypot(o.groundPreparedPath.points[0].x-f.pos.x,o.groundPreparedPath.points[0].z-f.pos.z)<1e-6?o.groundPreparedPath:groundMovePath(f.pos,[...(o.via||[]),o.dest],groundMoveKind(f),!!o.groundAdvance)):makePath(f.pos,[...(o.via||[]),o.dest]);

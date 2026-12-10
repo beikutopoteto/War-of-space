@@ -23,6 +23,8 @@ const WOS_LIGHT = (() => {
   const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('light') : null;
   if (q === '1') return true;
   if (q === '0') return false;
+  // オプションの「画質」（ユーザー指示 2026-12-10）: 低 = この軽量表示、標準 = 今の描画。選んでいなければ端末で自動
+  try { const g = JSON.parse(localStorage.getItem('wos.opt') || '{}').graphics; if (g === 'low') return true; if (g === 'std') return false; } catch (e) {}
   const touch = typeof matchMedia === 'function'
     ? (matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches))
     : false;
