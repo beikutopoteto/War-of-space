@@ -2749,11 +2749,22 @@ function groundDryLeg(ax,az,bx,bz){
   return true;
 }
 const groundPathGrids=new WeakMap();
+// 橋と浅瀬を川ごとに分けて覚える（2026-12-10。前は点ごとに盤の全部の橋・浅瀬を見ていた）。配列の差し替えと長さの変化で作り直す
+const groundCrossingsByRiver=new WeakMap();
+function groundCrossingsOf(list,river){
+  let c=groundCrossingsByRiver.get(list);
+  if(!c||c.n!==list.length){c={n:list.length,map:new Map()};for(const b of list){let a=c.map.get(b.river);if(!a)c.map.set(b.river,a=[]);a.push(b);}groundCrossingsByRiver.set(list,c);}
+  return c.map.get(river)||[];
+}
 function groundPathRiverBlocked(x,y,river,d,cell,bridgesOnly){
-  const r=groundRiverAt(x,y,river);
+  // 川の升の索引で、この川の近い線分だけを調べる（2026-12-10。前は点ごとに川の全線分を見ていた）。
+  // 升には最大幅まで届きうる線分が全部入るので、升にこの川がなければ届かない。あれば一番近い線分は升の中にある（groundRiverFactor と同じ）
+  const group=groundNearbyRivers(x,y,d.water.rivers).find(g=>g.river===river);
+  if(!group)return false;
+  const r=groundNearestRiverSegment(x,y,group);
   if(r.dist>=r.width/2+.12)return false;
-  const bridge=d.objects.bridges.some(b=>b.river===river.id&&Math.hypot(x-b.x,y-b.y)<.9)||groundBuiltBridgeAt(x,y,river.id);
-  const ford=!bridgesOnly&&d.objects.fords.some(f=>f.river===river.id&&Math.abs((x-f.x)*r.tx+(y-f.y)*r.ty)<=(f.widthKm+cell)/2&&Math.hypot(x-f.x,y-f.y)<r.width/2+cell);
+  const bridge=groundCrossingsOf(d.objects.bridges,river.id).some(b=>Math.hypot(x-b.x,y-b.y)<.9)||groundBuiltBridgeAt(x,y,river.id);
+  const ford=!bridgesOnly&&groundCrossingsOf(d.objects.fords,river.id).some(f=>Math.abs((x-f.x)*r.tx+(y-f.y)*r.ty)<=(f.widthKm+cell)/2&&Math.hypot(x-f.x,y-f.y)<r.width/2+cell);
   return !bridge&&!ford;
 }
 // 中心は従来と同じ座標で渡河判定を済ませる。中心以外は、川が届き得るセルだけ実座標を検査する。
