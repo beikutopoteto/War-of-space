@@ -35,7 +35,10 @@ window.WOS_LIGHT = WOS_LIGHT;
 
 /* ---------- renderer / scene ---------- */
 const stage = document.getElementById('stage');
-const renderer = new THREE.WebGLRenderer({antialias:true});
+const WOS_AA = (() => {
+  try { return JSON.parse(localStorage.getItem('wos.opt') || '{}').aa !== 'off'; } catch (e) { return true; }
+})();
+const renderer = new THREE.WebGLRenderer({antialias:WOS_AA});
 renderer.setPixelRatio(WOS_LIGHT ? 1 : Math.min(devicePixelRatio,2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
