@@ -1465,7 +1465,7 @@ function check(ok, label, detail = '') {
       { const pa = makePath(new THREE.Vector3(0, 0, 70), [new THREE.Vector3(0, 0, -70)]); let clear = 1e9;
         for (let i = 0; i <= 100; i++) { const q = pa.curve.getPointAt(i / 100); clear = Math.min(clear, q.length() - bodySurface(q, op.body.r)); }
         r.roundRock = clear > 2 && pa.pts.length === 1; }
-      { const E = fleets.find(f => f.name.includes('第14')), A = mine.find(f => !f.isCarrier), B = mine.find(f => !f.isCarrier && f !== A), keep = [E, A, B].map(f => [f.pos.clone(), f.fireTarget]);
+      { const E = fleets.find(f => f.name.includes('第14') && f.alive) || fleets.find(f => f.team === 1 && f.alive && !f.fixed), A = mine.find(f => !f.isCarrier && f.alive), B = mine.find(f => !f.isCarrier && f.alive && f !== A), /* 配置の場面をやめたので（2026-12-11）時計が早く動き出す。生きている隊で確かめる */ keep = [E, A, B].map(f => [f.pos.clone(), f.fireTarget]);
         E.pos.set(60, 0, 95); A.pos.set(60 - A.range * .6, 0, 95); B.pos.set(60 + B.range * .5, B.range * .3, 95); A.fireTarget = E; B.fireTarget = E; pincers();
         r.pinch = E.pinchN === 2 && E.pinch === .8; pinchMarks(E, proj(E.pos), false); r.pinchMarks = !!E.pzEl && !E.pzEl.hidden && E.pzEl.textContent === '×0.8' && E.pzEl.querySelectorAll('.pz-v').length === 2;
         B.fireTarget = null; pincers(); pinchMarks(E, proj(E.pos), false); r.pinchOff = E.pinch === 1 && !!E.pzEl && E.pzEl.hidden;
