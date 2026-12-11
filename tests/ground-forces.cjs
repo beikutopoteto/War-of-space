@@ -240,7 +240,7 @@ async function checkGroundSupplyLimit(page,check){
     check(await page.evaluate(()=>{
       setSpeed(0);
       const companies=fleets.filter(f=>f.team===0&&f.companyId?.startsWith('test'));
-      return companies.reduce((n,f)=>n+f.groundPlatoons,0)===65&&companies[0].groundSupply===50&&!document.getElementById('deployGo').disabled;
+      return companies.reduce((n,f)=>n+f.groundPlatoons,0)===65&&companies[0].groundSupply===50&&!deploying;
     }),'地上出撃上限: 65小隊を切り捨てず、補給・士気の下げ幅は最大50%');
   }finally{
     await page.evaluate(entries=>{
