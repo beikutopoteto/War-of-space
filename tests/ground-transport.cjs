@@ -69,6 +69,34 @@ function transportCases(){
     // 工兵撃破は直接同地点から行う。
     enemyTank.pos.copy(engineer.pos);groundUpdateSight();damage(engineer,engineer.hpPool,enemyTank);
     check('工兵の撃破で未完成の架橋を片付ける',!engineer.alive&&!groundBridges.length);
+    // 作戦データの橋（op.groundBridges）と台本の bridge / bridgeDown（2026-12-11）。
+    const plainOp=op;op={...op,groundBridges:[{id:'B',at:[plan.x,plan.y],hp:60}]};groundTransportReset();
+    const opBridge=groundBridges.find(b=>b.id==='B');
+    check('作戦の橋を reset で完成済み・自軍の橋として登録',!!opBridge&&opBridge.complete&&opBridge.team===0&&opBridge.hp===60&&opBridge.banks.length===2&&groundBridgeRevision===1&&groundPass(opBridge.x,opBridge.y,'vehicle'));
+    groundScriptApply({bridgeDown:'B'});
+    check('bridgeDown で作戦の橋が消え経路の版が増える',!groundBridges.length&&groundBridgeRevision===2&&!groundPass(opBridge.x,opBridge.y,'vehicle'));
+    op=plainOp;groundTransportReset();
+    check('groundBridges の無い作戦では橋を置かない',!groundBridges.length&&groundBridgeRevision===0);
+    const redEng=unit('engineer',plan.banks[1].x/4+24,18-plan.banks[1].z/4,1);redEng.name='敵工兵中隊';
+    const farGun=unit('artillery',plan.x-3.5,plan.y);farGun.dmg=10;fleets=[redEng,farGun];
+    check('工兵が見つからなければ何もしない',!groundScriptApply({bridge:{team:1,id:'hBridge',at:[plan.x,plan.y],buildSec:60,builder:'いない中隊'}})&&!groundBridges.length);
+    groundScriptApply({bridge:{team:1,id:'hBridge',at:[plan.x,plan.y],buildSec:60,builder:'敵工兵中隊'}});
+    const hb=groundBridges.find(b=>b.id==='hBridge');tick(.05);tick(30);
+    check('台本の仮橋を指定の工兵が buildSec かけて架ける',!!hb&&hb.scripted&&hb.team===1&&redEng.groundBuilding&&!hb.complete&&Math.abs(hb.progress-30)<.06);
+    const s1=groundStrikeLaunch(farGun,hb.pos);tick(s1.left);
+    check('架けている途中の台本の橋に地点攻撃が当たり hp が減る',groundBridges.includes(hb)&&hb.hp<hb.maxHp&&redEng.alive);
+    farGun.dmg=1e4;farGun.groundStrikeCooldown=0;const s2=groundStrikeLaunch(farGun,hb.pos);tick(s2.left);
+    check('途中の橋の hp が0で中止',!groundBridges.includes(hb)&&!redEng.groundBuilding&&groundBridgeRevision===0);
+    redEng.alive&&(redEng.hpPool=redEng.groundMaxHp);
+    if(redEng.alive){
+      farGun.dmg=10;groundScriptApply({bridge:{team:1,id:'hBridge',at:[plan.x,plan.y],buildSec:60,builder:'敵工兵中隊'}});tick(.05);tick(5);
+      const hb2=groundBridges.find(b=>b.id==='hBridge'),killer=unit('vehicle',plan.banks[1].x/4+24,18-plan.banks[1].z/4,0);fleets.push(killer);if(typeof TEAM_NAME==='undefined')globalThis.TEAM_NAME=['自軍','敵軍'];groundUpdateSight();damage(redEng,redEng.hpPool,killer);
+      check('架けている工兵を倒すと台本の仮橋を中止',!!hb2&&!redEng.alive&&!groundBridges.includes(hb2));
+    }else check('架けている工兵を倒すと台本の仮橋を中止（前の砲撃で工兵が倒れた）',false);
+    const blueEng=unit('engineer',plan.banks[0].x/4+24,18-plan.banks[0].z/4);fleets=[blueEng,farGun];
+    const own=groundBridgeCommand([blueEng],groundPoint(plan.x,plan.y));tick(.05);tick(2);const hp0=own.hp;farGun.groundStrikeCooldown=0;const s3=groundStrikeLaunch(farGun,own.pos);tick(s3.left);
+    check('工兵の命令の途中の橋は従来どおり地点攻撃が当たらない',groundBridges.includes(own)&&own.hp===hp0);
+    groundBridgeRemove(own);fleets=[];
     for(const id of ['exercise2','baikonur2']){
       op={ground:id};groundTerrainId=null;
       const sections=groundBridgeNoGoSections();

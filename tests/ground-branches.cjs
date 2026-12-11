@@ -142,15 +142,16 @@ async function checkGroundBranches(page,check){
     // 大隊のタブの最初の中隊の行（2026-11-18 に中隊のページを消した）。
     await page.waitForSelector('[data-ground-kind]');
     const first=await page.getAttribute('[data-ground-kind]','data-ground-kind'),sel=`[data-ground-kind="${first}"]`;
-    check(await page.locator(sel+' option').count()===16,'残り兵科: 編成画面に16兵科');
-    // 研究で解放する3兵科は各系統の最初の段を1つ終えると編成で選べるようになる（2026-12-06）
+    // 物語で解放する2兵科（陸戦型 W.A.S.・広域戦略支援航空機）は未解放時は選択肢に出ないため、初期は14兵科
+    check(await page.locator(sel+' option').count()===14,'残り兵科: 編成画面に初期14兵科');
+    // 研究で解放する3兵科は各系統の専用の解放升を研究すると編成で選べるようになる（2026-12-11）
     const lockedBefore=await page.evaluate(s=>['commando','guidedRocket','mechanicalAssault'].every(k=>document.querySelector(`${s} option[value="${k}"]`)?.disabled),sel);
     check(lockedBefore,'残り兵科: 研究前はコマンド・ロケット・機械化突撃兵を選べない');
-    // 先に初期解放の mobileAA を選んで保存データを確定させたうえで3系統の初段を研究済みにする
+    // 先に初期解放の mobileAA を選んで保存データを確定させたうえで3系統の兵科解放升を研究済みにする
     await page.selectOption(sel,'mobileAA');
     await page.evaluate(()=>{
       const s=JSON.parse(localStorage.getItem('wos.save.v1'));
-      s.prog=s.prog||{};s.prog.groundTech={...(s.prog.groundTech||{}),'ground-infantry':['pow1'],'ground-heavy-infantry':['hp1'],'ground-artillery':['pow1']};
+      s.prog=s.prog||{};s.prog.groundTech={...(s.prog.groundTech||{}),'ground-infantry':['hp1','hp2','unlockCommando'],'ground-heavy-infantry':['hp1','arm1','arm2','unlockMechAssault'],'ground-artillery':['pow1','rof1','hp1','mob1','rof2','volley1','volley2','unlockRocket']};
       localStorage.setItem('wos.save.v1',JSON.stringify(s));
     });
     await page.reload();await page.evaluate(()=>{WOS.openMenu();document.getElementById('forcesOrg').click();});await page.click('[data-org-force="ground"]');await page.waitForSelector(sel);

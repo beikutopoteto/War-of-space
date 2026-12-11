@@ -312,8 +312,8 @@ body.inmenu .hud,body.inmenu #labels,body.inmenu #cursorAlt,body.inmenu #talk,bo
 .det .ch{font-size:14px;letter-spacing:.2em;color:var(--blue)}
 #menu .det h3{font-size:28px;font-weight:500;letter-spacing:.12em;margin:5px 0}.det .when{font:13px var(--f-num);color:var(--brass)}
 .det p{font-size:15px;line-height:1.7;margin:8px 0}.det .thr{color:var(--ink-dim);font-size:14px}
-.det-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;font-size:14px;color:var(--ink-dim)}.det-row b{color:var(--brass)}
-.det-buttons{display:flex;gap:8px}.det-buttons button{margin:0}.det .primary{background:var(--blue)}
+.det-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;font-size:14px;color:var(--ink-dim)}.det-row b{color:var(--brass)}
+.det-buttons{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto;max-width:100%}.det-buttons button{margin:0;white-space:nowrap;flex:1 0 auto}.det .primary{background:var(--blue)}
 .det-buttons .brief-btn{font-size:16px;font-weight:700;letter-spacing:.1em;padding:9px 20px;background:transparent;color:var(--blue);border:1px solid var(--blue)}
 .det-buttons .brief-btn:hover{background:rgba(127,200,255,.14)}
 .det details{font-size:14px;color:var(--ink-dim);max-height:230px;overflow:auto}.det summary{cursor:pointer;color:var(--blue)}.det .sgcard{padding:5px 10px}.det .empty{padding:4px 0;margin:0}

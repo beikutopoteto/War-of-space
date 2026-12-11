@@ -7,7 +7,7 @@ function nodeChecks(){
   const ctx=vm.createContext({console,THREE,window:{},document:{querySelectorAll:()=>[],getElementById:()=>({addEventListener(){}})},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)}});
   const run=s=>vm.runInContext(s,ctx),load=p=>run(read(p));
   ctx.WOS_DATA=ctx.window.WOS_DATA={};load('data/ships.js');
-  load('data/operations.js');load('data/ground-rules.js');load('data/terrain/exercise2.js');ctx.WOS_TERRAIN=ctx.window.WOS_TERRAIN;
+  load('data/operations.js');load('data/tech.js');load('data/ground-rules.js');load('data/terrain/exercise2.js');ctx.WOS_TERRAIN=ctx.window.WOS_TERRAIN;
   load('data/ground-org.js');ctx.G=ctx.window.WOS_GROUND_ORG;
   // 実際の defaults/load/migrate/persist を準備画面の DOM 初期化の直前まで読み込む。
   run(read('prep.js').split('/* ---------- debug switches')[0]+ '\nwindow.saveTest={defaults,migrate,load,persist,get:()=>save,set:s=>save=s};})();');
@@ -64,7 +64,7 @@ function nodeChecks(){
   run(prep.slice(prep.indexOf('const DATA_GROUND='),prep.indexOf('const dataEntries=')));
   run(prep.slice(prep.indexOf('const dataNum='),prep.indexOf('function spaceDataInfo(')));
   check(`(()=>{const html=groundArms(G.defaults().companies);return html.includes('小隊耐久 160・装甲 450/250/200・地上回避 25%・歩行 63 km/h');})()`);
-  check(`(()=>{const info=(side,height)=>groundDataInfo('was',{height,motion:'stop'},side);
+  check(`(()=>{const info=(side,height)=>groundDataInfo('was',{height,motion:'stop',team:side==='mars'?1:0},side);
     const stats=info=>info.move.map(s=>s.value).join(',');
     const weapons=info=>info.weapons.map(w=>w.slice(0,2).join('/')).join(',');
     const earth=info('earth','walk'),mars=info('mars','walk');
@@ -101,10 +101,11 @@ async function checkGroundOrg(page,check){
     await page.click('[data-org-force="space"]');
     const space=await page.evaluate(()=>JSON.parse(localStorage.getItem('wos.save.v1')).armies.length);
     check(await page.locator('#orgList [data-army]').count()===space,'地上編成: 宇宙軍の編集を保持');
-    // 研究で解放する兵科（commando / mechanicalAssault / guidedRocket）: 未研究では選べず、最初の段1つ研究で解放。既存保存データは消さない。
+    // 研究で解放する兵科（commando / mechanicalAssault / guidedRocket）: 専用の解放升を研究するまで選べない。陸戦型 W.A.S.・広域支援機は物語の旗（was / airSupport）まで選択肢に出さない。既存保存データは消さない。
     await page.evaluate(()=>{
       const s=JSON.parse(localStorage.getItem('wos.save.v1'));
-      s.prog=s.prog||{};s.prog.groundTech={};
+      s.prog=s.prog||{};s.prog.groundTech={'ground-infantry':['pow1'],'ground-heavy-infantry':['hp1'],'ground-artillery':['arm1']};
+      if(s.prog.flags){ delete s.prog.flags.was; delete s.prog.flags.airSupport; }
       // 旧保存データに commando が入っている場合でも消されないことを確認するため、空き枠のある別大隊で入れる
       s.groundOrg.companies.push({id:'gc_legacy',name:'旧コマンド中隊',kind:'commando',platoons:4});
       s.groundOrg.battalions.push({id:'gb_legacy',name:'旧編成確認大隊',companies:['gc_legacy']});
@@ -116,15 +117,17 @@ async function checkGroundOrg(page,check){
       const add=document.getElementById('groundAddCompany');
       const opt=(el,v)=>el?.querySelector(`option[value="${v}"]`);
       const locked=['commando','mechanicalAssault','guidedRocket'].every(k=>opt(add,k)?.disabled&&opt(add,k)?.textContent.includes('研究で解放'));
+      const hidden=['was','supportAircraft'].every(k=>!opt(add,k));
       const open=opt(add,'infantry')&&!opt(add,'infantry').disabled&&!opt(add,'infantry').textContent.includes('研究で解放');
       const legacy=document.querySelector('[data-ground-kind="gc_legacy"]');
       const kept=legacy&&legacy.value==='commando';
-      return {locked,open,kept};
+      return {locked,hidden,open,kept};
     });
-    check(lockState.locked&&lockState.open&&lockState.kept,'地上編成: 未研究の3兵科は「研究で解放」で選べず、旧保存の編成済み兵科は消えない');
+    check(lockState.locked&&lockState.hidden&&lockState.open&&lockState.kept,'地上編成: 未研究の3兵科は「研究で解放」、未解放のW.A.S.と広域支援機は選択肢に出ず、旧保存の編成済み兵科は消えない');
     await page.evaluate(()=>{
       const s=JSON.parse(localStorage.getItem('wos.save.v1'));
-      s.prog.groundTech={'ground-infantry':['pow1'],'ground-heavy-infantry':['hp1'],'ground-artillery':['arm1']};
+      s.prog.groundTech={'ground-infantry':['hp1','hp2','unlockCommando'],'ground-heavy-infantry':['hp1','arm1','arm2','unlockMechAssault'],'ground-artillery':['pow1','rof1','hp1','mob1','rof2','volley1','volley2','unlockRocket']};
+      s.prog.flags={...(s.prog.flags||{}),was:true,airSupport:true};
       localStorage.setItem('wos.save.v1',JSON.stringify(s));
     });
     await page.reload();await openOrg();
@@ -132,9 +135,9 @@ async function checkGroundOrg(page,check){
     const unlockedState=await page.evaluate(()=>{
       const add=document.getElementById('groundAddCompany');
       const opt=v=>add?.querySelector(`option[value="${v}"]`);
-      return ['commando','mechanicalAssault','guidedRocket'].every(k=>opt(k)&&!opt(k).disabled&&!opt(k).textContent.includes('研究で解放'));
+      return ['commando','mechanicalAssault','guidedRocket','was','supportAircraft'].every(k=>opt(k)&&!opt(k).disabled&&!opt(k).textContent.includes('解放'));
     });
-    check(unlockedState,'地上編成: 各系統の最初の段を1つ研究すると3兵科が選べるようになる');
+    check(unlockedState,'地上編成: 専用の解放升の研究で3兵科が、旗の解放でW.A.S.と広域支援機が選べるようになる');
     // テスト後の状態整理（gc_legacy / gb_legacy を外し、旅団タブに戻して元の編成確認へ進む）
     await page.evaluate(()=>{
       const s=JSON.parse(localStorage.getItem('wos.save.v1'));
