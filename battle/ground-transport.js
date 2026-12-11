@@ -241,12 +241,13 @@ function groundBuiltBridgeAt(x,y,river){
   return groundBridges.some(b=>b.complete&&b.hp>0&&b.river===river&&Math.abs((x-b.x)*b.tx+(y-b.y)*b.ty)<=b.laneHalfKm&&Math.abs(-(x-b.x)*b.ty+(y-b.y)*b.tx)<=b.halfSpanKm);
 }
 // includeBuilt は命令の従来の足場判定専用。表示は地形だけ（既定値）で作る。
-function groundBridgeTerrain(x,y,includeBuilt=false){
+// anyWidth は作戦データ・台本の橋用。工兵の川幅の上限を見ない（置く場所は作戦を作る側が決める）。
+function groundBridgeTerrain(x,y,includeBuilt=false,anyWidth=false){
   const d=WOS_TERRAIN[op.ground];
   if(!Number.isFinite(x)||!Number.isFinite(y)||!groundPass(x,y,'air'))return {reason:'盤の外には架けられない',kind:'outside'};
   const rivers=d.water.rivers.map(r=>groundRiverAt(x,y,r)).filter(r=>r.dist<=r.width/2+.12).sort((a,b)=>a.dist-b.dist),r=rivers[0];
   if(!r)return {reason:'川の地点を指定',kind:'none'};
-  if(r.width>d.water.engineerBridgeMaxWidthKm+1e-8)return {reason:`川幅 ${r.width.toFixed(2)} km：上限 ${d.water.engineerBridgeMaxWidthKm} km を超えるため架橋不可`,kind:'width'};
+  if(!anyWidth&&r.width>d.water.engineerBridgeMaxWidthKm+1e-8)return {reason:`川幅 ${r.width.toFixed(2)} km：上限 ${d.water.engineerBridgeMaxWidthKm} km を超えるため架橋不可`,kind:'width'};
   const rules=groundEngineeringRules(),halfSpanKm=r.width/2+rules.bankMarginKm+d.meta.cellKm;
   const banks=[-1,1].map(side=>groundPoint(r.x-side*r.ty*halfSpanKm,r.y+side*r.tx*halfSpanKm));
   const plan={...r,pos:groundPoint(r.x,r.y),banks,halfSpanKm,laneHalfKm:rules.laneHalfKm};
@@ -306,11 +307,49 @@ function groundBridgeRemove(b){
   if(b.complete)groundBridgeRevision++;
   groundBridgeDropVisual(b);groundBridges=groundBridges.filter(x=>x!==b);
 }
+// 架けている途中の橋に当たるのは台本で架ける橋（scripted）だけ。工兵の命令で架ける橋は今までどおり完成後だけ。
 function groundBridgeHit(s){
-  for(const b of [...groundBridges])if(b.complete&&groundDistanceTo(b,{pos:s.impact})<=s.radius){
+  for(const b of [...groundBridges])if((b.complete||b.scripted)&&groundDistanceTo(b,{pos:s.impact})<=s.radius){
     const falloff=groundStrikeFalloff(groundDistanceTo(b,{pos:s.impact}),s.radius);
     b.hp=Math.max(0,b.hp-s.dmg*falloff*groundStrikeDamageFactor('bridge'));if(!b.hp)groundBridgeRemove(b);
   }
+}
+function groundBridgeSeconds(b){return b.buildSec??groundEngineeringRules().seconds;}
+/* 作戦データの橋（op.groundBridges：{id,at:[xKm,yKm],hp,team,label}）。作戦の始めから完成済みで、工兵の橋と同じく
+   地点攻撃で壊れ、台本の {bridgeDown:'id'} でも落ちる。地形の静的な橋（objects.bridges）の無い所に置く前提 */
+function groundOpBridgePlan(at){
+  const plan=groundBridgeTerrain(at[0],at[1],false,true);
+  return ['outside','none'].includes(plan.kind)?null:plan;
+}
+function groundOpBridgesInit(){
+  if(!op?.ground||!op.groundBridges)return;
+  for(const spec of op.groundBridges){
+    const plan=groundOpBridgePlan(spec.at);
+    if(!plan){console.warn('op.groundBridges: 川の上ではない',spec);continue;}
+    const hp=spec.hp??groundEngineeringRules().hp;
+    groundBridges.push({...plan,id:spec.id,label:spec.label,opBridge:true,builder:null,team:spec.team??0,progress:groundEngineeringRules().seconds,complete:true,hp,maxHp:hp,visual:null});
+  }
+  if(groundBridges.length)groundBridgeRevision++;
+}
+// 台本 {bridgeDown:'id'}：その id の橋（完成・途中とも）を落とす
+function groundBridgeDown(id){
+  const list=groundBridges.filter(b=>b.id===id);list.forEach(groundBridgeRemove);return list.length>0;
+}
+/* 台本 {bridge:{team:1,id,at:[x,y],buildSec:60,builder:'中隊名かforce',hp}}：指定の工兵が岸へ行き buildSec かけて架ける。
+   途中で工兵が倒れるか別命令で中止（groundCancelWork）、途中の橋も地点攻撃で hp が減り 0 で中止。工兵が居なければ何もしない */
+function groundScriptBridge(spec){
+  if(groundBridges.some(b=>b.id===spec.id))return null;
+  const team=spec.team??1,ok=f=>f.team===team&&groundEngineer(f)&&!f.groundExited&&f.hpPool>0;
+  const plan=groundOpBridgePlan(spec.at);if(!plan)return null;
+  const named=fleets.filter(f=>ok(f)&&f.name===spec.builder),pool=named.length?named:fleets.filter(f=>ok(f)&&f.force!=null&&f.force===spec.builder);
+  const f=pool.sort((a,b)=>groundDistanceTo(a,plan)-groundDistanceTo(b,plan))[0];if(!f)return null;
+  let path=null;
+  for(const bank of plan.banks){const candidate=groundPath(f.pos,bank,groundMoveKind(f));if(candidate&&(!path||candidate.cost<path.cost))path=candidate;}
+  if(!path)return null;
+  groundCancelWork(f);groundClearOrders(f);
+  const hp=spec.hp??groundRulesFor(f).engineering.hp;
+  const b={...plan,id:spec.id,scripted:true,buildSec:spec.buildSec??groundEngineeringRules().seconds,builder:f,team,progress:0,complete:false,hp,maxHp:hp,visual:null};
+  groundBridges.push(b);f.order={type:'bridge',bridge:b,path};return b;
 }
 function groundTransportStep(dt){
   for(const f of fleets){
@@ -344,8 +383,8 @@ function groundTransportStep(dt){
       if(!groundBridges.includes(b)) {groundClearOrders(f);continue;}
       if(!f.groundBuilding&&o.path&&groundFollow(f,dt)){f.groundBuilding=true;f.fireTarget=null;}
       else if(f.groundBuilding&&!groundBridgeEnemy(b)){
-        b.progress=Math.min(groundEngineeringRules().seconds,b.progress+dt);
-        if(b.progress>=groundEngineeringRules().seconds-1e-8){b.complete=true;b.builder=null;f.groundBuilding=false;const queue=f.queue;groundClearOrders(f);f.queue=queue;groundBridgeRevision++;nextOrder(f);groundTransportMessage='仮設橋 完成（両軍通行可）';}
+        b.progress=Math.min(groundBridgeSeconds(b),b.progress+dt);
+        if(b.progress>=groundBridgeSeconds(b)-1e-8){b.complete=true;b.builder=null;f.groundBuilding=false;const queue=f.queue;groundClearOrders(f);f.queue=queue;groundBridgeRevision++;nextOrder(f);if(!b.scripted||b.team===0)groundTransportMessage='仮設橋 完成（両軍通行可）';}
       }
     }
   }
@@ -374,6 +413,7 @@ function groundTransportReset(){
   // 初回 reset は部隊を作る前にここへ来る。
   for(const f of fleets||[]){f.groundUnloading=null;groundLandingDropVisual(f);}
   groundBridges.forEach(groundBridgeDropVisual);groundBridges=[];groundBridgeRevision=0;groundWorkAiming=null;groundTransportMessage='';
+  groundOpBridgesInit();
 }
 function groundTransportDraw(){
   if(!groundVisuals)return;
@@ -397,9 +437,9 @@ function groundTransportDraw(){
     const {deck,el}=b.visual,visible=b.team===0||groundPointSeenBy(0,b.pos),at=proj(b.pos.clone().add(new THREE.Vector3(0,1,0)));
     deck.visible=b.complete;el.hidden=!visible||at.z>1;el.style.color=b.team===0?'#8bdfff':'#ff998b';
     el.style.transform=`translate(${at.x}px,${at.y}px) translate(-50%,-100%)`;
-    el.querySelector('b').textContent=b.complete?'仮設橋（両軍通行可）':b.builder.groundBuilding?'架橋中':'架橋：川岸へ移動中';
+    el.querySelector('b').textContent=b.complete?(b.label??'仮設橋（両軍通行可）'):b.builder.groundBuilding?'架橋中':'架橋：川岸へ移動中';
     const maxHp=b.maxHp??groundEngineeringRules().hp;
-    el.querySelector('small').textContent=b.complete?`耐久 ${Number(b.hp.toFixed(2))} / ${Number(maxHp.toFixed(2))}`:`${b.progress.toFixed(1)} / ${groundEngineeringRules().seconds}秒${groundBridgeEnemy(b)?' / 敵接近・停止':''}`;
-    el.querySelector('i').style.width=`${100*(b.complete?b.hp/maxHp:b.progress/groundEngineeringRules().seconds)}%`;
+    el.querySelector('small').textContent=b.complete?`耐久 ${Number(b.hp.toFixed(2))} / ${Number(maxHp.toFixed(2))}`:`${b.progress.toFixed(1)} / ${groundBridgeSeconds(b)}秒${groundBridgeEnemy(b)?' / 敵接近・停止':''}`;
+    el.querySelector('i').style.width=`${100*(b.complete?b.hp/maxHp:b.progress/groundBridgeSeconds(b))}%`;
   }
 }
