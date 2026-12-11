@@ -2423,6 +2423,7 @@ function groundBodyPositions(f){
   if(c){
     c.x=f.pos.x;c.y=f.pos.y;c.z=f.pos.z;c.band=f.band;c.t=gameSec;c.spec=spec;c.centered=centered;c.flying=flying;
     c.flightState=flightState;c.flight=flight;c.track=T;c.ht=T?.t;c.positions=positions;c.yaws=yaws;c.air=undefined;
+    c.rev=(c.rev||0)+1; // 同じ入れ物を書き換えたので、入れ物の同一性で見ている射線の再利用（groundBodyTarget）を無効にする
     return c;
   }
   return f.groundBodyGeometry={x:f.pos.x,y:f.pos.y,z:f.pos.z,band:f.band,t:gameSec,spec,centered,flying,flightState,flight,track:T,ht:T?.t,positions,yaws};
@@ -2479,7 +2480,7 @@ function groundBodyTarget(f,i,t,range,aa=false,assignedPair=null){
   const duel=!!(fromGeometry.flight&&toGeometry.flight),pair=i>>1;
   const leader=2*pair,aimFrom=duel?(f.bodies[leader].alive?leader:leader+1):i;
   const locked=duel?pairTargets[pair]:undefined;
-  const old=rows[i];if(old&&old.time===gameSec&&old.from===fromGeometry&&old.to===toGeometry&&old.mask===mask&&old.range===range&&
+  const old=rows[i];if(old&&old.time===gameSec&&old.from===fromGeometry&&old.to===toGeometry&&old.fromRev===fromGeometry.rev&&old.toRev===toGeometry.rev&&old.mask===mask&&old.range===range&&
     old.aimFrom===aimFrom&&old.buildings===groundBuildings&&old.aa===aa&&old.assignedPair===assignedPair)return old.hit;
   const flight=!!(fromGeometry.flight||toGeometry.flight);
   let best=locked!==undefined&&(assignedPair===null||(locked>>1)===assignedPair)&&t.bodies[locked]?.alive&&
@@ -2506,7 +2507,7 @@ function groundBodyTarget(f,i,t,range,aa=false,assignedPair=null){
   if(best>=0&&!hit)hit=groundBodyShot(f,i,t,best,range,fromGeometry,toGeometry,aa);
   // 組で1機を狙い、撃墜まで維持する。射程・射線は撃つ機体ごとに確かめる。
   if(duel&&hit)pairTargets[pair]=best;
-  rows[i]={time:gameSec,from:fromGeometry,to:toGeometry,mask,range,aimFrom,buildings:groundBuildings,aa,assignedPair,hit};return hit;
+  rows[i]={time:gameSec,from:fromGeometry,to:toGeometry,fromRev:fromGeometry.rev,toRev:toGeometry.rev,mask,range,aimFrom,buildings:groundBuildings,aa,assignedPair,hit};return hit;
 }
 function groundBodyInRange(f,t,range,aa=false){
   return f.bodies?f.bodies.some((b,i)=>b.alive&&groundBodyTarget(f,i,t,range,aa)):!!groundBodyTarget(f,0,t,range,aa);

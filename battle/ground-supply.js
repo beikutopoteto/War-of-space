@@ -263,8 +263,9 @@ function groundSupplyRefresh(seed=false){
     groundSupplySeedRoads(net);
   }
   const key=groundSites.map(s=>s.owner+':'+!!s.supplyContested).join('|')+'/'+net.edges.map(e=>e.owner+':'+e.contested).join('|')+'/'+groundBridgeRevision;
-  if(net.key===key)return;net.key=key;
-  const reopen=!seed&&net.openRev!==groundBridgeRevision;
+  if(net.key===key)return;const forced=net.key==null;net.key=key;
+  // key を捨てたとき（地形の橋を差し替えた・作戦の開始など）は開通も引き直す
+  const reopen=!seed&&(forced||net.openRev!==groundBridgeRevision);
   if(reopen)net.openRev=groundBridgeRevision;
   net.nodes.forEach(n=>n.rates=[0,0]);net.edges.forEach(e=>{e.rates=[0,0];if(reopen)e.open=groundSupplyRoadOpen(e);});
   for(const team of [0,1]){
