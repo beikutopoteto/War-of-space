@@ -747,22 +747,15 @@ function check(ok, label, detail = '') {
     await shot('04-sortie');
     await page.keyboard.press('Enter');   // Enter decides the sortie (same as the 出撃 button)
     await page.waitForTimeout(1500);
-    /* the deploy step: the clock waits; an army group can be put anywhere inside the zone, then 作戦開始 */
+    /* 配置の場面はやめた（ユーザー決定 2026-12-11）: 出撃するとすぐ始まる。戦区軍を複数まとめて出撃できる */
     const dep = await page.evaluate(() => {
-      const r = { deploying, zone: deployZone.visible, panel: !document.getElementById('deploy').hidden, t0: gameSec };
-      const g = groups[0], fl = groupFlag(g), m = groupAlive(g), rel0 = m.map(f => f.pos.clone().sub(fl.pos));
-      selectGroup(g); const Z = zoneOf(); placeAt(new THREE.Vector3(Z.c.x + 500, 0, Z.c.z));
-      r.inside = Math.hypot(fl.pos.x - Z.c.x, fl.pos.z - Z.c.z) <= Z.r - 3.9;
-      r.kept = m.every((f, i) => f.pos.clone().sub(fl.pos).distanceTo(rel0[i]) < .01);
-      /* two army groups at once (the battle side of a sortie with several) */
+      const r = { deploying, panel: !document.getElementById('deploy').hidden };
       const c = lastCfg; reset({ ...c, group: null, groups: [{ name: 'A', sync: true, members: [0, 1], flag: 0 }, { name: 'B', sync: true, members: [2, 3, 4], flag: 2 }] });
       r.groups = groups.length; r.buttons = document.querySelectorAll('#roster .grpBtn').length; reset(c); startDeploy(); select(null);
+      r.after = deploying;
       return r; });
-    check(dep.deploying && dep.zone && dep.panel && dep.t0 === 0, '配置: 戦区軍で出撃すると、始まる前に配置の段階になる（時間は止まっている）', JSON.stringify(dep));
-    check(dep.inside && dep.kept, '配置: 選んだ戦区軍を範囲の中へ置ける（範囲の外を押しても中に収まり、軍の並びは崩れない）', JSON.stringify(dep));
+    check(!dep.deploying && !dep.panel && !dep.after, '出撃: 配置の場面なしで、すぐ作戦が始まる', JSON.stringify(dep));
     check(dep.groups === 2 && dep.buttons === 2, '出撃: 戦区軍を複数まとめて出撃できる', JSON.stringify(dep));
-    await page.click('#deployGo');
-    check(!(await page.evaluate(() => deploying)) && await page.isHidden('#deploy'), '配置: 「作戦開始」で時間が動き出す');
     const opName = await page.evaluate(() => op.name);
     check(await page.textContent('#bh') === opName, '出撃: 作戦概要', opName);
     /* F2 tabs operate independently; a folded briefing stays folded on a new event and only lights its tab (user 2026-11-15). */
@@ -1364,8 +1357,7 @@ function check(ok, label, detail = '') {
     const nTalk = await page.evaluate(() => talkFor(op.talk.before).map(l => l[1]));
     check(nTalk.some(t => t.includes('カワセミの機関士')), 'ナイル防衛線: 第2節でカワセミを助けていれば、出撃前の通信でカワセミの機関士のことが出る', nTalk.join(' / '));
     await page.click('#talkSkip').catch(() => {});
-    check(await page.evaluate(() => deploying), 'ナイル防衛線: 戦区軍で出撃するので、始まる前に配置できる');
-    await page.click('#deployGo');
+    check(!(await page.evaluate(() => deploying)), 'ナイル防衛線: 配置の場面なしで始まる');
     const n1 = await page.evaluate(() => {
       const al = fleets.filter(f => f.ally), mine = fleets.filter(f => f.team === 0 && !f.ward);
       const r = { op: op.id, station: !!(fortress.defend && fortress.team === 0 && fortress.alive), allies: al.length, mine: mine.length, group: groups[0] && groups[0].name,
@@ -1473,9 +1465,9 @@ function check(ok, label, detail = '') {
       { const pa = makePath(new THREE.Vector3(0, 0, 70), [new THREE.Vector3(0, 0, -70)]); let clear = 1e9;
         for (let i = 0; i <= 100; i++) { const q = pa.curve.getPointAt(i / 100); clear = Math.min(clear, q.length() - bodySurface(q, op.body.r)); }
         r.roundRock = clear > 2 && pa.pts.length === 1; }
-      { const E = fleets.find(f => f.name.includes('第14')), A = mine.find(f => !f.isCarrier), B = mine.find(f => !f.isCarrier && f !== A), keep = [E, A, B].map(f => [f.pos.clone(), f.fireTarget]);
+      { const E = fleets.find(f => f.name.includes('第14') && f.alive) || fleets.find(f => f.team === 1 && f.alive && !f.fixed), A = mine.find(f => !f.isCarrier && f.alive), B = mine.find(f => !f.isCarrier && f.alive && f !== A), /* 配置の場面をやめたので（2026-12-11）時計が早く動き出す。生きている隊で確かめる */ keep = [E, A, B].map(f => [f.pos.clone(), f.fireTarget]);
         E.pos.set(60, 0, 95); A.pos.set(60 - A.range * .6, 0, 95); B.pos.set(60 + B.range * .5, B.range * .3, 95); A.fireTarget = E; B.fireTarget = E; pincers();
-        r.pinch = E.pinchN === 2 && E.pinch === .8; pinchMarks(E, proj(E.pos), false); r.pinchMarks = !!E.pzEl && !E.pzEl.hidden && E.pzEl.textContent === '×0.8' && E.pzEl.querySelectorAll('.pz-v').length === 2;
+        r.pinch = E.pinchN === 2 && E.pinch === .8; pinchMarks(E, proj(E.pos), false); r.pinchMarks = !!E.pzEl && !E.pzEl.hidden && E.pzEl.textContent === '×0.8' && [...E.pzEl.querySelectorAll('.pz-v')].filter(c => !c.hidden).length === 2; /* 前に3方向から撃たれていると隠れた矢じりが残る */
         B.fireTarget = null; pincers(); pinchMarks(E, proj(E.pos), false); r.pinchOff = E.pinch === 1 && !!E.pzEl && E.pzEl.hidden;
         [E, A, B].forEach((f, i) => { f.pos.copy(keep[i][0]); f.fireTarget = keep[i][1]; }); pincers(); }
       /* behind a debris cloud: not seen, however close; inside one: not seen from outside; in the open: seen */

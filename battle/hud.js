@@ -289,18 +289,14 @@ const deployEl=document.getElementById('deploy');
 const deployZone=new THREE.Group(); deployZone.visible=false; scene.add(deployZone);
 function zoneOf(){ const Z=op.deployZone||{pos:op.deploy||[0,112],r:DEPLOY_R}; return {c:new THREE.Vector3(Z.pos[0],0,Z.pos[1]),r:Z.r}; }
 function startOp(){ deploying=false; deployZone.visible=false; deployEl.hidden=true; startTalk(talkFor(op.talk&&op.talk.before),startDeploy); }
+/* 2026-12-11（ユーザー決定）: 作戦を始める前の配置の場面はやめた。宇宙も地上も、会話のあとすぐ作戦データ（作戦説明）の位置から始める。
+   地上の演習の「補給を置く」手順だけは groundSupplyStartDeploy を直接呼んで配置の場面を使う（battle/ground-drill.js） */
 function startDeploy(){
-  if(op.ground){groundSupplyStartDeploy();return;}
-  if(!(lastCfg&&(lastCfg.groups||lastCfg.group))||op.forces==='fixed'||over) return;
-  deployEl.querySelector('p').textContent='戦区軍を選び、光る範囲の中をクリックすると、そこへ置けます。並べ終えたら作戦を始めます。';
-  deploying=true; const Z=zoneOf();
-  deployZone.clear();
-  const ring=new THREE.Mesh(new THREE.RingGeometry(Z.r-.5,Z.r,128),new THREE.MeshBasicMaterial({color:0x7fc8ff,transparent:true,opacity:.75,depthWrite:false,side:THREE.DoubleSide}));
-  const disc=new THREE.Mesh(new THREE.CircleGeometry(Z.r,96),new THREE.MeshBasicMaterial({color:0x7fc8ff,transparent:true,opacity:.07,depthWrite:false,side:THREE.DoubleSide}));
-  [ring,disc].forEach(m=>{ m.rotation.x=-Math.PI/2; deployZone.add(m); }); deployZone.position.set(Z.c.x,.15,Z.c.z); deployZone.visible=true;
-  deployEl.hidden=false; hideHint();
-  const g=groups.find(x=>groupAlive(x).length); if(g) setSel(groupAlive(g),g);
-  if(autoMode) endDeploy();   // the debug auto mode starts with the fleets where they stand
+  if(!op.ground||over) return;
+  const mine=fleets.filter(f=>f.team===0&&!f.ally&&!f.ward&&f.alive&&groundMoveKind(f)!=='air'&&f.groundKind!=='sea');
+  if(!mine.length) return;
+  const c=new THREE.Vector3(); mine.forEach(f=>c.add(f.pos)); c.multiplyScalar(1/mine.length);
+  if(!(typeof tutorialActive==="function"&&tutorialActive())) flyTo(c,new THREE.Vector3(0,1,.65),100);
 }
 function endDeploy(){ if(!deploying) return; deploying=false; deployZone.visible=false; deployEl.hidden=true; }
 document.getElementById('deployGo').addEventListener('click',endDeploy);
