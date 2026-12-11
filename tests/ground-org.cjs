@@ -7,7 +7,7 @@ function nodeChecks(){
   const ctx=vm.createContext({console,THREE,window:{},document:{querySelectorAll:()=>[],getElementById:()=>({addEventListener(){}})},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)}});
   const run=s=>vm.runInContext(s,ctx),load=p=>run(read(p));
   ctx.WOS_DATA=ctx.window.WOS_DATA={};load('data/ships.js');
-  load('data/operations.js');load('data/ground-rules.js');load('data/terrain/exercise2.js');ctx.WOS_TERRAIN=ctx.window.WOS_TERRAIN;
+  load('data/operations.js');load('data/tech.js');load('data/ground-rules.js');load('data/terrain/exercise2.js');ctx.WOS_TERRAIN=ctx.window.WOS_TERRAIN;
   load('data/ground-org.js');ctx.G=ctx.window.WOS_GROUND_ORG;
   // 実際の defaults/load/migrate/persist を準備画面の DOM 初期化の直前まで読み込む。
   run(read('prep.js').split('/* ---------- debug switches')[0]+ '\nwindow.saveTest={defaults,migrate,load,persist,get:()=>save,set:s=>save=s};})();');
@@ -64,7 +64,7 @@ function nodeChecks(){
   run(prep.slice(prep.indexOf('const DATA_GROUND='),prep.indexOf('const dataEntries=')));
   run(prep.slice(prep.indexOf('const dataNum='),prep.indexOf('function spaceDataInfo(')));
   check(`(()=>{const html=groundArms(G.defaults().companies);return html.includes('小隊耐久 160・装甲 450/250/200・地上回避 25%・歩行 63 km/h');})()`);
-  check(`(()=>{const info=(side,height)=>groundDataInfo('was',{height,motion:'stop'},side);
+  check(`(()=>{const info=(side,height)=>groundDataInfo('was',{height,motion:'stop',team:side==='mars'?1:0},side);
     const stats=info=>info.move.map(s=>s.value).join(',');
     const weapons=info=>info.weapons.map(w=>w.slice(0,2).join('/')).join(',');
     const earth=info('earth','walk'),mars=info('mars','walk');
