@@ -2066,7 +2066,7 @@ WOS_DATA.operations.push((()=>{
   const southApproach={path:[[47.3,-8],[47.3,0.6],[47.6,3.5],[45.2,5.8],[44.6,8.5]],kmPerSec:.18};
   const swApproach={path:[[-8,34.0],[2.0,34.0],[14.0,33.5],[22.2,33.1],[28.9,28.4],[33.8,24.1]],kmPerSec:.18};
   return {
-    id:'mesopotamia',hidden:true,chapter:'第二章 第2節',chapterTitle:'重力',requires:'gulfWar3',
+    id:'mesopotamia',chapter:'第二章 第2節',chapterTitle:'重力',requires:'gulfWar3',
     stage:0.15,ground:'baghdad',groundScale:'division',
     name:'オペレーション・メソポタミア',briefing:(typeof window!=='undefined'&&window.WOS_BRIEFING_DATA&&window.WOS_BRIEFING_DATA.mesopotamia)||null,place:{body:'地球'},date:'A.E. 45.09.24',start:'05:00',scale:'M',phase:'包囲反攻',reward:600,
     weather:[{at:1200,type:'rain'}],  // 翌 01:00 から雨（作戦開始からの分。ユーザー決定 2026-12-08）。夜は作戦の時計で自動に来る
