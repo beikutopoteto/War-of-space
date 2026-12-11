@@ -172,7 +172,7 @@ function resetGroundSpeed(){
   groundSampleLimited=false;
   speedActualEl.hidden=true;
 }
-function advanceGroundFrame(elapsed,deadline=performance.now()+GROUND_FRAME_BUDGET_MS){
+function advanceGroundFrame(elapsed,deadline=performance.now()+GROUND_FRAME_BUDGET_MS,saveDraw=true){
   // 描く回数を減らす倍速では、描いた長いフレームのぶんも取り戻せるよう1フレームに0.1秒まで進める
   const frameSpeed=speed,allowed=Math.min(speed>=GROUND_FAST_DRAW_SPEED?.1:.05,elapsed);
   groundStepRemainder+=allowed*frameSpeed;
@@ -181,9 +181,10 @@ function advanceGroundFrame(elapsed,deadline=performance.now()+GROUND_FRAME_BUDG
   while(groundStepRemainder+1e-9>=GROUND_STEP_SEC){
     if(performance.now()>=deadline){ groundStepRemainder=0; groundDrawStepEnd=-Infinity; limited=true; break; }
     groundStepRemainder=Math.max(0,groundStepRemainder-GROUND_STEP_SEC);
-    if(!groundRealtimeVisuals)groundSaveDrawStep();
+    if(saveDraw&&!groundRealtimeVisuals&&groundStepRemainder+1e-9<GROUND_STEP_SEC)groundSaveDrawStep();
     step(GROUND_STEP_SEC);
-    groundDrawStepEnd=gameSec;
+    if(saveDraw)groundDrawStepEnd=gameSec;
+    else{ groundDrawStep++; groundDrawStepEnd=-Infinity; }
     advanced+=GROUND_STEP_SEC;
     if(speed!==frameSpeed||over||talking){ resetGroundSpeed(); return advanced; }
   }
@@ -214,7 +215,7 @@ function frame(now){
   if(dt>0){
     if(op.ground){
       const ts=performance.now();
-      dt=advanceGroundFrame(elapsed,ts+(groundSkipping?GROUND_FAST_STEP_BUDGET_MS:GROUND_FRAME_BUDGET_MS));
+      dt=advanceGroundFrame(elapsed,ts+(groundSkipping?GROUND_FAST_STEP_BUDGET_MS:GROUND_FRAME_BUDGET_MS),!groundSkipping);
       groundStepCost=performance.now()-ts;
     }else step(dt);
   }

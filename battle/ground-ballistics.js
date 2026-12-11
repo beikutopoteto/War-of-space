@@ -2,12 +2,16 @@
    全て仮設定。敵・視界・命令・散布・groundStrikeInRangeは読まない（再帰を避ける）。 */
 const GROUND_BALLISTIC_PROFILE=Object.freeze({gravity:9.81,physicalSecondsPerGameSecond:10,
   muzzleHeightM:2,preferredAngle:Math.PI/4,maxMuzzle:900,rocketMaxMuzzle:1000,directSpeed:1500});
-// 仮: 同じ発射元と目標の隊の射線判定（通る・通らない）を使い回す時間（ゲーム秒）と移動上限（m）
-const GROUND_BALLISTIC_PAIR_TTL_SEC=0.25,GROUND_BALLISTIC_PAIR_MOVE_M=10;
+// 仮: 同じ発射元と目標の隊の射線判定（通る・通らない）を使い回す時間（ゲーム秒）と移動上限（m）。完全静止の組だけ長く使う。
+const GROUND_BALLISTIC_PAIR_TTL_SEC=.25,GROUND_BALLISTIC_PAIR_STATIC_TTL_SEC=1.0,GROUND_BALLISTIC_PAIR_MOVE_M=10;
 let groundBallisticCache=new WeakMap(),groundBallisticPairCache=new WeakMap(),groundBallisticBuildingIndex=null;
 function groundBallisticReset(){groundBallisticCache=new WeakMap();groundBallisticPairCache=new WeakMap();groundBallisticBuildingIndex=null;}
-function groundBallisticSameScene(a,b){return !!a&&!!b&&['data','terrain','heightSpec','cells','height','heights','buildings','board','analyticHeight','grid','e','scale'].every(k=>a[k]===b[k]);}
-function groundBallisticFinite(p){return !!p&&[p.x,p.y,p.z].every(Number.isFinite);}
+function groundBallisticSameScene(a,b){
+  return !!a&&!!b&&a.data===b.data&&a.terrain===b.terrain&&a.heightSpec===b.heightSpec&&a.cells===b.cells&&
+    a.height===b.height&&a.heights===b.heights&&a.buildings===b.buildings&&a.board===b.board&&
+    a.analyticHeight===b.analyticHeight&&a.grid===b.grid&&a.e===b.e&&a.scale===b.scale;
+}
+function groundBallisticFinite(p){return !!p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z);}
 function groundBallisticFail(reason){return {clear:false,reason,origin:null,target:null,impact:null,duration:0,physicalDuration:0,velocityMeters:null,collision:null};}
 // 非誘導の落下予測。入力・出力はm、時間は物理秒。段階7の投下位置ソルバーは別。
 function groundFreeFall(originMeters,velocityMeters,physicalSeconds){
@@ -69,25 +73,42 @@ function groundBallisticSlab(start,delta,min,max,interval){
 // 格子線を横切る全てのu。地表は描画格子、建物indexは従来4 world区画。
 function groundBallisticGridCuts(x,z,dx,dz,size=1,originX=0,originZ=0,stepZ=size){
   const cuts=[0,1];
-  for(const [start,delta,origin,step] of [[x,dx,originX,size],[z,dz,originZ,stepZ]]){
-    if(Math.abs(delta)<1e-12)continue;
-    const low=Math.min(start,start+delta),high=Math.max(start,start+delta);
-    for(let k=Math.floor((low-origin)/step)+1;origin+k*step<high;k++){const u=(origin+k*step-start)/delta;if(u>0&&u<1)cuts.push(u);}
+  if(Math.abs(dx)>=1e-12){
+    const low=dx>0?x:x+dx,high=dx>0?x+dx:x,inv=1/dx;
+    for(let k=Math.floor((low-originX)/size)+1,v=originX+k*size;v<high;k++,v=originX+k*size){
+      const u=(v-x)*inv;if(u>0&&u<1)cuts.push(u);
+    }
   }
-  return cuts.sort((a,b)=>a-b).filter((u,i,a)=>!i||u-a[i-1]>1e-12);
+  if(Math.abs(dz)>=1e-12){
+    const low=dz>0?z:z+dz,high=dz>0?z+dz:z,inv=1/dz;
+    for(let k=Math.floor((low-originZ)/stepZ)+1,v=originZ+k*stepZ;v<high;k++,v=originZ+k*stepZ){
+      const u=(v-z)*inv;if(u>0&&u<1)cuts.push(u);
+    }
+  }
+  cuts.sort((a,b)=>a-b);
+  let w=1;
+  for(let i=1;i<cuts.length;i++)if(cuts[i]-cuts[w-1]>1e-12)cuts[w++]=cuts[i];
+  cuts.length=w;
+  return cuts;
 }
 function groundBallisticBuildings(scene){
   let index=groundBallisticBuildingIndex;
   if(index&&index.source===scene.buildings&&index.height===scene.height&&index.heights===scene.heights&&index.terrain===scene.terrain&&index.data===scene.data&&index.e===scene.e&&index.scale===scene.scale)return index;
-  index={source:scene.buildings,height:scene.height,heights:scene.heights,terrain:scene.terrain,data:scene.data,e:scene.e,scale:scene.scale,bins:new Map()};
+  index={source:scene.buildings,height:scene.height,heights:scene.heights,terrain:scene.terrain,data:scene.data,e:scene.e,scale:scene.scale,bins:new Map(),nonTownBins:new Map(),maxTopM:-Infinity};
   for(const box of scene.buildings){
-    if(![box.minX,box.maxX,box.minZ,box.maxZ,box.bottom,box.top].every(Number.isFinite)||box.minX>box.maxX||box.minZ>box.maxZ||box.bottom>box.top)continue;
+    if(!Number.isFinite(box.minX)||!Number.isFinite(box.maxX)||!Number.isFinite(box.minZ)||!Number.isFinite(box.maxZ)||!Number.isFinite(box.bottom)||!Number.isFinite(box.top)||box.minX>box.maxX||box.minZ>box.maxZ||box.bottom>box.top)continue;
     const x=(box.minX+box.maxX)/2,z=(box.minZ+box.maxZ)/2,h=scene.height(x,z);
     // 仮: 描画の箱を中心地点の地表へ固定し、地表から上下端までの差は誇張しない。
     // 物理の建物寸法は未定。こうして得た定数bottomM/topMのAABBとの交差は厳密。
-    const physical={box,bottomM:h*scene.m/scene.e+(box.bottom-h)*scene.m,topM:h*scene.m/scene.e+(box.top-h)*scene.m};
-    for(let iz=Math.floor(box.minZ/4);iz<=Math.floor(box.maxZ/4);iz++)for(let ix=Math.floor(box.minX/4);ix<=Math.floor(box.maxX/4);ix++){
-      const key=ix+','+iz;if(!index.bins.has(key))index.bins.set(key,[]);index.bins.get(key).push(physical);
+    const topM=h*scene.m/scene.e+(box.top-h)*scene.m;
+    if(topM>index.maxTopM)index.maxTopM=topM;
+    const physical={box,bottomM:h*scene.m/scene.e+(box.bottom-h)*scene.m,topM};
+    const nonTown=box.settlement==null;
+    const z0=Math.floor(box.minZ/4),z1=Math.floor(box.maxZ/4),x0=Math.floor(box.minX/4),x1=Math.floor(box.maxX/4);
+    for(let iz=z0;iz<=z1;iz++)for(let ix=x0;ix<=x1;ix++){
+      const key=(ix+32768)*65536+(iz+32768);
+      let list=index.bins.get(key);if(!list){list=[];index.bins.set(key,list);}list.push(physical);
+      if(nonTown){let nlist=index.nonTownBins.get(key);if(!nlist){nlist=[];index.nonTownBins.set(key,nlist);}nlist.push(physical);}
     }
   }
   groundBallisticBuildingIndex=index;return index;
@@ -99,52 +120,148 @@ function groundBallisticTrace(s){
   const endpointEpsilon=1e-9,lo=endpointEpsilon,hi=1-endpointEpsilon;
   let first=null,reason=null;
   const accept=(u,why)=>{if(u!==null&&u>=lo&&u<=hi&&(first===null||u<first)){first=u;reason=why;}};
-  const height=(wx,wz)=>{const h=scene.height(wx,wz);return physical?h*scene.m/scene.e:h;};
-  const g=scene.grid,cuts=groundBallisticGridCuts(x,z,dx,dz,g.stepX,g.originX,g.originZ,g.stepZ),triangles=[];
-  for(let i=1;i<cuts.length;i++){
-    const from=cuts[i-1],to=cuts[i],mid=(from+to)/2,ix=Math.floor((x+dx*mid-g.originX)/g.stepX),iz=Math.floor((z+dz*mid-g.originZ)/g.stepZ),den=dx/g.stepX+dz/g.stepZ;
-    triangles.push(from);
-    if(Math.abs(den)>1e-12){const cross=(ix+iz+1-(x-g.originX)/g.stepX-(z-g.originZ)/g.stepZ)/den;if(cross>from+1e-12&&cross<to-1e-12)triangles.push(cross);}
-  }
-  triangles.push(1);
-  for(let i=1;i<triangles.length;i++){
-    const from=triangles[i-1],to=triangles[i];if(first!==null&&from>first)break;
-    const h0=height(x+dx*from,z+dz*from),h1=height(x+dx*to,z+dz*to);
-    if(!Number.isFinite(h0)||!Number.isFinite(h1))return {fraction:0,reason:'invalid-terrain'};
-    const slope=(h1-h0)/(to-from),left=Math.max(lo,from),right=Math.min(hi,to);
-    // 放物線と各三角形平面の差。最終地点だけの接地は衝突として拒否しない。
-    if(left<=right){
-      const qa=a,qb=b-slope,qc=c-h0+slope*from;
-      const value=u=>(qa*u+qb)*u+qc;
-      if(value(left)<-1e-7)accept(left,'terrain');
-      for(const root of groundBallisticRoots(qa,qb,qc))if(root>=left&&root<=right)accept(root,'terrain');
-      if(value(right)<-1e-7){const hit=groundBallisticBand(qa,qb,qc,left,right,-Infinity,0);accept(hit??right,'terrain');}
+  const hScale=physical?scene.m/scene.e:1,sceneHeight=scene.height;
+  const g=scene.grid,invStepX=1/g.stepX,invStepZ=1/g.stepZ;
+  const canBlockSkip=typeof groundSightBlockMax==='function'&&typeof groundSightHeightBase==='function'&&sceneHeight===groundSightHeightBase;
+  // 曲射(a<0)で高さ上限 ceiling を超える中間の安全区間 (u1, u2) を返す。null なら省略なし。
+  const highSkipSpan=ceiling=>{
+    if(!(a<-1e-12)||!Number.isFinite(ceiling))return null;
+    const cap=ceiling+1e-5*(1+Math.abs(ceiling)),disc=b*b-4*a*(c-cap);
+    if(disc<=0)return null;
+    const sq=Math.sqrt(disc),u1=(-b+sq)/(2*a),u2=(-b-sq)/(2*a);
+    return u2>u1+1e-6&&u1<hi&&u2>lo?[Math.max(0,u1),Math.min(1,u2)]:null;
+  };
+  let skipTerrain=false,terrainSkip=null;
+  if(canBlockSkip){
+    const minWX=dx>=0?x:x+dx,maxWX=dx>=0?x+dx:x,minWZ=dz>=0?z:z+dz,maxWZ=dz>=0?z+dz:z;
+    const gx0=(minWX-g.originX)*invStepX,gx1=(maxWX-g.originX)*invStepX;
+    const gz0=(minWZ-g.originZ)*invStepZ,gz1=(maxWZ-g.originZ)*invStepZ;
+    if(gx0>=0&&gx1<=g.segmentsX&&gz0>=0&&gz1<=g.segmentsZ){
+      const top=groundSightBlockMax(g,Math.floor(gx0)-1,Math.floor(gx1)+1,Math.floor(gz0)-1,Math.floor(gz1)+1)*hScale;
+      const yLo=(a*lo+b)*lo+c,yHi=(a*hi+b)*hi+c,minY=yLo<yHi?yLo:yHi;
+      if(minY>top+1e-6*(1+Math.abs(top)))skipTerrain=true;
+      else if(physical)terrainSkip=highSkipSpan(top);
     }
   }
-  const towns=groundTownZones(),sourceTowns=new Set(physical&&s.sourceGround?towns.filter(t=>groundInsideTown(s.origin,t)).map(t=>t.settlement):[]);
-  if(!physical)for(const town of towns){
-    if(groundInsideTown(s.target,town)||groundInsideTown(s.origin,town)&&s.origin.y<scene.height(x,z)+town.roof)continue;
-    accept(groundTownHit(s.origin,s.target,town),'building');
-  }
-  const index=groundBallisticBuildings(scene),candidates=new Set(),bins=groundBallisticGridCuts(x,z,dx,dz,4);
-  // DDAの区画と境界の両隣を調べる。箱全体・射線の矩形全体を毎回走査しない。
-  for(let i=0;i<bins.length;i++){
-    const u=i? (bins[i-1]+bins[i])/2:0,wx=x+dx*u,wz=z+dz*u,ix=Math.floor(wx/4),iz=Math.floor(wz/4);
-    for(let zz=iz-1;zz<=iz+1;zz++)for(let xx=ix-1;xx<=ix+1;xx++)for(const box of index.bins.get(xx+','+zz)||[])candidates.add(box);
-  }
-  const inside=(px,pz,box)=>px>=box.minX&&px<=box.maxX&&pz>=box.minZ&&pz<=box.maxZ;
-  for(const item of candidates){
-    const box=item.box,interval=[lo,first===null?hi:Math.min(hi,first)];
-    if(!physical&&box.settlement!=null)continue;
-    if(physical&&sourceTowns.has(box.settlement)){
-      // 地上からの曲射の上昇中だけ同じ町の建物を通す。
-      interval[0]=Math.max(interval[0],-b/(2*a));if(interval[0]>interval[1])continue;
+  if(!skipTerrain){
+    const den=dx*invStepX+dz*invStepZ,hasDiag=Math.abs(den)>1e-12;
+    const baseCell=(x-g.originX)*invStepX+(z-g.originZ)*invStepZ;
+    const traceTerrainRange=(uStart,uEnd)=>{
+      if(uEnd<=uStart+1e-12||(first!==null&&uStart>first))return true;
+      const sx=x+dx*uStart,sz=z+dz*uStart,sdx=dx*(uEnd-uStart),sdz=dz*(uEnd-uStart);
+      const localCuts=groundBallisticGridCuts(sx,sz,sdx,sdz,g.stepX,g.originX,g.originZ,g.stepZ);
+      const scale=uEnd-uStart,triangles=[];
+      for(let i=1;i<localCuts.length;i++){
+        const from=uStart+localCuts[i-1]*scale,to=uStart+localCuts[i]*scale;
+        triangles.push(from);
+        if(hasDiag){
+          const mid=(from+to)*.5,ix=Math.floor((x+dx*mid-g.originX)*invStepX),iz=Math.floor((z+dz*mid-g.originZ)*invStepZ);
+          const cross=(ix+iz+1-baseCell)/den;
+          if(cross>from+1e-12&&cross<to-1e-12)triangles.push(cross);
+        }
+      }
+      triangles.push(uEnd);
+      const CHUNK=16;
+      let prevH=NaN;
+      for(let i=1;i<triangles.length;i++){
+        if(first!==null&&triangles[i-1]>first)break;
+        if(canBlockSkip&&(i-1)%CHUNK===0){
+          const iEnd=i-1+CHUNK<triangles.length?i-1+CHUNK:triangles.length-1;
+          const u0=triangles[i-1],u1=triangles[iEnd];
+          const wx0=x+dx*u0,wx1=x+dx*u1,wz0=z+dz*u0,wz1=z+dz*u1;
+          const gx0=((wx0<wx1?wx0:wx1)-g.originX)*invStepX,gx1=((wx0>wx1?wx0:wx1)-g.originX)*invStepX;
+          const gz0=((wz0<wz1?wz0:wz1)-g.originZ)*invStepZ,gz1=((wz0>wz1?wz0:wz1)-g.originZ)*invStepZ;
+          if(gx0>=0&&gx1<=g.segmentsX&&gz0>=0&&gz1<=g.segmentsZ){
+            const y0=(a*u0+b)*u0+c,y1=(a*u1+b)*u1+c,minY=y0<y1?y0:y1;
+            const top=groundSightBlockMax(g,Math.floor(gx0)-1,Math.floor(gx1)+1,Math.floor(gz0)-1,Math.floor(gz1)+1)*hScale;
+            if(minY>top+1e-6*(1+Math.abs(top))){i=iEnd;prevH=NaN;continue;}
+          }
+        }
+        const from=triangles[i-1],to=triangles[i];
+        const h0=Number.isNaN(prevH)?sceneHeight(x+dx*from,z+dz*from)*hScale:prevH;
+        if(!Number.isFinite(h0))return false;
+        const h1=sceneHeight(x+dx*to,z+dz*to)*hScale;
+        if(!Number.isFinite(h1))return false;
+        prevH=h1;
+        const left=from>lo?from:lo,right=to<hi?to:hi;
+        // 放物線と各三角形平面の差。qa <= 0 で凹関数なので両端とも正なら区間内に根はない。
+        if(left<=right){
+          const slope=(h1-h0)/(to-from),qa=a,qb=b-slope,qc=c-h0+slope*from;
+          const vLeft=(qa*left+qb)*left+qc,vRight=(qa*right+qb)*right+qc;
+          if(vLeft<=1e-12||vRight<=1e-12){
+            if(vLeft<-1e-7)accept(left,'terrain');
+            const roots=groundBallisticRoots(qa,qb,qc);
+            for(let r=0;r<roots.length;r++){const root=roots[r];if(root>=left&&root<=right)accept(root,'terrain');}
+            if(vRight<-1e-7){const hit=groundBallisticBand(qa,qb,qc,left,right,-Infinity,0);accept(hit??right,'terrain');}
+          }
+        }
+      }
+      return true;
+    };
+    if(terrainSkip){
+      if(!traceTerrainRange(0,terrainSkip[0])||!traceTerrainRange(terrainSkip[1],1))return {fraction:0,reason:'invalid-terrain'};
+    }else{
+      if(!traceTerrainRange(0,1))return {fraction:0,reason:'invalid-terrain'};
     }
-    // 立てこもる（ユーザー決定 2026-11-14）: 撃つ隊が中にいる建物（屋根より低い）と、直射で狙う点が中にある建物は遮らない。
-    // 曲射・爆弾は今どおり狙う点の屋根に当たる。上空の機体は自分の真下の建物を無視しない。
-    if(inside(x,z,box)&&c<(physical?item.topM:box.top)||!physical&&inside(s.target.x,s.target.z,box))continue;
-    if(!groundBallisticSlab(x,dx,box.minX,box.maxX,interval)||!groundBallisticSlab(z,dz,box.minZ,box.maxZ,interval))continue;
-    accept(groundBallisticBand(a,b,c,interval[0],interval[1],physical?item.bottomM:box.bottom,physical?item.topM:box.top),'building');
+  }
+  const towns=groundTownZones();
+  let sourceTowns=null;
+  if(physical&&s.sourceGround){
+    for(let i=0;i<towns.length;i++){
+      if(groundInsideTown(s.origin,towns[i])){if(!sourceTowns)sourceTowns=new Set();sourceTowns.add(towns[i].settlement);}
+    }
+  }else if(!physical){
+    let originH=NaN;
+    for(let i=0;i<towns.length;i++){
+      const town=towns[i];
+      if(groundInsideTown(s.target,town))continue;
+      if(groundInsideTown(s.origin,town)){
+        if(Number.isNaN(originH))originH=sceneHeight(x,z);
+        if(s.origin.y<originH+town.roof)continue;
+      }
+      accept(groundTownHit(s.origin,s.target,town),'building');
+    }
+  }
+  const index=groundBallisticBuildings(scene),binsMap=physical?index.bins:index.nonTownBins;
+  if(binsMap.size){
+    const candidates=new Set();
+    const collectBins=(uStart,uEnd)=>{
+      if(uEnd<=uStart+1e-12||(first!==null&&uStart>first))return;
+      const sx=x+dx*uStart,sz=z+dz*uStart,sdx=dx*(uEnd-uStart),sdz=dz*(uEnd-uStart);
+      const bins=groundBallisticGridCuts(sx,sz,sdx,sdz,4);
+      // DDAの区画と境界の両隣を調べる。箱全体・射線の矩形全体を毎回走査しない。
+      for(let i=0;i<bins.length;i++){
+        const u=i?(bins[i-1]+bins[i])*.5:0,ix=Math.floor((sx+sdx*u)*.25),iz=Math.floor((sz+sdz*u)*.25);
+        for(let zz=iz-1;zz<=iz+1;zz++){
+          const zPart=zz+32768;
+          for(let xx=ix-1;xx<=ix+1;xx++){
+            const list=binsMap.get((xx+32768)*65536+zPart);
+            if(list)for(let k=0;k<list.length;k++)candidates.add(list[k]);
+          }
+        }
+      }
+    };
+    const bSkip=physical?highSkipSpan(index.maxTopM):null;
+    if(bSkip){collectBins(0,bSkip[0]);collectBins(bSkip[1],1);}
+    else collectBins(0,1);
+    if(candidates.size){
+      const interval=[0,0],tx=s.target.x,tz=s.target.z,apex=physical?-b/(2*a):0;
+      for(const item of candidates){
+        const box=item.box;
+        interval[0]=lo;interval[1]=first===null?hi:(hi<first?hi:first);
+        if(physical&&sourceTowns&&sourceTowns.has(box.settlement)){
+          // 地上からの曲射の上昇中だけ同じ町の建物を通す。
+          if(apex>interval[0])interval[0]=apex;
+          if(interval[0]>interval[1])continue;
+        }
+        // 立てこもる（ユーザー決定 2026-11-14）: 撃つ隊が中にいる建物（屋根より低い）と、直射で狙う点が中にある建物は遮らない。
+        // 曲射・爆弾は今どおり狙う点の屋根に当たる。上空の機体は自分の真下の建物を無視しない。
+        if(x>=box.minX&&x<=box.maxX&&z>=box.minZ&&z<=box.maxZ&&c<(physical?item.topM:box.top))continue;
+        if(!physical&&tx>=box.minX&&tx<=box.maxX&&tz>=box.minZ&&tz<=box.maxZ)continue;
+        if(!groundBallisticSlab(x,dx,box.minX,box.maxX,interval)||!groundBallisticSlab(z,dz,box.minZ,box.maxZ,interval))continue;
+        accept(groundBallisticBand(a,b,c,interval[0],interval[1],physical?item.bottomM:box.bottom,physical?item.topM:box.top),'building');
+      }
+    }
   }
   return first===null?null:{fraction:first,reason};
 }
@@ -225,17 +342,26 @@ function groundBallisticClear(f,p,targetUnit=null){
   if(!targetUnit||typeof targetUnit!=='object')return groundBallisticPoint(f,p).clear;
   if(!f||typeof f!=='object'||!groundBallisticFinite(f.pos)||!groundBallisticFinite(p))return false;
   const scene=groundBallisticScene();if(!scene)return false;
-  const range=groundStrikeRange(f),sourceKey=[f.band,f.groundKind,f.type,f.alive,!!f.embarked,f.groundAirState,range?.direct,range?.min,range?.max].join('/');
+  const range=groundStrikeRange(f),rDir=range?.direct,rMin=range?.min,rMax=range?.max,emb=!!f.embarked;
   const nowSec=typeof gameSec==='number'?gameSec:0;
   let bySource=groundBallisticPairCache.get(f);
   const entry=bySource?.get(targetUnit);
-  if(entry&&entry.sourceKey===sourceKey&&groundBallisticSameScene(entry.scene,scene)&&nowSec>=entry.at&&nowSec-entry.at<=GROUND_BALLISTIC_PAIR_TTL_SEC){
-    const py=p.y||0;
-    if(Math.hypot(f.pos.x-entry.fx,f.pos.y-entry.fy,f.pos.z-entry.fz)*scene.m<GROUND_BALLISTIC_PAIR_MOVE_M&&
-      Math.hypot(p.x-entry.tx,py-entry.ty,p.z-entry.tz)*scene.m<GROUND_BALLISTIC_PAIR_MOVE_M)return entry.clear;
+  if(entry&&entry.band===f.band&&entry.kind===f.groundKind&&entry.type===f.type&&entry.alive===f.alive&&entry.emb===emb&&
+    entry.airState===f.groundAirState&&entry.rDir===rDir&&entry.rMin===rMin&&entry.rMax===rMax&&
+    groundBallisticSameScene(entry.scene,scene)&&nowSec>=entry.at){
+    const age=nowSec-entry.at,py=p.y||0;
+    const dfx=f.pos.x-entry.fx,dfy=f.pos.y-entry.fy,dfz=f.pos.z-entry.fz;
+    const dtx=p.x-entry.tx,dty=py-entry.ty,dtz=p.z-entry.tz;
+    if(dfx===0&&dfy===0&&dfz===0&&dtx===0&&dty===0&&dtz===0){
+      if(age<=GROUND_BALLISTIC_PAIR_STATIC_TTL_SEC)return entry.clear;
+    }else if(age<=GROUND_BALLISTIC_PAIR_TTL_SEC){
+      const lim=GROUND_BALLISTIC_PAIR_MOVE_M/scene.m,lim2=lim*lim;
+      if(dfx*dfx+dfy*dfy+dfz*dfz<lim2&&dtx*dtx+dty*dty+dtz*dtz<lim2)return entry.clear;
+    }
   }
   const solution=groundBallisticPoint(f,p);
   if(!bySource){bySource=new WeakMap();groundBallisticPairCache.set(f,bySource);}
-  bySource.set(targetUnit,{sourceKey,scene:groundBallisticScene()||scene,fx:f.pos.x,fy:f.pos.y,fz:f.pos.z,tx:p.x,ty:p.y||0,tz:p.z,at:nowSec,clear:solution.clear,reason:solution.reason});
+  bySource.set(targetUnit,{band:f.band,kind:f.groundKind,type:f.type,alive:f.alive,emb,airState:f.groundAirState,rDir,rMin,rMax,
+    scene:groundBallisticScene()||scene,fx:f.pos.x,fy:f.pos.y,fz:f.pos.z,tx:p.x,ty:p.y||0,tz:p.z,at:nowSec,clear:solution.clear,reason:solution.reason});
   return solution.clear;
 }

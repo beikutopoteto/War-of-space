@@ -194,15 +194,16 @@ function groundSiteAreaCuts(area,a,b,add){
  }
 }
 function groundDistance(x,y,points){
-  // 地形の陰影を作るときも多用する。線分ごとにグローバルの Math を引き直さない。
-  const {max,min,hypot}=Math;
-  let best=Infinity;
-  for(let i=0;i<points.length-1;i++){
-    const a=points[i],b=points[i+1],dx=b[0]-a[0],dy=b[1]-a[1];
-    const t=max(0,min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy)));
-    best=min(best,hypot(x-a[0]-t*dx,y-a[1]-t*dy));
+  // 地形の陰影を作るときも多用する。線分ごとの比較は二乗距離で行い、最後に1回だけ平方根を取る。
+  let best2=Infinity;
+  for(let i=0,n=points.length-1;i<n;i++){
+    const a=points[i],b=points[i+1],dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy;
+    let t=l2>0?((x-a[0])*dx+(y-a[1])*dy)/l2:0;
+    if(t<0)t=0;else if(t>1)t=1;
+    const ex=x-a[0]-t*dx,ey=y-a[1]-t*dy,d2=ex*ex+ey*ey;
+    if(d2<best2)best2=d2;
   }
-  return best;
+  return Math.sqrt(best2);
 }
 function groundElevation(x,y,d=groundData()){
   const spec=d.height;
@@ -2730,11 +2731,11 @@ function groundSeaLeg(a,b){
 // 水際の細い入り江は経路探索の等間隔サンプルの間にも入る。
 function groundDryLeg(ax,az,bx,bz){
   const d=groundData(),x=groundMapX(ax),y=groundMapY(az),ex=groundMapX(bx),ey=groundMapY(bz);
-  const dx=ex-x,dy=ey-y;
-  for(const poly of [d.water.sea,...d.water.ponds]){
-    if(!poly.length)continue;
+  const dx=ex-x,dy=ey-y,minX=x<ex?x:ex,maxX=x>ex?x:ex,minY=y<ey?y:ey,maxY=y>ey?y:ey;
+  const checkPoly=poly=>{
+    if(!poly.length)return true;
     const box=groundInsideGrid(poly);
-    if(Math.max(x,ex)<box.minX||Math.min(x,ex)>box.maxX||Math.max(y,ey)<box.minY||Math.min(y,ey)>box.maxY)continue;
+    if(maxX<box.minX||minX>box.maxX||maxY<box.minY||minY>box.maxY)return true;
     if(groundInside(x,y,poly)||groundInside(ex,ey,poly))return false;
     const cuts=[0,1];
     for(let i=0,j=poly.length-1;i<poly.length;j=i++){
@@ -2744,7 +2745,28 @@ function groundDryLeg(ax,az,bx,bz){
       if(t>0&&t<1&&u>=0&&u<=1)cuts.push(t);
     }
     cuts.sort((a,b)=>a-b);
-    if(cuts.slice(1).some((t,i)=>groundInside(x+dx*(t+cuts[i])/2,y+dy*(t+cuts[i])/2,poly)))return false;
+    for(let i=1;i<cuts.length;i++)if(groundInside(x+dx*(cuts[i]+cuts[i-1])*.5,y+dy*(cuts[i]+cuts[i-1])*.5,poly))return false;
+    return true;
+  };
+  if(d.water.sea.length&&!checkPoly(d.water.sea))return false;
+  const ponds=d.water.ponds;
+  if(ponds.length){
+    const bins=groundPondIndex(ponds).bins;
+    const c0=Math.floor(minX/GROUND_POND_CELL),c1=Math.floor(maxX/GROUND_POND_CELL);
+    const r0=Math.floor(minY/GROUND_POND_CELL),r1=Math.floor(maxY/GROUND_POND_CELL);
+    let seen=null;
+    for(let r=r0;r<=r1;r++){
+      const rowKey=r*100000;
+      for(let c=c0;c<=c1;c++){
+        const list=bins.get(rowKey+c);
+        if(!list)continue;
+        for(let k=0;k<list.length;k++){
+          const p=list[k];
+          if(r0!==r1||c0!==c1){if(!seen)seen=new Set();if(seen.has(p))continue;seen.add(p);}
+          if(!checkPoly(p))return false;
+        }
+      }
+    }
   }
   return true;
 }
@@ -2835,41 +2857,70 @@ function groundPath(from,to,kind='vehicle',dryOnly=false,straight=false,{bridges
     const board=bounds(d.display.board),sea=bounds(d.water.sea),ponds=d.water.ponds.map(bounds);
     const rivers=d.water.rivers.map(river=>({...bounds(river.points),river,pad:Math.max(...river.widths)/2+.12+1e-10}));
     // 多角形の辺がないセル内では内外は一定。細い水際・盤の縁だけは従来どおり正確に検査。
+    // inside: 0 未調査, 1 内, -1 外, 2 境界（辺が通る）
     for(const box of [board,sea,...ponds]){
-      box.boundary=new Set();box.inside=new Int8Array(cols*rows);
+      box.inside=new Int8Array(cols*rows);
       for(let i=0;i<box.poly.length;i++){
         const a=box.poly[i],b=box.poly[(i+1)%box.poly.length];
-        for(let y=Math.max(0,Math.floor(Math.min(a[1],b[1])/cell));y<=Math.min(rows-1,Math.floor(Math.max(a[1],b[1])/cell));y++)for(let x=Math.max(0,Math.floor(Math.min(a[0],b[0])/cell));x<=Math.min(cols-1,Math.floor(Math.max(a[0],b[0])/cell));x++)box.boundary.add(y*cols+x);
+        for(let y=Math.max(0,Math.floor(Math.min(a[1],b[1])/cell));y<=Math.min(rows-1,Math.floor(Math.max(a[1],b[1])/cell));y++)
+          for(let x=Math.max(0,Math.floor(Math.min(a[0],b[0])/cell));x<=Math.min(cols-1,Math.floor(Math.max(a[0],b[0])/cell));x++)
+            box.inside[y*cols+x]=2;
       }
     }
-    gridCache.geometry={board,sea,ponds,rivers,riverTables:[]};
+    const pondCells=new Array(cols*rows);
+    for(const box of ponds){
+      const x0=Math.max(0,Math.floor(box.minX/cell)),x1=Math.min(cols-1,Math.floor(box.maxX/cell));
+      const y0=Math.max(0,Math.floor(box.minY/cell)),y1=Math.min(rows-1,Math.floor(box.maxY/cell));
+      for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+        const k=y*cols+x;(pondCells[k]??=[]).push(box);
+      }
+    }
+    gridCache.geometry={board,sea,ponds,pondCells,rivers,riverTables:[]};
   }
-  const {board,sea,ponds,rivers,riverTables}=gridCache.geometry;
+  const {board,sea,ponds,pondCells,rivers,riverTables}=gridCache.geometry;
   const tableIndex=Number(bridgesOnly),riverTable=kind!=='sea'||dryOnly?(riverTables[tableIndex]??=groundPathRiverTable(d,rivers,bridgesOnly)):null;
-  const inside=(x,y,box)=>{
-    if(!groundPathWithin(x,y,box))return false;
-    const i=index(x,y);if(box.boundary.has(i)||i<0||i>=cols*rows)return groundInside(x,y,box.poly);
-    let value=box.inside[i];if(!value)box.inside[i]=value=groundInside(x,y,box.poly)?1:-1;return value===1;
+  const invCell=1/cell,hasSea=sea.poly.length>0;
+  const inside=(x,y,box,idx)=>{
+    if(x<box.minX||x>box.maxX||y<box.minY||y>box.maxY)return false;
+    const i=idx!==undefined?idx:Math.floor(y*invCell)*cols+Math.floor(x*invCell);
+    if(i<0||i>=cols*rows)return groundInside(x,y,box.poly);
+    const v=box.inside[i];
+    if(v===2)return groundInside(x,y,box.poly);
+    if(v)return v===1;
+    const hit=groundInside(x,y,box.poly);box.inside[i]=hit?1:-1;return hit;
   };
   const crossingFactor=bridgesOnly?0:Math.min(1,rules.movement.river[kind]??0);
   function riverFactor(x,y,centerIndex){
     if(centerIndex!==undefined)return riverTable[centerIndex]===2?crossingFactor:1;
-    const col=Math.floor(x/cell),row=Math.floor(y/cell);
+    const col=Math.floor(x*invCell),row=Math.floor(y*invCell);
     if(col>=0&&col<cols&&row>=0&&row<rows){
-      if(!riverTable[row*cols+col])return 1;
-      for(const box of riverTable.near.get(row*cols+col))if(groundPathWithin(x,y,box,box.pad)&&groundPathRiverBlocked(x,y,box.river,d,cell,bridgesOnly))return crossingFactor;
+      const k=row*cols+col;
+      if(!riverTable[k])return 1;
+      const list=riverTable.near.get(k);
+      for(let i=0;i<list.length;i++){const box=list[i];if(groundPathWithin(x,y,box,box.pad)&&groundPathRiverBlocked(x,y,box.river,d,cell,bridgesOnly))return crossingFactor;}
       return 1;
     }
-    for(const box of rivers)if(groundPathWithin(x,y,box,box.pad)&&groundPathRiverBlocked(x,y,box.river,d,cell,bridgesOnly))return crossingFactor;
+    for(let i=0;i<rivers.length;i++){const box=rivers[i];if(groundPathWithin(x,y,box,box.pad)&&groundPathRiverBlocked(x,y,box.river,d,cell,bridgesOnly))return crossingFactor;}
     return 1;
   }
   // A leg needs both passability and speed at the exact same sample. Evaluate
   // water once, retaining the original fine sampling and endpoint checks.
   function waterFactor(x,y,centerIndex){
-    if(!inside(x,y,board))return 0;
-    const wet=inside(x,y,sea);
+    let idx=centerIndex;
+    if(idx===undefined){
+      const col=Math.floor(x*invCell),row=Math.floor(y*invCell);
+      idx=col>=0&&col<cols&&row>=0&&row<rows?row*cols+col:-1;
+    }
+    if(!inside(x,y,board,idx))return 0;
+    const wet=hasSea&&inside(x,y,sea,idx);
     if(kind==='sea')return wet&&(!dryOnly||riverFactor(x,y,centerIndex)===1)?1:0;
-    if(wet||ponds.some(p=>inside(x,y,p)))return 0;
+    if(wet)return 0;
+    if(idx>=0){
+      const pList=pondCells[idx];
+      if(pList)for(let i=0;i<pList.length;i++)if(inside(x,y,pList[i],idx))return 0;
+    }else{
+      for(let i=0;i<ponds.length;i++)if(inside(x,y,ponds[i],idx))return 0;
+    }
     const factor=riverFactor(x,y,centerIndex);
     return dryOnly&&factor!==1?0:factor;
   }
@@ -2882,8 +2933,15 @@ function groundPath(from,to,kind='vehicle',dryOnly=false,straight=false,{bridges
   function dryRoadLeg(ax,ay,bx,by){
     const minX=Math.min(ax,bx),maxX=Math.max(ax,bx),minY=Math.min(ay,by),maxY=Math.max(ay,by);
     const overlaps=(box,pad=0)=>minX<=box.maxX+pad&&maxX>=box.minX-pad&&minY<=box.maxY+pad&&maxY>=box.minY-pad;
-    if(overlaps(sea)||ponds.some(p=>overlaps(p))||rivers.some(r=>overlaps(r,r.pad)))return false;
-    for(let y=Math.floor(minY/cell);y<=Math.floor(maxY/cell);y++)for(let x=Math.floor(minX/cell);x<=Math.floor(maxX/cell);x++)if(board.boundary.has(y*cols+x))return false;
+    if(hasSea&&overlaps(sea)||rivers.some(r=>overlaps(r,r.pad)))return false;
+    const x0=Math.max(0,Math.floor(minX*invCell)),x1=Math.min(cols-1,Math.floor(maxX*invCell));
+    const y0=Math.max(0,Math.floor(minY*invCell)),y1=Math.min(rows-1,Math.floor(maxY*invCell));
+    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+      const k=y*cols+x;
+      if(board.inside[k]===2)return false;
+      const pList=pondCells[k];
+      if(pList)for(let i=0;i<pList.length;i++)if(overlaps(pList[i]))return false;
+    }
     return inside(ax,ay,board)&&inside(bx,by,board);
   }
   function leg(p,q){
