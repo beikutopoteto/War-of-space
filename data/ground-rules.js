@@ -460,6 +460,13 @@ function groundStageFlight(flight,rate){
 }
 // 作戦の上書きを重ねた表から段階別の表を作る。同じ表と段階は戦闘中に共有する。
 function groundStageRules(stage,base=groundRuleSet()){
+  if(typeof stage==='number'){
+    if(stage===1)return base;
+    let stages=groundStageCache.get(base);
+    if(!stages)groundStageCache.set(base,stages=new Map());
+    const hit=stages.get(stage);
+    if(hit)return hit;
+  }
   let entry=stage&&typeof stage==='object'?groundFixedStages.get(stage):null;
   if(!entry){
     const s=groundNormalizeStage(stage);
@@ -470,7 +477,11 @@ function groundStageRules(stage,base=groundRuleSet()){
   const {s,cacheKey}=entry;
   let stages=groundStageCache.get(base);
   if(!stages)groundStageCache.set(base,stages=new Map());
-  if(stages.has(cacheKey))return stages.get(cacheKey);
+  if(stages.has(cacheKey)){
+    const hit=stages.get(cacheKey);
+    if(typeof stage==='number')stages.set(stage,hit);
+    return hit;
+  }
   const powRate=groundQuantityRate(s.power),mobRate=groundMobilityRate(s.mob),bridgeRate=groundQuantityRate(s.bridge);
   const strike={...base.strike};
   for(const [kind,spec] of Object.entries(strike)){

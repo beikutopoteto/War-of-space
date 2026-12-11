@@ -4,7 +4,7 @@ let groundSightHeightSource=null;
 let groundSightHeights=null, groundFog=null, groundSightBuildingSource=null, groundSightBuildingBins=new Map();
 let groundSightRayCache=null, groundNonAirSightSamples=null, groundNonAirSightCache=null;
 function groundSightRules(){ return groundRuleSet().sight; }
-function groundHeightCacheReset(){ groundSightHeights=null;groundSightHeightSource=null;groundTerritorySight=null;groundSightRayCache=null;groundNonAirSightSamples=null;groundNonAirSightCache=null; }
+function groundHeightCacheReset(){ groundSightHeights=null;groundSightHeightSource=null;groundTerritorySight=null;groundSightRayCache=null;groundSightLastSnap=null;groundNonAirSightSamples=null;groundNonAirSightCache=null; }
 function groundSightReset(){ groundHeightCacheReset(); groundFog=null; groundSightBuildingSource=null; }
 // 描画と同じ格子原点・間隔・対角線（三角形 a,b,d / b,c,d）。
 function groundSightGrid(){
@@ -65,7 +65,12 @@ function groundSightChunkMayHit(g,ax,az,ay,dx,dz,dy,i0,i1,n,lift){
 // 高度切り替え中の索敵も、射撃と同じく到着までは元の段を使う。
 function groundEye(f){
   if(f.groundKind==='drone')return {x:f.pos.x,z:f.pos.z,y:f.pos.y};
-  return {x:f.pos.x,z:f.pos.z,y:groundHeight(f.pos.x,f.pos.z)+groundBandHeight(f.band)+groundSightRules().eyeHeight};
+  const hSrc=groundSightHeightSource;
+  let hc=f._sightHCache;
+  if(!hc||hc.src!==hSrc||hc.x!==f.pos.x||hc.z!==f.pos.z){
+    hc=f._sightHCache={src:hSrc,x:f.pos.x,z:f.pos.z,h:groundHeight(f.pos.x,f.pos.z)};
+  }
+  return {x:f.pos.x,z:f.pos.z,y:hc.h+groundBandHeight(f.band)+groundSightRules().eyeHeight};
 }
 // 夜と天候で視界が縮む（battle/ground-weather.js、ユーザー決定 2026-12-09）
 const groundSightWeather=f=>typeof groundWeatherSight==='function'?groundWeatherSight(f):1;
@@ -197,7 +202,23 @@ function groundClearLine(a,b){
   }
   return true;
 }
-function groundLineOfSight(f,t){ return groundClearLine(groundEye(f),groundEye(t)); }
+function groundLineOfSight(f,t){
+  const a=groundEye(f),b=groundEye(t);
+  const c=groundSightRayCache,cloud=typeof groundCloudKey==='function'?groundCloudKey():'';
+  if(c&&c.buildings===groundBuildings&&c.rules===groundSightRules()&&c.clear===groundClearLine&&c.height===groundSightHeight&&c.cloud===cloud){
+    let rays=c.units.get(f);
+    if(rays){
+      const prev=rays.get(t);
+      if(prev&&prev.ax===a.x&&prev.ay===a.y&&prev.az===a.z&&prev.bx===b.x&&prev.by===b.y&&prev.bz===b.z)return prev.clear;
+    }else{
+      rays=new WeakMap();c.units.set(f,rays);
+    }
+    const clear=groundClearLine(a,b);
+    rays.set(t,{ax:a.x,ay:a.y,az:a.z,bx:b.x,by:b.y,bz:b.z,clear});
+    return clear;
+  }
+  return groundClearLine(a,b);
+}
 // 同じ地形で端点が同じ視線だけを再利用する。観測記録と発見時刻は毎回更新する。
 function groundSightPairLine(f,t,source,target){
   const a=source.eye??=groundEye(f),b=target.eye??=groundEye(t);
@@ -237,8 +258,18 @@ function groundSiteRoof(s){
   return groundSiteRoofs.get(s);
 }
 function groundSiteObservers(team){
-  const r=groundSightRules();
-  return (typeof groundSites==='undefined'?[]:groundSites).filter(s=>s.owner===team).map(s=>({source:s,eye:{x:s.pos.x,z:s.pos.z,y:Math.max(groundSightHeight(s.pos.x,s.pos.z),groundSiteRoof(s))+r.eyeHeight},range:r.site*groundSightWeather(null)}));
+  const r=groundSightRules(),range=r.site*groundSightWeather(null),sites=typeof groundSites==='undefined'?[]:groundSites,out=[];
+  for(let i=0;i<sites.length;i++){
+    const s=sites[i];
+    if(s.owner!==team)continue;
+    let eye=s._sightEye;
+    if(!eye||eye.src!==groundSightHeightSource||eye.b!==groundBuildings||eye.eh!==r.eyeHeight||eye.x!==s.pos.x||eye.z!==s.pos.z){
+      eye={src:groundSightHeightSource,b:groundBuildings,eh:r.eyeHeight,x:s.pos.x,z:s.pos.z,y:Math.max(groundSightHeight(s.pos.x,s.pos.z),groundSiteRoof(s))+r.eyeHeight};
+      s._sightEye=eye;
+    }
+    out.push({source:s,eye,range});
+  }
+  return out;
 }
 function groundSiteSees(observers,t,target={}){
   if(!observers.length||t.groundKind==='supportAircraft'||groundAbsent(t)||!t.alive||t.embarked)return false;
@@ -276,63 +307,227 @@ function groundRememberTerritory(throttle=false){
     remember(e,groundPoint(e.x,e.y));
   }
 }
+const GROUND_SIGHT_OBS_CELL=16,GROUND_SIGHT_OBS_INV=1/GROUND_SIGHT_OBS_CELL;
+let groundSightLastSnap=null;
 function groundUpdateSight(watchContact=false){
   if(!op.ground)return;
-  const observers=[[],[]],sight=new Map(),sites=[groundSiteObservers(0),groundSiteObservers(1)];
-  // 位置が動かない1回の更新の中だけ、索敵距離・目の高さ・隠蔽を共有する。
+  const rules=groundSightRules();
   if(watchContact){
     // 地形・遮蔽・視界規則や判定関数を差し替えた場合は、前ステップの射線を捨てる。
     groundSightGrid();
-    const c=groundSightRayCache,rules=groundSightRules();
-    if(!c||c.buildings!==groundBuildings||c.rules!==rules||c.clear!==groundClearLine||c.height!==groundSightHeight){
-      groundSightRayCache={buildings:groundBuildings,rules,clear:groundClearLine,height:groundSightHeight,units:new WeakMap()};
+    const cloud=typeof groundCloudKey==='function'?groundCloudKey():'';
+    const c=groundSightRayCache;
+    if(!c||c.buildings!==groundBuildings||c.rules!==rules||c.clear!==groundClearLine||c.height!==groundSightHeight||c.cloud!==cloud){
+      groundSightRayCache={buildings:groundBuildings,rules,clear:groundClearLine,height:groundSightHeight,cloud,units:new WeakMap()};
+      groundSightLastSnap=null;
     }
+    // 前回の watchContact 更新から全隊の位置・状態・拠点所有・天候・地形が変わっていなければ視界判定を再利用する。
+    const snap=groundSightLastSnap;
+    const siteList=typeof groundSites==='undefined'?[]:groundSites;
+    const wSight=typeof groundWeatherNow==='function'?groundWeatherNow().sight:null;
+    const w0=wSight?wSight[0]:groundSightWeather(null),w1=wSight?wSight[1]:w0;
+    const npc=!!(op.npc&&!op.groundDrill);
+    let unchanged=!!snap&&snap.buildings===groundBuildings&&snap.hSrc===groundSightHeightSource&&snap.rules===rules&&
+      snap.clear===groundClearLine&&snap.height===groundSightHeight&&snap.w0===w0&&snap.w1===w1&&snap.cloud===cloud&&snap.npc===npc&&
+      snap.fleetsLen===fleets.length&&snap.sitesLen===siteList.length;
+    if(unchanged){
+      for(let i=0;i<siteList.length;i++){
+        const s=siteList[i],so=snap.sites[i];
+        if(so.s!==s||so.owner!==s.owner||so.x!==s.pos.x||so.z!==s.pos.z){unchanged=false;break;}
+      }
+    }
+    if(unchanged){
+      for(let i=0;i<fleets.length;i++){
+        const f=fleets[i],u=snap.units[i];
+        const active=f.alive&&!f.embarked&&!groundAbsent(f);
+        if(u.f!==f||u.active!==active){unchanged=false;break;}
+        if(active){
+          const air=groundAirSquad(f);
+          if(u.x!==f.pos.x||u.y!==f.pos.y||u.z!==f.pos.z||u.band!==f.band||u.team!==f.team||u.air!==air){unchanged=false;break;}
+          if(air){
+            const ab=f.groundAirSquad?.bodies,ub=u.airPos;
+            if(!ab||!ub||ab.length*4!==ub.length){unchanged=false;break;}
+            for(let j=0;j<ab.length;j++){
+              const b=ab[j],o=j*4;
+              if(ub[o]!==b.pos.x||ub[o+1]!==b.pos.y||ub[o+2]!==b.pos.z||ub[o+3]!==(b.alive?1:0)){unchanged=false;break;}
+            }
+            if(!unchanged)break;
+          }
+        }
+      }
+    }
+    if(unchanged){
+      const hasForceMarkSeen=typeof groundForceMarkSeen==='function';
+      for(let i=0;i<fleets.length;i++){
+        const t=fleets[i],enemy=1-t.team,gv=t.groundVisible,gc=t.groundContacts;
+        if(snap.units[i].active){
+          const yaw=groundAirTarget(t)&&t.heading?Math.atan2(t.heading.x,t.heading.z):undefined;
+          if(gc[t.team]){gc[t.team].at=gameSec;gc[t.team].yaw=yaw;if(npc)gc[t.team].power=npcGroundPower(t);}
+          if(gv[enemy]&&gc[enemy]){gc[enemy].at=gameSec;gc[enemy].yaw=yaw;if(npc)gc[enemy].power=gc[t.team].power;}
+        }
+        t.seen=gv[enemy];
+        if(t.seen){
+          t.everSeen=true;
+          if(t.team===1){
+            if(t.lastSeenPos)t.lastSeenPos.copy(t.pos);else t.lastSeenPos=t.pos.clone();
+            t.lastSeenAt=gameSec;
+            if(t.force&&hasForceMarkSeen)groundForceMarkSeen(t.force);
+          }
+        }
+        if(!groundFirstContact&&t.team===1&&t.seen)groundFirstContact=true;
+        const contact=gc[enemy];
+        if(contact){
+          if(t.lastPos)t.lastPos.copy(contact.pos);else t.lastPos=contact.pos.clone();
+          t.lostAt=contact.at;
+        }else{t.lastPos=null;t.lostAt=-1e9;}
+      }
+      return;
+    }
+  }else{
+    groundSightLastSnap=null;
   }
-  for(const f of fleets)if(f.alive&&!f.embarked&&!groundAbsent(f)){
-    const state={unit:f,air:groundAirSquad(f)};
-    if(watchContact&&!state.air){
-      const rays=groundSightRayCache.units;
-      if(!rays.has(f))rays.set(f,new WeakMap());
-      state.rays=rays.get(f);
+  const observers=[[],[]],groundObs=[[],[]],airObservers=[[],[]];
+  const sight=new Map(),sites=[groundSiteObservers(0),groundSiteObservers(1)];
+  const rayUnits=watchContact?groundSightRayCache.units:null;
+  const hSrc=groundSightHeightSource,eyeH=rules.eyeHeight;
+  for(let i=0;i<fleets.length;i++){
+    const f=fleets[i];
+    if(!f.alive||f.embarked||groundAbsent(f))continue;
+    const air=groundAirSquad(f);
+    let rays=null;
+    if(watchContact&&!air){
+      rays=rayUnits.get(f);
+      if(!rays){rays=new WeakMap();rayUnits.set(f,rays);}
+    }
+    const state={unit:f,air,rays,x:f.pos.x,z:f.pos.z};
+    // 同じ位置・同じ地形なら groundHeight の再計算を省く
+    if(f.groundKind!=='drone'){
+      let hc=f._sightHCache;
+      if(!hc||hc.src!==hSrc||hc.x!==f.pos.x||hc.z!==f.pos.z){
+        const gh=groundHeight(f.pos.x,f.pos.z);
+        hc=f._sightHCache={src:hSrc,x:f.pos.x,z:f.pos.z,h:gh};
+      }
+      state.gh=hc.h;
+      state.eye={x:f.pos.x,z:f.pos.z,y:hc.h+groundBandHeight(f.band)+eyeH};
     }
     sight.set(f,state);
-    if(!f.groundConvoy)observers[f.team].push(state);
+    if(!f.groundConvoy){
+      const tm=f.team;
+      observers[tm].push(state);
+      if(air){
+        airObservers[tm].push(state);
+      }else{
+        const w=groundSightWeather(f);
+        state.range=f.groundKind==='drone'?groundRuleSet().combat.drone.sightKm*GROUND_SCALE*w
+          :(rules[f.groundKind]??rules.basic)*(1+rules.heightGain*Math.min(1,Math.max(0,state.gh)/rules.heightForMax))*w;
+        groundObs[tm].push(state);
+      }
+    }
   }
   const npc=op.npc&&!op.groundDrill;
-  for(const t of fleets){
-    t.groundVisible??=[false,false];t.groundVisible[0]=t.groundVisible[1]=false;
-    t.groundContacts??=[null,null];
-    const state=sight.get(t),enemy=1-t.team;
+  const npcRoles=npc?window.WOS_DATA.npc.roles.ground:null;
+  const hasForceMarkSeen=typeof groundForceMarkSeen==='function';
+  for(let i=0;i<fleets.length;i++){
+    const t=fleets[i];
+    let gv=t.groundVisible;if(!gv){gv=t.groundVisible=[false,false];}
+    const enemy=1-t.team,wasVisible=gv[enemy];
+    gv[0]=gv[1]=false;
+    let gc=t.groundContacts;if(!gc){gc=t.groundContacts=[null,null];}
+    const state=sight.get(t);
     if(state){
-      t.groundVisible[t.team]=true;
-      t.groundVisible[enemy]=observers[enemy].some(source=>{
-        const f=source.unit;
-        if(!source.air&&!state.air&&t.groundKind!=='supportAircraft'){
-          const limit=(source.range??=groundSightRange(f))*(state.concealment??=groundConcealment(t));
-          if(Math.abs(f.pos.x-t.pos.x)>limit||Math.abs(f.pos.z-t.pos.z)>limit)return false;
+      gv[t.team]=true;
+      let visible=false;
+      if(!state.air&&t.groundKind!=='supportAircraft'){
+        const conceal=state.concealment??=groundConcealment(t);
+        const tx=state.x,tz=state.z,gObs=groundObs[enemy];
+        for(let k=0;k<gObs.length;k++){
+          const source=gObs[k],limit=source.range*conceal;
+          const dx=source.x-tx;if(dx>limit||dx<-limit)continue;
+          const dz=source.z-tz;if(dz>limit||dz<-limit)continue;
+          if(dx*dx+dz*dz<=limit*limit&&groundSightPairLine(source.unit,t,source,state)){visible=true;break;}
         }
-        return groundCanSee(f,t,source,state);
-      })||groundSiteSees(sites[enemy],t,state);
-      const contact={pos:t.pos.clone(),at:gameSec,yaw:groundAirTarget(t)&&t.heading?Math.atan2(t.heading.x,t.heading.z):undefined,
-        ...(npc?{power:npcGroundPower(t),role:window.WOS_DATA.npc.roles.ground[t.groundKind]||'line',kind:t.groundKind}:{})};
-      t.groundContacts[t.team]=contact;
-      if(t.groundVisible[enemy])t.groundContacts[enemy]=contact;
+        if(!visible){
+          const aObs=airObservers[enemy];
+          for(let k=0;k<aObs.length;k++){
+            if(groundCanSee(aObs[k].unit,t,aObs[k],state)){visible=true;break;}
+          }
+        }
+      }else{
+        const obs=observers[enemy];
+        for(let k=0;k<obs.length;k++){
+          if(groundCanSee(obs[k].unit,t,obs[k],state)){visible=true;break;}
+        }
+      }
+      if(!visible)visible=groundSiteSees(sites[enemy],t,state);
+      gv[enemy]=visible;
+      let ownC=t._sightOwnContact;
+      if(!ownC){ownC=t._sightOwnContact={pos:t.pos.clone(),at:gameSec,yaw:undefined};}
+      else ownC.pos.copy(t.pos);
+      ownC.at=gameSec;
+      ownC.yaw=groundAirTarget(t)&&t.heading?Math.atan2(t.heading.x,t.heading.z):undefined;
+      if(npc){ownC.power=npcGroundPower(t);ownC.role=npcRoles[t.groundKind]||'line';ownC.kind=t.groundKind;}
+      gc[t.team]=ownC;
+      if(visible){
+        let enemyC=wasVisible&&gc[enemy]===t._sightEnemyContact?t._sightEnemyContact:null;
+        if(!enemyC){enemyC=t._sightEnemyContact={pos:t.pos.clone(),at:gameSec,yaw:ownC.yaw};}
+        else enemyC.pos.copy(t.pos);
+        enemyC.at=gameSec;enemyC.yaw=ownC.yaw;
+        if(npc){enemyC.power=ownC.power;enemyC.role=ownC.role;enemyC.kind=ownC.kind;}
+        gc[enemy]=enemyC;
+      }
     }
     // seen は宇宙と同じ「相手に発見されている」。表示は青から見た赤だけを隠す。
-    t.seen=t.groundVisible[enemy];
+    t.seen=gv[enemy];
     if(t.seen){
       t.everSeen=true;
       if(t.team===1){
-        t.lastSeenPos=t.pos.clone();
+        if(t.lastSeenPos)t.lastSeenPos.copy(t.pos);else t.lastSeenPos=t.pos.clone();
         t.lastSeenAt=gameSec;
-        if(t.force&&typeof groundForceMarkSeen==='function')groundForceMarkSeen(t.force);
+        if(t.force&&hasForceMarkSeen)groundForceMarkSeen(t.force);
       }
     }
     if(watchContact&&!groundFirstContact&&t.team===1&&t.seen){groundFirstContact=true;}
-    const contact=t.groundContacts[enemy];
-    t.lastPos=contact?contact.pos.clone():null;t.lostAt=contact?contact.at:-1e9;
+    const contact=gc[enemy];
+    if(contact){
+      if(t.lastPos)t.lastPos.copy(contact.pos);else t.lastPos=contact.pos.clone();
+      t.lostAt=contact.at;
+    }else{
+      t.lastPos=null;t.lostAt=-1e9;
+    }
   }
   if(!watchContact)groundRememberTerritory();
+  else{
+    const siteList=typeof groundSites==='undefined'?[]:groundSites;
+    let snap=groundSightLastSnap;
+    if(!snap)snap=groundSightLastSnap={units:[],sites:[]};
+    snap.buildings=groundBuildings;snap.hSrc=groundSightHeightSource;snap.rules=rules;
+    snap.clear=groundClearLine;snap.height=groundSightHeight;
+    const wSight=typeof groundWeatherNow==='function'?groundWeatherNow().sight:null;
+    snap.w0=wSight?wSight[0]:groundSightWeather(null);snap.w1=wSight?wSight[1]:snap.w0;snap.cloud=typeof groundCloudKey==='function'?groundCloudKey():'';
+    snap.npc=!!npc;snap.fleetsLen=fleets.length;snap.sitesLen=siteList.length;
+    snap.sites.length=siteList.length;
+    for(let i=0;i<siteList.length;i++){
+      const s=siteList[i];let so=snap.sites[i];
+      if(!so)so=snap.sites[i]={};
+      so.s=s;so.owner=s.owner;so.x=s.pos.x;so.z=s.pos.z;
+    }
+    snap.units.length=fleets.length;
+    for(let i=0;i<fleets.length;i++){
+      const f=fleets[i],st=sight.get(f);let u=snap.units[i];
+      if(!u)u=snap.units[i]={};
+      u.f=f;u.active=!!st;
+      if(st){
+        u.x=f.pos.x;u.y=f.pos.y;u.z=f.pos.z;u.band=f.band;u.team=f.team;u.air=st.air;
+        if(st.air){
+          const ab=f.groundAirSquad?.bodies;
+          if(ab){
+            let ub=u.airPos;if(!ub||ub.length!==ab.length*4)ub=u.airPos=new Float64Array(ab.length*4);
+            for(let j=0;j<ab.length;j++){const b=ab[j],o=j*4;ub[o]=b.pos.x;ub[o+1]=b.pos.y;ub[o+2]=b.pos.z;ub[o+3]=b.alive?1:0;}
+          }else u.airPos=null;
+        }
+      }
+    }
+  }
 }
 const GROUND_FOG_VIEW_SCALE=4;
 const groundFogViewScale=()=>(typeof WOS_LIGHT!=='undefined'&&WOS_LIGHT)?2:GROUND_FOG_VIEW_SCALE;
