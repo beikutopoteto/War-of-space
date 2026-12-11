@@ -157,10 +157,46 @@ function groundRoadBoundsOf(path){
   }
   return bounds;
 }
+const GROUND_SUPPLY_ROAD_CELL=2,GROUND_SUPPLY_ROAD_INV=1/GROUND_SUPPLY_ROAD_CELL;
+function groundSupplyEdgeBins(net,width){
+  if(net._edgeBins&&net._edgeBinsWidth===width&&net._edgeBinsLen===net.edges.length)return net._edgeBins;
+  const bins=new Map(),edges=net.edges;
+  for(let ei=0;ei<edges.length;ei++){
+    const e=edges[ei],path=e.path;
+    if(!path||path.length<2)continue;
+    const added=new Set();
+    for(let i=1;i<path.length;i++){
+      const a=path[i-1],b=path[i];
+      const x0=Math.floor(((a[0]<b[0]?a[0]:b[0])-width)*GROUND_SUPPLY_ROAD_INV);
+      const x1=Math.floor(((a[0]>b[0]?a[0]:b[0])+width)*GROUND_SUPPLY_ROAD_INV);
+      const y0=Math.floor(((a[1]<b[1]?a[1]:b[1])-width)*GROUND_SUPPLY_ROAD_INV);
+      const y1=Math.floor(((a[1]>b[1]?a[1]:b[1])+width)*GROUND_SUPPLY_ROAD_INV);
+      for(let cy=y0;cy<=y1;cy++){
+        const yPart=(cy+32768)*65536;
+        for(let cx=x0;cx<=x1;cx++){
+          const key=yPart+(cx+32768);
+          if(added.has(key))continue;
+          added.add(key);
+          let list=bins.get(key);if(!list){list=[];bins.set(key,list);}
+          list.push(ei);
+        }
+      }
+    }
+  }
+  net._edgeBins=bins;net._edgeBinsWidth=width;net._edgeBinsLen=edges.length;
+  return bins;
+}
 function groundRoadAt(x,y){
-  if(!groundSupplyNet)return null;let found=null,best=groundRuleSet().capture.roadWidthKm/2+1e-8;
-  for(const e of groundSupplyNet.edges){
-    const {minX,minY,maxX,maxY}=groundRoadBoundsOf(e.path);
+  if(!groundSupplyNet)return null;
+  const width=groundRuleSet().capture.roadWidthKm/2+1e-8;
+  const bins=groundSupplyEdgeBins(groundSupplyNet,width);
+  const key=(Math.floor(y*GROUND_SUPPLY_ROAD_INV)+32768)*65536+(Math.floor(x*GROUND_SUPPLY_ROAD_INV)+32768);
+  const list=bins.get(key);
+  if(!list)return null;
+  const edges=groundSupplyNet.edges;
+  let found=null,best=width;
+  for(let i=0;i<list.length;i++){
+    const e=edges[list[i]],{minX,minY,maxX,maxY}=groundRoadBoundsOf(e.path);
     if(minX-x>best||x-maxX>best||minY-y>best||y-maxY>best)continue;
     const dist=groundDistance(x,y,e.path);if(dist<best){best=dist;found=e;}
   }
@@ -170,19 +206,36 @@ function groundCanCaptureRoad(f){return !f.groundExited&&f.alive&&f.hpPool>0&&f.
 function groundRoadCaptureSeconds(e,owner=e?.owner){const r=groundRuleSet().capture;return owner===null?r.neutralSeconds:r.roadSeconds;}
 function groundSupplyRoadCapture(dt){
   if(!groundSupplyNet)return;
-  const troops=fleets.filter(groundCanCaptureRoad).map(f=>({team:f.team,x:groundMapX(f.pos.x),y:groundMapY(f.pos.z)}));
+  const edges=groundSupplyNet.edges,edgeCount=edges.length;
   const width=groundRuleSet().capture.roadWidthKm/2+1e-8;
-  for(const e of groundSupplyNet.edges){
+  const bins=groundSupplyEdgeBins(groundSupplyNet,width);
+  let mask=groundSupplyNet._edgePresent;
+  if(!mask||mask.length!==edgeCount)mask=groundSupplyNet._edgePresent=new Uint8Array(edgeCount);
+  else mask.fill(0);
+  for(let i=0;i<fleets.length;i++){
+    const f=fleets[i];
+    if(!groundCanCaptureRoad(f))continue;
+    const x=groundMapX(f.pos.x),y=groundMapY(f.pos.z),bit=1<<f.team;
+    const key=(Math.floor(y*GROUND_SUPPLY_ROAD_INV)+32768)*65536+(Math.floor(x*GROUND_SUPPLY_ROAD_INV)+32768);
+    const list=bins.get(key);
+    if(!list)continue;
+    for(let j=0;j<list.length;j++){
+      const ei=list[j];
+      if(mask[ei]&bit)continue;
+      const e=edges[ei];
+      if(e.circle&&(!e.initialTransit||e.circle.owner!==null))continue;
+      const {minX,minY,maxX,maxY}=groundRoadBoundsOf(e.path);
+      if(minX-x>width||x-maxX>width||minY-y>width||y-maxY>width)continue;
+      if(groundDistance(x,y,e.path)<=width)mask[ei]|=bit;
+    }
+  }
+  for(let ei=0;ei<edgeCount;ei++){
+    const e=edges[ei];
     // 中立拠点を経由する初期道路は、拠点が占領されるまでは道路として扱う。
     if(e.circle&&(!e.initialTransit||e.circle.owner!==null)){e.owner=e.circle.owner;e.contested=!!e.circle.supplyContested;continue;}
-    const {minX,minY,maxX,maxY}=groundRoadBoundsOf(e.path);
-    const present=[false,false];
-    for(const {x,y,team} of troops){
-      if(present[team]||minX-x>width||x-maxX>width||minY-y>width||y-maxY>width)continue;
-      if(groundDistance(x,y,e.path)<=width)present[team]=true;
-    }
-    e.contested=present[0]&&present[1];e.capturingTeam=e.contested?null:present[0]?0:present[1]?1:null;if(e.contested)continue;
-    const team=present[0]?0:present[1]?1:null;if(groundCaptureDecay(e,team,dt))continue;
+    const m=mask[ei],p0=(m&1)!==0,p1=(m&2)!==0;
+    e.contested=p0&&p1;e.capturingTeam=e.contested?null:p0?0:p1?1:null;if(e.contested)continue;
+    const team=p0?0:p1?1:null;if(groundCaptureDecay(e,team,dt))continue;
     const seconds=groundRoadCaptureSeconds(e);
     e.progress[team]=Math.min(seconds,e.progress[team]+dt);
     if(e.progress[team]>=seconds-1e-8){e.owner=team;e.progress=[0,0];groundSupplyNet.revision++;}
@@ -195,7 +248,10 @@ function groundSupplyRoadOpen(e){
     const a=e.path[leg-1],b=e.path[leg],n=Math.max(2,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/(d.meta.cellKm/8)));
     for(let i=0;i<=n;i++){const x=a[0]+(b[0]-a[0])*i/n,y=a[1]+(b[1]-a[1])*i/n;
       if(!groundPass(x,y,'air')||groundInside(x,y,d.water.sea)||d.water.ponds.some(p=>groundInside(x,y,p)))return false;
-      for(const river of d.water.rivers){const r=groundRiverAt(x,y,river);if(r.dist<r.width/2+.12&&!d.objects.bridges.some(p=>p.river===river.id&&Math.hypot(p.x-x,p.y-y)<.9)&&!groundBuiltBridgeAt(x,y,river.id))return false;}
+      for(const group of groundNearbyRivers(x,y,d.water.rivers)){
+        const river=group.river,r=groundNearestRiverSegment(x,y,group);
+        if(r.dist<r.width/2+.12&&!groundCrossingsOf(d.objects.bridges,river.id).some(p=>Math.hypot(p.x-x,p.y-y)<.9)&&!groundBuiltBridgeAt(x,y,river.id))return false;
+      }
     }
   }return true;
 }
@@ -203,11 +259,14 @@ function groundSupplyRefresh(seed=false){
   const net=groundSupplyNet;if(!net)return;
   if(seed){
     for(const e of net.edges)e.open=groundSupplyRoadOpen(e);
+    net.openRev=groundBridgeRevision;
     groundSupplySeedRoads(net);
   }
   const key=groundSites.map(s=>s.owner+':'+!!s.supplyContested).join('|')+'/'+net.edges.map(e=>e.owner+':'+e.contested).join('|')+'/'+groundBridgeRevision;
   if(net.key===key)return;net.key=key;
-  net.nodes.forEach(n=>n.rates=[0,0]);net.edges.forEach(e=>{e.rates=[0,0];if(!seed)e.open=groundSupplyRoadOpen(e);});
+  const reopen=!seed&&net.openRev!==groundBridgeRevision;
+  if(reopen)net.openRev=groundBridgeRevision;
+  net.nodes.forEach(n=>n.rates=[0,0]);net.edges.forEach(e=>{e.rates=[0,0];if(reopen)e.open=groundSupplyRoadOpen(e);});
   for(const team of [0,1]){
     const hq=groundSites.find(s=>s.id===op.groundHQ?.[team]);if(!hq||hq.owner!==team)continue;
     const start=net.sites.get(hq);if(start===undefined)continue;
@@ -352,7 +411,21 @@ function groundRoutStart(f){
 }
 function groundSupplyInternalMove(f,p,path){groundClearOrders(f);f.order={type:'move',dest:p.clone(),path:path||groundPath(f.pos,p,groundMoveKind(f))};if(!f.order.path)f.order=null;}
 function groundNearestRoute(f,candidates){
-  let best=null;for(const target of candidates){const path=groundPath(f.pos,target.pos,groundMoveKind(f));if(!path)continue;const length=path.points.slice(1).reduce((n,p,i)=>n+groundDistanceTo({pos:p},{pos:path.points[i]}),0);if(!best||length<best.length)best={target,path,length};}return best;
+  if(!candidates.length)return null;
+  const kind=groundMoveKind(f),fx=f.pos.x,fz=f.pos.z;
+  const ordered=candidates.map(target=>({target,d:Math.hypot(target.pos.x-fx,target.pos.z-fz)})).sort((a,b)=>a.d-b.d);
+  let best=null;
+  for(let k=0;k<ordered.length;k++){
+    const {target,d}=ordered[k];
+    // 直線距離は経路長の下界なので、現在の最短経路長以上なら以降は必ず長い。
+    if(best&&d>=best.length)break;
+    const path=groundPath(f.pos,target.pos,kind);
+    if(!path)continue;
+    let length=0;const pts=path.points;
+    for(let i=1;i<pts.length;i++)length+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z);
+    if(!best||length<best.length)best={target,path,length};
+  }
+  return best;
 }
 function groundRoutStep(f,dt){
   if(f.groundRout!=='routing')return;

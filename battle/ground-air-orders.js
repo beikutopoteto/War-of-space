@@ -377,9 +377,11 @@ function groundAirFly(b,dt,cruise,rules,yaw,pitch,route=null,heights=null,pitchR
 function groundAirPitchTo(b,height,lookAheadSec=.3){
  return Math.atan2(height-groundAirPhysicalY(b.pos),Math.max(GROUND_SCALE,b.speed*lookAheadSec));
 }
+const _groundAirLevelPos=new THREE.Vector3();
 function groundAirLevelHeight(f,b){
  const p=b.pos;
- return groundAirPhysicalY(new THREE.Vector3(p.x,groundUnitHeight({...f,pos:p}),p.z));
+ _groundAirLevelPos.set(p.x,groundUnitHeight(f,p),p.z);
+ return groundAirPhysicalY(_groundAirLevelPos);
 }
 function groundAirGroundEntry(b,aim,i,pairPlan,cruise,rules){
  const {degToRad}=THREE.MathUtils,g=rules.ground,pair=i>>1,wing=i%2;

@@ -227,11 +227,11 @@ function groundPermissionOnly(f){ return !!groundUnitRules(f)?.permissionOnly; }
 function groundBandSeconds(f,band){
   return f.groundKind==='was'&&(f.band==='ground'||band==='ground')?groundRuleSet().wasFlight.transitionSec:groundRules().transitionSec;
 }
-function groundUnitHeight(f){
+function groundUnitHeight(f,pos=f.pos){
   if(f.groundKind==='sea')return 0; // 海面は固定。地表高や高度切り替えから独立。
-  if(f.groundKind==='drone')return groundHeight(f.pos.x,f.pos.z)+groundRuleSet().combat.drone.heightKm*GROUND_SCALE;
+  if(f.groundKind==='drone')return groundHeight(pos.x,pos.z)+groundRuleSet().combat.drone.heightKm*GROUND_SCALE;
   const from=groundBandHeight(f.band);
-  return groundHeight(f.pos.x,f.pos.z)+(f.bandTo?from+(groundBandHeight(f.bandTo)-from)*(1-f.bandLeft/groundBandSeconds(f,f.bandTo)):from);
+  return groundHeight(pos.x,pos.z)+(f.bandTo?from+(groundBandHeight(f.bandTo)-from)*(1-f.bandLeft/groundBandSeconds(f,f.bandTo)):from);
 }
 // 直接射撃の表（設計案3）。地点攻撃は ground-strike.js で別判定。
 const GROUND_WEAK_FIRE=Symbol('weakFire');
@@ -562,16 +562,28 @@ function groundTrailMark(f){
 }
 /* 折れ線を先から順にたどる（d は増える順に渡す）。折れ線の先は最後の向きのまま延ばす（点が1つなら dx,dz の向き） */
 function groundPolyWalker(poly){
-  let i=1,acc=0;
+  const m=poly.length;
+  let i=1,acc=0,segI=-1,ax=0,az=0,sdx=0,sdz=0,segL=0;
+  let tailX=0,tailZ=0,tailDx=0,tailDz=0,tailReady=false;
   return (d,out)=>{
-    while(i<poly.length){const a=poly[i-1],b=poly[i],l=Math.hypot(b.x-a.x,b.z-a.z);if(acc+l>=d&&l>1e-9){const k=(d-acc)/l;out.x=a.x+(b.x-a.x)*k;out.z=a.z+(b.z-a.z)*k;return out;}acc+=l;i++;}
-    const m=poly.length;
+    while(i<m){
+      if(segI!==i){
+        const a=poly[i-1],b=poly[i];
+        ax=a.x;az=a.z;sdx=b.x-ax;sdz=b.z-az;segL=Math.sqrt(sdx*sdx+sdz*sdz);segI=i;
+      }
+      if(acc+segL>=d&&segL>1e-9){const k=(d-acc)/segL;out.x=ax+sdx*k;out.z=az+sdz*k;return out;}
+      acc+=segL;i++;
+    }
     if(m<2){out.x=poly[0].x+poly[0].dx*(d-acc);out.z=poly[0].z+poly[0].dz*(d-acc);return out;}
-    const a=poly[m-2],b=poly[m-1],l=Math.hypot(b.x-a.x,b.z-a.z)||1;out.x=b.x+(b.x-a.x)/l*(d-acc);out.z=b.z+(b.z-a.z)/l*(d-acc);return out;
+    if(!tailReady){
+      const a=poly[m-2],b=poly[m-1],dx=b.x-a.x,dz=b.z-a.z,l=Math.sqrt(dx*dx+dz*dz)||1;
+      tailX=b.x;tailZ=b.z;tailDx=dx/l;tailDz=dz/l;tailReady=true;
+    }
+    const rem=d-acc;out.x=tailX+tailDx*rem;out.z=tailZ+tailDz*rem;return out;
   };
 }
 // 折れ線の長さ（limit を超えたらそこで止める）
-function groundPolyLength(poly,limit=Infinity){let acc=0;for(let i=1;i<poly.length&&acc<=limit;i++)acc+=Math.hypot(poly[i].x-poly[i-1].x,poly[i].z-poly[i-1].z);return acc;}
+function groundPolyLength(poly,limit=Infinity){let acc=0;for(let i=1;i<poly.length&&acc<=limit;i++){const dx=poly[i].x-poly[i-1].x,dz=poly[i].z-poly[i-1].z;acc+=Math.sqrt(dx*dx+dz*dz);}return acc;}
 /* 道筋: 中隊の位置から前はこれから通る経路、後ろは通った道。細かく取って幅 smooth でならし（角が丸くなる）、体を s の位置へ置く。
    列の真ん中が中隊の位置。目的地が近いと前半を縮める（先頭が目的地で止まり、列が詰まる） */
 const GROUND_MARCH_STEP=.15;
@@ -617,7 +629,11 @@ const GROUND_MOVE={
   foot:{turn:3,cap:9,side:.6,back:.45,accel:8}
 };
 function groundDriveKind(spec){return GROUND_DRIVE[spec?.key]||'foot';}
-const groundWrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const GROUND_TWO_PI=Math.PI*2;
+function groundWrap(a){
+  if(a>Math.PI||a<-Math.PI){a%=GROUND_TWO_PI;if(a>Math.PI)a-=GROUND_TWO_PI;else if(a<-Math.PI)a+=GROUND_TWO_PI;}
+  return a;
+}
 // 体の位置を1つにまとめて扱う隊。
 function groundBodyCentered(f){return !f.bodies||f.bodies0===1||!f.groundBodySpec||['supportAircraft','drone'].includes(f.groundKind)||groundWasFlying(f)&&!groundWasBodyFlight(f);}
 // 体と位置の組み合わせ: 近い組から順に決める
@@ -637,25 +653,35 @@ function groundAssignBest(cur,tg,prev){
   return cost(prev)<=cost(g)?prev.slice():g;
 }
 // 道筋（center から前は ahead、後ろは behind）を細かく取り、幅 smooth でならす。返す関数 at(u) は center から u 進んだ所（groundMarchPositions と同じ取り方）
-function groundPathSampler(center,dir,aheadPts,behindPts,lo,hi,smooth){
+let _gpsCap=0,_gpsXs=null,_gpsZs=null,_gpsSx=null,_gpsSz=null;
+function groundPathSampler(center,dir,aheadPts,behindPts,lo,hi,smooth,persist=false){
   const ahead=[{x:center.x,z:center.z,dx:dir.x,dz:dir.z},...aheadPts],behind=[{x:center.x,z:center.z,dx:-dir.x,dz:-dir.z},...behindPts];
-  const H=GROUND_MARCH_STEP,back=Math.ceil(-lo/H),fwd=Math.ceil(hi/H),K=back+fwd+1,L0=-back*H,sx=new Float64Array(K+1),sz=new Float64Array(K+1);
-  const q={x:0,z:0},wb=groundPolyWalker(behind),wa=groundPolyWalker(ahead),xs=new Float64Array(K),zs=new Float64Array(K);
+  const H=GROUND_MARCH_STEP,back=Math.ceil(-lo/H),fwd=Math.ceil(hi/H),K=back+fwd+1,L0=-back*H;
+  if(K>_gpsCap){_gpsCap=Math.max(K,_gpsCap*2,128);_gpsXs=new Float64Array(_gpsCap);_gpsZs=new Float64Array(_gpsCap);_gpsSx=new Float64Array(_gpsCap+1);_gpsSz=new Float64Array(_gpsCap+1);}
+  const xs=_gpsXs,zs=_gpsZs,sx=persist?new Float64Array(K+1):_gpsSx,sz=persist?new Float64Array(K+1):_gpsSz;
+  sx[0]=0;sz[0]=0;
+  const q={x:0,z:0},wb=groundPolyWalker(behind),wa=groundPolyWalker(ahead);
   for(let k=back;k>=0;k--){wb((back-k)*H,q);xs[k]=q.x;zs[k]=q.z;}
   for(let k=back+1;k<K;k++){wa((k-back)*H,q);xs[k]=q.x;zs[k]=q.z;}
   for(let k=0;k<K;k++){sx[k+1]=sx[k]+xs[k];sz[k+1]=sz[k]+zs[k];}
-  const w=Math.round(smooth/H);
-  // ならした点 k と k+1 のあいだを直線で結ぶ（式は前と同じ。途中のオブジェクトを作らない）
-  return u=>{const t=(u-L0)/H,k=Math.floor(t),e=t-k;
-    const k0=Math.max(0,Math.min(K-1,k)),a0=Math.max(0,k0-w),b0=Math.min(K-1,k0+w),c0=b0-a0+1,ax=(sx[b0+1]-sx[a0])/c0,az=(sz[b0+1]-sz[a0])/c0;
-    const k1=Math.max(0,Math.min(K-1,k+1)),a1=Math.max(0,k1-w),b1=Math.min(K-1,k1+w),c1=b1-a1+1,bx=(sx[b1+1]-sx[a1])/c1,bz=(sz[b1+1]-sz[a1])/c1;
-    return {x:ax+(bx-ax)*e,z:az+(bz-az)*e};};
+  const w=Math.round(smooth/H),invH=1/H,Km1=K-1;
+  // ならした点 k と k+1 のあいだを直線で結ぶ（式は前と同じ。out を渡せば途中のオブジェクトを作らない）
+  return (u,out)=>{const t=(u-L0)*invH,k=Math.floor(t),e=t-k;
+    const k0=k<0?0:k>Km1?Km1:k,a0=k0>w?k0-w:0,b0=k0+w<Km1?k0+w:Km1,c0=b0-a0+1,ax=(sx[b0+1]-sx[a0])/c0,az=(sz[b0+1]-sz[a0])/c0;
+    const k1=k+1<0?0:k+1>Km1?Km1:k+1,a1=k1>w?k1-w:0,b1=k1+w<Km1?k1+w:Km1,c1=b1-a1+1,bx=(sx[b1+1]-sx[a1])/c1,bz=(sz[b1+1]-sz[a1])/c1;
+    const rx=ax+(bx-ax)*e,rz=az+(bz-az)*e;
+    if(out){out.x=rx;out.z=rz;return out;}
+    return {x:rx,z:rz};};
 }
+const _marchP={x:0,z:0},_marchQ={x:0,z:0},_marchR={x:0,z:0};
 // 列の中の体の位置（shift: 道筋の中心からさらに進んだ距離）。a は道筋の中心からの距離
-function groundMarchBody(at,half,b,shift,now){
-  const x=half-(b.s+b.sa*Math.sin(b.sw*now+b.sp))+shift,p=at(x),q=at(x+.3),r=at(x-.3);
-  let tx=q.x-r.x,tz=q.z-r.z;const tl=Math.hypot(tx,tz)||1;tx/=tl;tz/=tl;const lat=b.lat+b.la*Math.sin(b.lw*now+b.lp);
-  return {x:p.x+tz*lat,z:p.z-tx*lat,yaw:Math.atan2(tx,tz)+b.ya*Math.sin(b.lw*now+b.lp+1.2),a:x};
+function groundMarchBody(at,half,b,shift,now,out){
+  const x=half-(b.s+b.sa*Math.sin(b.sw*now+b.sp))+shift;
+  const p=at(x,_marchP),q=at(x+.3,_marchQ),r=at(x-.3,_marchR);
+  let tx=q.x-r.x,tz=q.z-r.z;const tl=Math.sqrt(tx*tx+tz*tz)||1;tx/=tl;tz/=tl;const lat=b.lat+b.la*Math.sin(b.lw*now+b.lp);
+  const rx=p.x+tz*lat,rz=p.z-tx*lat,ryaw=Math.atan2(tx,tz)+b.ya*Math.sin(b.lw*now+b.lp+1.2);
+  if(out){out.x=rx;out.z=rz;out.yaw=ryaw;out.a=x;return out;}
+  return {x:rx,z:rz,yaw:ryaw,a:x};
 }
 // 着いたあとの並び（目的地 D と最後の向き）。R: 体がこの距離まで近づいたら列を離れる
 function groundArrival(f,L,o,aheadPts){
@@ -668,11 +694,27 @@ function groundArrival(f,L,o,aheadPts){
   return {order:o,D:{x:last.x,z:last.z},dir,slots,used:slots.map(()=>false),R:Math.max(1.5,Math.min(4,far*.4)),dist:0,behind:null,at:null};
 }
 // 並びの位置（中隊の位置からのずれ、世界の向き）と向き
-function groundFormationTargets(f,L,state){
+function groundFormationTargets(f,L,state,out){
   const lay=L[state];
-  if(lay.march){const m=groundMarchPositions(f,lay,gameSec);return m.map(p=>({x:p.x-f.pos.x,z:p.z-f.pos.z,yaw:p.yaw}));}
+  if(lay.march){
+    const m=groundMarchPositions(f,lay,gameSec);
+    if(out&&out.length===m.length){
+      for(let i=0;i<m.length;i++){const p=m[i],o=out[i];o.x=p.x-f.pos.x;o.z=p.z-f.pos.z;o.yaw=p.yaw;o.walk=false;}
+      return out;
+    }
+    return m.map(p=>({x:p.x-f.pos.x,z:p.z-f.pos.z,yaw:p.yaw}));
+  }
   const a=Math.atan2(f.heading.x,f.heading.z),cos=Math.cos(a),sin=Math.sin(a),now=gameSec,mv=now-(f.groundMovedAt??-Infinity)<.4;
-  return lay.map(p=>{let x=p.x,z=p.z;if((state==='chase'||state==='advance')&&mv&&p.wa){x+=p.wa*Math.sin(p.ww*now+p.wp);z+=p.wb*Math.sin(p.wv*now+p.wq);}
+  const wob=(state==='chase'||state==='advance')&&mv;
+  if(out&&out.length===lay.length){
+    for(let i=0;i<lay.length;i++){
+      const p=lay[i],o=out[i];let x=p.x,z=p.z;
+      if(wob&&p.wa){x+=p.wa*Math.sin(p.ww*now+p.wp);z+=p.wb*Math.sin(p.wv*now+p.wq);}
+      o.x=x*cos+z*sin;o.z=-x*sin+z*cos;o.yaw=a+(p.yaw||0);o.walk=false;
+    }
+    return out;
+  }
+  return lay.map(p=>{let x=p.x,z=p.z;if(wob&&p.wa){x+=p.wa*Math.sin(p.ww*now+p.wp);z+=p.wb*Math.sin(p.wv*now+p.wq);}
     return {x:x*cos+z*sin,z:-x*sin+z*cos,yaw:a+(p.yaw||0)};});
 }
 // 体の世界の位置からずれ（T.off）を作り直す。中隊が一度に大きく動いたとき（置き直し・乗り降り）は、体も並びのまま一緒に動かす
@@ -693,79 +735,154 @@ function groundBodyShorePoint(f,x,z){
 }
 function groundBodyMove(f,T,tgt,dt){
   const spec=f.groundBodySpec,kind=groundDriveKind(spec),M=GROUND_MOVE[kind],GAIN=GROUND_MOVE.gain,n=tgt.length,{len,wid}=groundBodyDims(spec);
-  const vU=Math.max(.5,(f.groundApproach?.speed??f.speed)||1),L=Math.max(len,.05),sepR=wid*1.6;   // よける距離: 体の幅の1.6倍（並びの横の間隔より狭く）
-  const shore=!f.embarked&&!f.groundApproach&&!groundStandingWater(groundMapX(f.pos.x),groundMapY(f.pos.z));
+  const vU=Math.max(.5,(f.groundApproach?.speed??f.speed)||1),L=Math.max(len,.05),sepR=wid*1.6,sepR2=sepR*sepR;   // よける距離: 体の幅の1.6倍（並びの横の間隔より狭く）
+  const d=groundData(),halfW=d.meta.widthKm/2,halfH=d.meta.heightKm/2,invScale=1/GROUND_SCALE;
+  const sea=d.water.sea,hasSea=sea.length>0,ponds=d.water.ponds,pondBins=ponds.length?groundPondIndex(ponds).bins:null;
+  const inWater=(wx,wz)=>{
+    if(!hasSea&&!pondBins)return false;
+    const mx=wx*invScale+halfW,my=halfH-wz*invScale;
+    if(hasSea&&groundInside(mx,my,sea))return true;
+    if(!pondBins)return false;
+    const list=pondBins.get(Math.floor(my/GROUND_POND_CELL)*100000+Math.floor(mx/GROUND_POND_CELL));
+    if(!list)return false;
+    for(let k=0;k<list.length;k++)if(groundInside(mx,my,list[k]))return true;
+    return false;
+  };
+  const fpx=f.pos.x,fpz=f.pos.z;
+  let shore=!f.embarked&&!f.groundApproach&&(hasSea||!!pondBins)&&!inWater(fpx,fpz);
+  const psM=T.psM??=[],psS=T.psS??=[],psK=T.psK??=[],ax=T.ax,az=T.az,vx=T.vx,vz=T.vz,tv=T.v,tyaw=T.yaw,tgear=T.gear,tmoving=T.moving,toff=T.off,tmode=T.mode,tarrSlot=T.arrSlot,tslot=T.slot,tpp=T.pp,tkey=T.key;
+  if(shore){
+    let minWX=fpx,maxWX=fpx,minWZ=fpz,maxWZ=fpz;
+    for(let i=0;i<n;i++){
+      const tx=fpx+tgt[i].x,tz=fpz+tgt[i].z,cx=ax[i],cz=az[i];
+      if(tx<minWX)minWX=tx;if(tx>maxWX)maxWX=tx;if(tz<minWZ)minWZ=tz;if(tz>maxWZ)maxWZ=tz;
+      if(cx<minWX)minWX=cx;if(cx>maxWX)maxWX=cx;if(cz<minWZ)minWZ=cz;if(cz>maxWZ)maxWZ=cz;
+    }
+    const pad=vU*dt*2+.1;
+    const mMinX=(minWX-pad)*invScale+halfW,mMaxX=(maxWX+pad)*invScale+halfW;
+    const mMinY=halfH-(maxWZ+pad)*invScale,mMaxY=halfH-(minWZ-pad)*invScale;
+    let mayHitWater=false;
+    if(hasSea){
+      const sb=groundInsideGrid(sea);
+      if(mMaxX>=sb.minX&&mMinX<=sb.maxX&&mMaxY>=sb.minY&&mMinY<=sb.maxY)mayHitWater=true;
+    }
+    if(!mayHitWater&&pondBins){
+      const c0=Math.floor(mMinX/GROUND_POND_CELL),c1=Math.floor(mMaxX/GROUND_POND_CELL);
+      const r0=Math.floor(mMinY/GROUND_POND_CELL),r1=Math.floor(mMaxY/GROUND_POND_CELL);
+      for(let r=r0;r<=r1&&!mayHitWater;r++){
+        const rk=r*100000;
+        for(let c=c0;c<=c1;c++)if(pondBins.has(rk+c)){mayHitWater=true;break;}
+      }
+    }
+    if(!mayHitWater)shore=false;
+  }
+  const isFoot=kind==='foot',isWheel=kind==='wheel',isInf=isFoot&&GROUND_INFANTRY_KINDS.has(f.groundKind),bodies=f.bodies;
+  const arrive=isFoot?.02:isWheel?Math.max(.05,L*.3):Math.max(.04,L*.12),arrive3=arrive*3,arriveHalf=arrive*.5;
+  const cap=vU*1.3,cap2=cap*cap,stillLim2=(.08*vU)*(.08*vU),movedLim=.05*vU,movedLim2=movedLim*movedLim;
+  const invDt=1/dt,sepScale=vU*.8/sepR,accelA=M.accel*vU*dt,accelA2=accelA*accelA;
+  const footOm=isFoot?Math.min(M.cap,M.turn*vU/L)*dt:0;
+  const parkOm=isWheel?0:Math.min(M.cap||4,(M.turn||1)*vU/L)*dt;
+  const parkLim=(M.park||0)*L,parkLat=parkLim*.4,revSpeed=(M.rev||0)*vU,revMaxL=(M.revMax||0)*L;
+  const nonWheelOm=isWheel?0:Math.min(M.cap,M.turn*vU/L)*dt,wheelRadL=isWheel?M.radius*L:1;
+  const pivotC0=!isFoot&&!isWheel?Math.cos(M.pivot*Math.PI/180):0,pivotDen=1-pivotC0,turnThresh=.5*dt;
+  let allSettled=true;
   for(let i=0;i<n;i++){
     // 行き先の名札（並びの種類・位置の番号・並びの鍵）。文字列を毎回作らず、3つの値をそのまま比べる
-    const p=tgt[i],mode=T.mode[i],slot=mode==='s'?T.arrSlot[i]:T.slot[i],psM=T.psM??=[],psS=T.psS??=[],psK=T.psK??=[];
-    let Px=f.pos.x+p.x,Pz=f.pos.z+p.z;
-    if(shore&&groundStandingWater(groundMapX(Px),groundMapY(Pz))){
+    const p=tgt[i],mode=tmode[i],slot=mode==='s'?tarrSlot[i]:tslot[i];
+    let Px=fpx+p.x,Pz=fpz+p.z;
+    if(shore&&inWater(Px,Pz)){
       const dry=groundBodyShorePoint(f,Px,Pz);Px=dry.x;Pz=dry.z;
     }
-    const same=psM[i]===mode&&psS[i]===slot&&psK[i]===T.key;
+    const same=psM[i]===mode&&psS[i]===slot&&psK[i]===tkey;
     // 行き先の動き（並びの位置が中隊と一緒に動いていれば、その速さで先回りする）
-    let vtx=0,vtz=0;const prev=T.pp[i];
-    if(same&&prev){vtx=(Px-prev.x)/dt;vtz=(Pz-prev.z)/dt;const m=Math.hypot(vtx,vtz),cap=vU*1.3;if(m>cap){vtx*=cap/m;vtz*=cap/m;}}
-    if(prev){prev.x=Px;prev.z=Pz;}else T.pp[i]={x:Px,z:Pz};psM[i]=mode;psS[i]=slot;psK[i]=T.key;
-    const ex=Px-T.ax[i],ez=Pz-T.az[i],e=Math.hypot(ex,ez),vmax=(p.walk?1:1.5)*vU,still=Math.hypot(vtx,vtz)<.08*vU;
-    const arrive=kind==='foot'?.02:kind==='wheel'?Math.max(.05,L*.3):Math.max(.04,L*.12);
+    let vtx=0,vtz=0;const prev=tpp[i];
+    if(same&&prev){
+      vtx=(Px-prev.x)*invDt;vtz=(Pz-prev.z)*invDt;
+      const m2=vtx*vtx+vtz*vtz;
+      if(m2>cap2){const sc=cap/Math.sqrt(m2);vtx*=sc;vtz*=sc;}
+    }
+    if(prev){prev.x=Px;prev.z=Pz;}else tpp[i]={x:Px,z:Pz};psM[i]=mode;psS[i]=slot;psK[i]=tkey;
+    const oldX=ax[i],oldZ=az[i],ex=Px-oldX,ez=Pz-oldZ,e2=ex*ex+ez*ez,e=e2>0?Math.sqrt(e2):0;
+    const vmax=(p.walk?1:1.5)*vU,still=vtx*vtx+vtz*vtz<stillLim2;
     let dx=vtx+ex*GAIN,dz=vtz+ez*GAIN;
     // よける（同じ中隊の体どうし）。よける向きのうち行き先から遠ざかる分は捨て、横へよけるだけにする（隣の体に押し返されて行き先へ着けなくならない）
-    if(!(still&&e<arrive*3)){let px=0,pz=0;for(let j=0;j<n;j++){if(j===i)continue;const sx=T.ax[i]-T.ax[j],sz=T.az[i]-T.az[j];if(Math.abs(sx)>=sepR||Math.abs(sz)>=sepR)continue;const d=Math.hypot(sx,sz);if(d>1e-6&&d<sepR){const k=(sepR-d)/sepR*vU*.8/d;px+=sx*k;pz+=sz*k;}}
-      if(e>1e-6){const back=(px*ex+pz*ez)/e;if(back<0){px-=back*ex/e;pz-=back*ez/e;}}dx+=px;dz+=pz;}
-    let dm=Math.hypot(dx,dz);if(dm>vmax){dx*=vmax/dm;dz*=vmax/dm;dm=vmax;}
+    if(!(still&&e<arrive3)){
+      let px=0,pz=0;
+      for(let j=0;j<n;j++){
+        if(j===i)continue;
+        const sx=oldX-ax[j];if(sx>=sepR||sx<=-sepR)continue;
+        const sz=oldZ-az[j];if(sz>=sepR||sz<=-sepR)continue;
+        const d2=sx*sx+sz*sz;
+        if(d2>1e-12&&d2<sepR2){const dist=Math.sqrt(d2),k=(sepR-dist)*sepScale/dist;px+=sx*k;pz+=sz*k;}
+      }
+      if(e>1e-6){const back=(px*ex+pz*ez)/e;if(back<0){const invE=back/e;px-=invE*ex;pz-=invE*ez;}}
+      dx+=px;dz+=pz;
+    }
+    const dm2=dx*dx+dz*dz;let dm=dm2>0?Math.sqrt(dm2):0;
+    if(dm>vmax){const sc=vmax/dm;dx*=sc;dz*=sc;dm=vmax;}
     if(still&&e<arrive){dx=dz=0;dm=0;}
-    const yaw=T.yaw[i],oldX=T.ax[i],oldZ=T.az[i];let moved=false,turned=0,aiming=false;
-    if(kind==='foot'){
+    const yaw=tyaw[i];let moved=false,turned=0,aiming=false;
+    if(isFoot){
       // 遠くへ進む（中隊について行く）ときは進む向きを向く。止まった並びの近くの動き直しは、並びの向きのまま横・後ろへ歩く。
       // 歩兵系は撃った相手の体の向きへ速く向き直り、保持が切れたら並びの向きへ戻る。
-      const look=GROUND_INFANTRY_KINDS.has(f.groundKind)?f.bodies?.[i]?.look:null;
+      const look=isInf?bodies?.[i]?.look:null;
       aiming=!!(look&&look.until>gameSec);
       const travel=dm>1e-6&&(!still||e>4*L),want=travel?Math.atan2(dx,dz):aiming?look.yaw:p.yaw;
-      const om=Math.min(M.cap,M.turn*vU/L)*dt,dy=groundWrap(want-yaw),t=Math.max(-om,Math.min(om,dy));T.yaw[i]=yaw+t;turned=Math.abs(t);
-      let lim=vmax;if(dm>1e-6){const c=(dx*Math.sin(T.yaw[i])+dz*Math.cos(T.yaw[i]))/dm;lim*=c>=0?M.side+(1-M.side)*c:M.side+(M.back-M.side)*(-c);}
-      let wx=dx,wz=dz;if(dm>lim){wx*=lim/dm;wz*=lim/dm;}
-      const a=M.accel*vU*dt,ddx=wx-T.vx[i],ddz=wz-T.vz[i],dd=Math.hypot(ddx,ddz),k=dd>a?a/dd:1;
-      T.vx[i]+=ddx*k;T.vz[i]+=ddz*k;T.ax[i]+=T.vx[i]*dt;T.az[i]+=T.vz[i]*dt;
-      moved=Math.hypot(T.vx[i],T.vz[i])>.05*vU;
-    }else if(still&&e<M.park*L&&(kind==='wheel'||Math.abs(ex*Math.cos(p.yaw)-ez*Math.sin(p.yaw))<M.park*L*.4)){
+      const dy=groundWrap(want-yaw),t=dy>footOm?footOm:dy<-footOm?-footOm:dy;
+      const nyaw=yaw+t;tyaw[i]=nyaw;turned=t<0?-t:t;
+      let lim=vmax;if(dm>1e-6){const c=(dx*Math.sin(nyaw)+dz*Math.cos(nyaw))/dm;lim*=c>=0?M.side+(1-M.side)*c:M.side+(M.back-M.side)*(-c);}
+      let wx=dx,wz=dz;if(dm>lim){const sc=lim/dm;wx*=sc;wz*=sc;}
+      const ddx=wx-vx[i],ddz=wz-vz[i],dd2=ddx*ddx+ddz*ddz,k=dd2>accelA2?accelA/Math.sqrt(dd2):1;
+      const nvx=vx[i]+ddx*k,nvz=vz[i]+ddz*k;vx[i]=nvx;vz[i]=nvz;ax[i]=oldX+nvx*dt;az[i]=oldZ+nvz*dt;
+      moved=nvx*nvx+nvz*nvz>movedLim2;
+    }else if(still&&e<parkLim&&(isWheel||Math.abs(ex*Math.cos(p.yaw)-ez*Math.sin(p.yaw))<parkLat)){
       // 止まる位置のすぐそば: 止まる向きへ回り（装輪は回れない）、前後だけで位置を合わせる。横の少しのずれ（体の長さの0.24倍まで）は直さない。
       // それより横にずれていれば（装軌・二足歩行）、下の動きでその場で回って少し進み、着いてから止まる向きへ回り直す
-      const want=kind==='wheel'?yaw:p.yaw,om=Math.min(M.cap||4,(M.turn||1)*vU/L)*dt,dy=groundWrap(want-yaw),t=kind==='wheel'?0:Math.max(-om,Math.min(om,dy));T.yaw[i]=yaw+t;turned=Math.abs(t);
-      const along=ex*Math.sin(T.yaw[i])+ez*Math.cos(T.yaw[i]),goal=Math.abs(along)<arrive*.5||Math.abs(groundWrap(want-T.yaw[i]))>.35?0:Math.max(-M.rev*vU,Math.min(vmax,along*GAIN)),a=M.accel*vU*dt;
-      T.v[i]+=Math.max(-a,Math.min(a,goal-T.v[i]));T.gear[i]=T.v[i]<0?-1:1;
-      T.ax[i]+=Math.sin(T.yaw[i])*T.v[i]*dt;T.az[i]+=Math.cos(T.yaw[i])*T.v[i]*dt;moved=Math.abs(T.v[i])>.05*vU;
+      const want=isWheel?yaw:p.yaw,dy=groundWrap(want-yaw),t=isWheel?0:dy>parkOm?parkOm:dy<-parkOm?-parkOm:dy;
+      const nyaw=yaw+t;tyaw[i]=nyaw;turned=t<0?-t:t;
+      const sy=Math.sin(nyaw),cy=Math.cos(nyaw),along=ex*sy+ez*cy;
+      const goal=Math.abs(along)<arriveHalf||Math.abs(groundWrap(want-nyaw))>.35?0:Math.max(-revSpeed,Math.min(vmax,along*GAIN));
+      const dv=goal-tv[i],nv=tv[i]+(dv>accelA?accelA:dv<-accelA?-accelA:dv);
+      tv[i]=nv;tgear[i]=nv<0?-1:1;
+      ax[i]=oldX+sy*nv*dt;az[i]=oldZ+cy*nv*dt;moved=Math.abs(nv)>movedLim;
     }else{
-      let g=T.gear[i],want=yaw,spd=0;
+      let g=tgear[i],want=yaw,spd=0;
       if(dm>1e-6){
-        const dir=Math.atan2(dx,dz),err=groundWrap(dir-yaw);
+        const dir=Math.atan2(dx,dz),err=groundWrap(dir-yaw),absErr=err<0?-err:err;
         // 前か後ろか: 行き先がすぐ後ろで、止まる並びの向きが今の向きに近いときは、向きを変えずに後ろへ下がる
-        const near=still&&e<M.revMax*L&&Math.abs(groundWrap(p.yaw-yaw))<Math.PI/3;
-        if(g===1&&near&&Math.abs(err)>Math.PI*.6)g=-1;else if(g===-1&&(!near||Math.abs(err)<Math.PI*.35))g=1;
+        const near=still&&e<revMaxL&&Math.abs(groundWrap(p.yaw-yaw))<Math.PI/3;
+        if(g===1&&near&&absErr>Math.PI*.6)g=-1;else if(g===-1&&(!near||absErr<Math.PI*.35))g=1;
         // 装輪は、近くで真横の行き先へは回り込めないので、そこで止まる
-        if(kind==='wheel'&&g===1&&still&&e<L*.6&&Math.abs(err)>Math.PI*.4){dm=0;}
-        else{T.gear[i]=g;want=g===1?dir:dir+Math.PI;spd=g===1?dm:Math.min(dm,M.rev*vU);}
+        if(isWheel&&g===1&&still&&e<L*.6&&absErr>Math.PI*.4){dm=0;}
+        else{tgear[i]=g;want=g===1?dir:dir+Math.PI;spd=g===1?dm:Math.min(dm,revSpeed);}
       }
-      if(dm<=1e-6){T.gear[i]=1;want=kind==='wheel'?yaw:p.yaw;spd=0;}
-      const om=kind==='wheel'?Math.abs(T.v[i])/(M.radius*L)*dt:Math.min(M.cap,M.turn*vU/L)*dt;   // 装輪は進んでいるときだけ曲がれる
-      const dy=groundWrap(want-yaw),t=Math.max(-om,Math.min(om,dy));T.yaw[i]=yaw+t;turned=Math.abs(t);
-      const e2=Math.abs(groundWrap(want-T.yaw[i]));
-      if(kind==='wheel'){if(spd>0)spd*=Math.max(M.minFwd,Math.cos(Math.min(e2,Math.PI/2)));}
-      else{const c0=Math.cos(M.pivot*Math.PI/180);spd*=Math.max(0,Math.min(1,(Math.cos(e2)-c0)/(1-c0)));}   // 向きが大きくずれていれば進まずに、その場で回る
-      const goal=T.gear[i]*spd,a=M.accel*vU*dt;T.v[i]+=Math.max(-a,Math.min(a,goal-T.v[i]));
-      T.ax[i]+=Math.sin(T.yaw[i])*T.v[i]*dt;T.az[i]+=Math.cos(T.yaw[i])*T.v[i]*dt;
-      moved=Math.abs(T.v[i])>.05*vU;
+      if(dm<=1e-6){tgear[i]=1;want=isWheel?yaw:p.yaw;spd=0;}
+      const om=isWheel?Math.abs(tv[i])/wheelRadL*dt:nonWheelOm;   // 装輪は進んでいるときだけ曲がれる
+      const dy=groundWrap(want-yaw),t=dy>om?om:dy<-om?-om:dy;
+      const nyaw=yaw+t;tyaw[i]=nyaw;turned=t<0?-t:t;
+      const e2w=Math.abs(groundWrap(want-nyaw));
+      if(isWheel){if(spd>0)spd*=Math.max(M.minFwd,Math.cos(e2w<Math.PI/2?e2w:Math.PI/2));}
+      else{const fspd=(Math.cos(e2w)-pivotC0)/pivotDen;spd*=fspd<0?0:fspd>1?1:fspd;}   // 向きが大きくずれていれば進まずに、その場で回る
+      const goal=tgear[i]*spd,dv=goal-tv[i],nv=tv[i]+(dv>accelA?accelA:dv<-accelA?-accelA:dv);
+      tv[i]=nv;
+      ax[i]=oldX+Math.sin(nyaw)*nv*dt;az[i]=oldZ+Math.cos(nyaw)*nv*dt;
+      moved=Math.abs(nv)>movedLim;
     }
-    if(shore&&groundStandingWater(groundMapX(T.ax[i]),groundMapY(T.az[i]))){
-      const dry=groundStandingWater(groundMapX(oldX),groundMapY(oldZ))?groundBodyShorePoint(f,oldX,oldZ):null;
-      T.ax[i]=dry?.x??oldX;T.az[i]=dry?.z??oldZ;
-      T.vx[i]=T.vz[i]=0;
-      if(kind!=='wheel')T.v[i]=0;
+    if(shore&&inWater(ax[i],az[i])){
+      const dry=inWater(oldX,oldZ)?groundBodyShorePoint(f,oldX,oldZ):null;
+      ax[i]=dry?.x??oldX;az[i]=dry?.z??oldZ;
+      vx[i]=vz[i]=0;
+      if(!isWheel)tv[i]=0;
       moved=false;
     }
-    T.moving[i]=moved||!aiming&&turned>.5*dt;
-    T.off[i].x=T.ax[i]-f.pos.x;T.off[i].z=T.az[i]-f.pos.z;
+    tmoving[i]=moved||!aiming&&turned>turnThresh;
+    const oi=toff[i];oi.x=ax[i]-fpx;oi.z=az[i]-fpz;
+    if(allSettled){
+      const stopped=isFoot?(vx[i]===0&&vz[i]===0):tv[i]===0;
+      if(!still||!(e<arrive)||moved||turned>0||aiming||!stopped||tmoving[i])allSettled=false;
+    }
   }
+  return allSettled;
 }
 /* 体ごとの動きを返す。体を1つにまとめて扱う隊は null。
    advance: 今の時刻まで進める（groundStep の中で、中隊が動いた直後に1回だけ）。進めるとき、体は世界の位置のまま中隊の動きを追う
@@ -791,44 +908,60 @@ function groundBodyTrack(f,advance=false){
   }
   const dt=gameSec-T.t;
   if(!advance||!(dt>0))return T;
+  const o=f.order,plain=state==='move'&&L.move.march&&o?.type==='move'&&o.path?.points;
+  // 完全静止・整列済みの中隊は、位置・向き・陣形・歩兵の視線保持がすべて不変なら体の移動計算を省略できる。
+  if(T.settled&&!plain&&!L[state].march&&!T.arr&&T.key===key&&f.pos.x===T.px&&f.pos.z===T.pz&&f.heading.x===T.settledHx&&f.heading.z===T.settledHz&&
+    !((state==='chase'||state==='advance')&&gameSec-(f.groundMovedAt??-Infinity)<.4)){
+    let hasLook=false;
+    if(GROUND_INFANTRY_KINDS.has(f.groundKind)&&f.bodies){
+      for(let i=0;i<f.bodies.length;i++){const lk=f.bodies[i].look;if(lk&&lk.until>T.t){hasLook=true;break;}}
+    }
+    if(!hasLook){T.t=gameSec;return T;}
+  }
   groundTrackSync(f,T,dt);
-  const o=f.order,plain=state==='move'&&L.move.march&&o?.type==='move'&&o.path?.points,tgt=new Array(n);
+  const tgt=T.tgt&&T.tgt.length===n?T.tgt:(T.tgt=Array.from({length:n},()=>({x:0,z:0,yaw:0,walk:false})));
+  const tgBuf=T.tgBuf&&T.tgBuf.length===n?T.tgBuf:(T.tgBuf=Array.from({length:n},()=>({x:0,z:0,yaw:0,walk:false})));
+  const marchBuf=T.marchBuf&&T.marchBuf.length===n?T.marchBuf:(T.marchBuf=Array.from({length:n},()=>({x:0,z:0,yaw:0,a:0})));
   if(T.arr&&o&&T.arr.order!==o){T.arr=null;T.mode.fill('f');T.key=null;}   // 新しい命令: 着く途中の並びをやめる
   const peel=i=>{const A=T.arr,bx=f.pos.x+T.off[i].x,bz=f.pos.z+T.off[i].z;let best=-1,bd=Infinity;
-    A.slots.forEach((s,j)=>{if(A.used[j])return;const d=Math.hypot(s.x-bx,s.z-bz);if(d<bd){bd=d;best=j;}});
+    for(let j=0;j<A.slots.length;j++){if(A.used[j])continue;const s=A.slots[j],dx=s.x-bx,dz=s.z-bz,d=dx*dx+dz*dz;if(d<bd){bd=d;best=j;}}
     A.used[best]=true;T.arrSlot[i]=best;T.mode[i]='s';};
-  const slotTgt=i=>{const s=T.arr.slots[T.arrSlot[i]];return {x:s.x-f.pos.x,z:s.z-f.pos.z,yaw:s.yaw,walk:true};};
+  const writeSlotTgt=(i,dst)=>{const s=T.arr.slots[T.arrSlot[i]];dst.x=s.x-f.pos.x;dst.z=s.z-f.pos.z;dst.yaw=s.yaw;dst.walk=true;};
   if(plain){
     const lay=L.move,half=lay.L/2,p=o.path,aheadPts=[];for(let i=p.atIndex||0;i<p.points.length;i++)aheadPts.push(p.points[i]);
     const at=groundPathSampler(f.pos,f.heading,aheadPts,(f.groundTrail||[]).slice(1),-(half+1+lay.smooth),half+1+lay.smooth,lay.smooth);
-    const march=lay.map(b=>groundMarchBody(at,half,b,0,gameSec)),limit=half+6,rem=groundPolyLength([{x:f.pos.x,z:f.pos.z},...aheadPts],limit),known=!f.groundApproach&&rem<=limit;
+    for(let i=0;i<lay.length;i++)groundMarchBody(at,half,lay[i],0,gameSec,marchBuf[i]);
+    const limit=half+6,rem=groundPolyLength([{x:f.pos.x,z:f.pos.z},...aheadPts],limit),known=!f.groundApproach&&rem<=limit;
     if(known&&!T.arr){T.arr=groundArrival(f,L,o,aheadPts);
       // 列の半分より短い動き直し: 列を作らず、全員がそのまま近い順に新しい位置へ向かう
       if(rem<half){const A=T.arr,sl=groundAssignBest(T.off,A.slots.map(q=>({x:q.x-f.pos.x,z:q.z-f.pos.z})),T.slot);for(let i=0;i<n;i++){T.arrSlot[i]=sl[i];A.used[sl[i]]=true;T.mode[i]='s';}}}
-    if(T.key!==key&&!T.arr){T.slot=groundAssignBest(T.off,march.map(m=>({x:m.x-f.pos.x,z:m.z-f.pos.z})),T.slot);T.key=key;}
+    if(T.key!==key&&!T.arr){T.slot=groundAssignBest(T.off,marchBuf.map(m=>({x:m.x-f.pos.x,z:m.z-f.pos.z})),T.slot);T.key=key;}
     if(T.arr){T.arr.behind=(f.groundTrail||[]).slice(1);T.arr.dir={x:f.heading.x,z:f.heading.z};T.arr.at=null;}
     for(let i=0;i<n;i++){
-      if(T.mode[i]!=='s'){const m=march[T.slot[i]];if(T.arr&&known&&m.a-rem>=-T.arr.R)peel(i);else{T.mode[i]='m';tgt[i]={x:m.x-f.pos.x,z:m.z-f.pos.z,yaw:m.yaw};continue;}}
-      tgt[i]=slotTgt(i);
+      if(T.mode[i]!=='s'){const m=marchBuf[T.slot[i]];if(T.arr&&known&&m.a-rem>=-T.arr.R)peel(i);else{T.mode[i]='m';const d=tgt[i];d.x=m.x-f.pos.x;d.z=m.z-f.pos.z;d.yaw=m.yaw;d.walk=false;continue;}}
+      writeSlotTgt(i,tgt[i]);
     }
   }else if(T.arr&&T.mode.some(m=>m==='m')){
     // 部隊の印は止まった。列に残った体は、通った道を進み続ける
     const A=T.arr,lay=L.move,half=lay.L/2;A.dist+=(f.speed||1)*dt;
-    const at=A.at||(A.at=groundPathSampler(A.D,A.dir,[],A.behind||[],-(half+1+lay.smooth),1+lay.smooth,lay.smooth));
+    const at=A.at||(A.at=groundPathSampler(A.D,A.dir,[],A.behind||[],-(half+1+lay.smooth),1+lay.smooth,lay.smooth,true));
+    const tmp=marchBuf[0];
     for(let i=0;i<n;i++){
-      if(T.mode[i]!=='s'){const m=groundMarchBody(at,half,lay[T.slot[i]],A.dist,gameSec);if(m.a>=-A.R)peel(i);else{tgt[i]={x:m.x-f.pos.x,z:m.z-f.pos.z,yaw:m.yaw};continue;}}
-      tgt[i]=slotTgt(i);
+      if(T.mode[i]!=='s'){const m=groundMarchBody(at,half,lay[T.slot[i]],A.dist,gameSec,tmp);if(m.a>=-A.R)peel(i);else{const d=tgt[i];d.x=m.x-f.pos.x;d.z=m.z-f.pos.z;d.yaw=m.yaw;d.walk=false;continue;}}
+      writeSlotTgt(i,tgt[i]);
     }
   }else{
     if(T.arr&&state!=='move'){T.slot=T.arrSlot.slice();T.key=key;T.arr=null;T.mode.fill('f');}   // 全員が位置についた
-    if(T.arr){for(let i=0;i<n;i++)tgt[i]=slotTgt(i);}
+    if(T.arr){for(let i=0;i<n;i++)writeSlotTgt(i,tgt[i]);}
     else{
-      const tg=groundFormationTargets(f,L,state);
+      const tg=groundFormationTargets(f,L,state,tgBuf);
       if(T.key!==key){if(spec.form!=='wasArrow')T.slot=groundAssignBest(T.off,tg,T.slot);T.key=key;}
-      for(let i=0;i<n;i++)tgt[i]=tg[T.slot[i]];
+      for(let i=0;i<n;i++){const src=tg[T.slot[i]],d=tgt[i];d.x=src.x;d.z=src.z;d.yaw=src.yaw;d.walk=false;}
     }
   }
-  groundBodyMove(f,T,tgt,dt);
+  const settled=groundBodyMove(f,T,tgt,dt);
+  T.settled=settled&&!plain&&!L[state].march&&!T.arr&&!((state==='chase'||state==='advance')&&gameSec-(f.groundMovedAt??-Infinity)<.4);
+  T.settledHx=f.heading.x;T.settledHz=f.heading.z;
   T.t=gameSec;T.px=f.pos.x;T.pz=f.pos.z;
   return T;
 }
@@ -2264,11 +2397,34 @@ function groundBodyPositions(f){
   const flight=flying?groundWasFlightTrack(f):null,T=centered||flying?null:groundBodyTrack(f);
   let positions,yaws=null;
   if(flight){
-    const dx=f.pos.x-flight.last.x,dy=f.pos.y-flight.last.y,dz=f.pos.z-flight.last.z;
-    positions=flight.bodies.map(b=>new THREE.Vector3(b.pos.x+dx,b.pos.y+dy,b.pos.z+dz));
-    yaws=flight.bodies.map(b=>b.yaw);
-  }else if(!T)positions=[f.pos.clone()];
-  else{positions=T.off.map(o=>new THREE.Vector3(f.pos.x+o.x,f.pos.y,f.pos.z+o.z));yaws=T.yaw.slice();}
+    const dx=f.pos.x-flight.last.x,dy=f.pos.y-flight.last.y,dz=f.pos.z-flight.last.z,fb=flight.bodies,len=fb.length;
+    positions=c&&c.positions&&c.positions.length===len?c.positions:new Array(len);
+    yaws=c&&c.yaws&&c.yaws.length===len?c.yaws:new Array(len);
+    for(let i=0;i<len;i++){
+      const b=fb[i];
+      if(positions[i])positions[i].set(b.pos.x+dx,b.pos.y+dy,b.pos.z+dz);
+      else positions[i]=new THREE.Vector3(b.pos.x+dx,b.pos.y+dy,b.pos.z+dz);
+      yaws[i]=b.yaw;
+    }
+  }else if(!T){
+    if(c&&c.positions&&c.positions.length===1){positions=c.positions;positions[0].copy(f.pos);}
+    else positions=[f.pos.clone()];
+  }else{
+    const toff=T.off,tyaw=T.yaw,len=toff.length,fx=f.pos.x,fy=f.pos.y,fz=f.pos.z;
+    positions=c&&c.positions&&c.positions.length===len?c.positions:new Array(len);
+    yaws=c&&c.yaws&&c.yaws.length===len?c.yaws:new Array(len);
+    for(let i=0;i<len;i++){
+      const o=toff[i];
+      if(positions[i])positions[i].set(fx+o.x,fy,fz+o.z);
+      else positions[i]=new THREE.Vector3(fx+o.x,fy,fz+o.z);
+      yaws[i]=tyaw[i];
+    }
+  }
+  if(c){
+    c.x=f.pos.x;c.y=f.pos.y;c.z=f.pos.z;c.band=f.band;c.t=gameSec;c.spec=spec;c.centered=centered;c.flying=flying;
+    c.flightState=flightState;c.flight=flight;c.track=T;c.ht=T?.t;c.positions=positions;c.yaws=yaws;c.air=undefined;
+    return c;
+  }
   return f.groundBodyGeometry={x:f.pos.x,y:f.pos.y,z:f.pos.z,band:f.band,t:gameSec,spec,centered,flying,flightState,flight,track:T,ht:T?.t,positions,yaws};
 }
 function groundBodyPosition(f,i){const positions=groundBodyPositions(f).positions;return (positions[i]||positions[0]).clone();}
@@ -2776,10 +2932,13 @@ function groundTargetSlotOf(f){
   return (h>>>0)%GROUND_TARGET_SCAN_SLOTS;
 }
 function groundDirectTarget(f){
+  const ranges=groundFireRanges(f);
+  const bound=Math.max(ranges.direct||0,ranges.ground||0,ranges.air||0,ranges.aa||0,ranges.indirect?.max||0);
+  if(!(bound>0))return null;
   const target=f.order?.type==='attack'?f.order.target:null;
-  let ranges,permissionOnly;
+  let permissionOnly;
   // 巡航同士と低高度からの撃ち下ろしは直射を使う。他の組み合わせは自動対空が届く場合、そちらで撃つ。
-  const canFire=t=>groundCanFire(f,t,ranges??=groundFireRanges(f),permissionOnly??=groundPermissionOnly(f))&&(groundWasDuelDirect(f,t)||groundWasLowPassBands(f,t)||
+  const canFire=t=>groundCanFire(f,t,ranges,permissionOnly??=groundPermissionOnly(f))&&(groundWasDuelDirect(f,t)||groundWasLowPassBands(f,t)||
     !(groundWasCruising(t)&&groundHasAirWeapon(f)&&groundAASolution(f,t)));
   if(target&&canFire(target))return target;
   if(f.groundAirPatrol){
@@ -2798,7 +2957,10 @@ function groundDirectTarget(f){
   f.groundTargetScanAt=nowSec;
   f.groundTargetScanX=f.pos.x;f.groundTargetScanZ=f.pos.z;
   f.groundTargetNextScan=nowSec+(firstScan?(f.groundTargetSlot+1)*(GROUND_TARGET_SCAN_SEC/GROUND_TARGET_SCAN_SLOTS):GROUND_TARGET_SCAN_SEC)-1e-9;
-  const pred=t=>t.team!==f.team&&groundSeenBy(f.team,t)&&canFire(t);
+  const isFlightSource=groundWasBodyFlight(f)||groundAirSquad(f);
+  const pred=t=>t.team!==f.team&&t.alive&&groundSeenBy(f.team,t)&&
+    (isFlightSource||groundWasBodyFlight(t)||groundAirSquad(t)||Math.abs(f.pos.x-t.pos.x)<=bound&&Math.abs(f.pos.z-t.pos.z)<=bound)&&
+    canFire(t);
   // 町の中の歩兵は、撃てる装甲車両を先に狙う（ユーザー決定 2026-12-08。ゲリラ的な対戦車火器）
   if(f.band==='ground'&&GROUND_TOWN_AT_KINDS.includes(f.groundKind)&&groundTerrainCover(f)==='town'){
     const armored=groundSelectEnemy(f,t=>pred(t)&&t.band==='ground'&&GROUND_ARMORED_KINDS.includes(t.groundKind));
@@ -2810,10 +2972,17 @@ let groundFirstContact=false;
 function groundRecoverWater(f){
   if(!f.alive||f.embarked||groundAbsent(f)||groundScriptDescending(f)||f.groundDrone||groundFlyingAircraft(f))return;
   const kind=groundMoveKind(f);
-  if(kind==='sea'||kind==='air'||!groundStandingWater(groundMapX(f.pos.x),groundMapY(f.pos.z)))return;
+  if(kind==='sea'||kind==='air')return;
+  const d=groundData();
+  if(f._recoverDryD===d&&f._recoverDryX===f.pos.x&&f._recoverDryZ===f.pos.z)return;
+  if(!groundStandingWater(groundMapX(f.pos.x),groundMapY(f.pos.z),d)){
+    f._recoverDryD=d;f._recoverDryX=f.pos.x;f._recoverDryZ=f.pos.z;
+    return;
+  }
   const land=groundNearestLand(f.pos,kind);
   if(!land)return;
   f.pos.copy(land);f.pos.y=groundUnitHeight(f);
+  f._recoverDryD=d;f._recoverDryX=f.pos.x;f._recoverDryZ=f.pos.z;
   // 古い水上経路と足跡を捨てる。移動命令の経由地と体ごとの向きは保つ。
   f.groundTrail=null;
   const o=f.order;
@@ -2828,11 +2997,11 @@ function groundStep(dt){
   if(over) return;
   if(typeof groundPathInStep==='number')groundPathInStep=++groundPathStepSeq;
   try{
-  for(const f of fleets)groundRecoverWater(f);
+  for(let i=0;i<fleets.length;i++)groundRecoverWater(fleets[i]);
   groundSupplyBefore(dt);
   groundConvoyStep();
   // 案内をとばした後も、残った命令・追撃・射撃目標を毎回消す。
-  for(const f of fleets)if(groundTrainingEnemy(f)){groundClearOrders(f);f.stance='evade';}
+  if(op.groundDrill)for(let i=0;i<fleets.length;i++){const f=fleets[i];if(groundTrainingEnemy(f)){groundClearOrders(f);f.stance='evade';}}
   groundStrikeStep(dt);
   groundTransportStep(dt);
   groundUpdateSight(true);
@@ -2874,12 +3043,20 @@ function groundStep(dt){
   for(const f of fleets)if(f.groundLastPos&&f.groundLastPos.distanceToSquared(f.pos)>1e-10){f.groundMovedAt=gameSec;f.groundLastPos.copy(f.pos);}
   for(const f of fleets)if(f.alive&&f.bodies&&(!groundAbsent(f)||f.groundApproach))groundTrailMark(f);
   // 体ごとの動きを、中隊が動いたあとの位置で進める（このあとの視界・射撃は進めた体の位置を使う）
-  const wasRules=groundRuleSet().wasCombat,dogfights=groundWasDogfightStates(wasRules);
-  for(const f of fleets)if(f.alive&&f.bodies){
-    if(f.groundKind==='was'&&!f.embarked&&!groundAbsent(f))groundWasFlightStep(f,dt,dogfights.get(f));
+  let hasWas=false,hasDrone=false;
+  for(let i=0;i<fleets.length;i++){
+    const f=fleets[i];
+    if(f.groundKind==='was')hasWas=true;
+    if(f.alive&&f.groundDrone)hasDrone=true;
+  }
+  const wasRules=hasWas?groundRuleSet().wasCombat:null,dogfights=hasWas?groundWasDogfightStates(wasRules):null;
+  for(let i=0;i<fleets.length;i++){
+    const f=fleets[i];
+    if(!f.alive||!f.bodies)continue;
+    if(hasWas&&f.groundKind==='was'&&!f.embarked&&!groundAbsent(f))groundWasFlightStep(f,dt,dogfights.get(f));
     groundBodyTrack(f,true);
   }
-  if(dt>0){
+  if(dt>0&&dogfights&&dogfights.size){
     const groups=new Set([...dogfights.values()].map(state=>state.group));
     for(const group of groups)groundWasDogfightSeparate(group,wasRules);
   }
@@ -2890,16 +3067,21 @@ function groundStep(dt){
   groundUpdateSight(true);
   groundInfraredStep();
   // W.A.S. の目標を射撃前にそろえ、処理順によって最初の一撃の回避が変わらないようにする。
-  for(const f of fleets)if(f.groundKind==='was'){
-    const ready=f.alive&&!f.embarked&&!groundAbsent(f)&&!groundScriptDescending(f)&&!f.groundAreaSalvo&&!f.groundVolley&&!f.groundBombRun;
-    f.fireTarget=ready?groundDirectTarget(f):null;
+  if(hasWas){
+    for(let i=0;i<fleets.length;i++){
+      const f=fleets[i];
+      if(f.groundKind!=='was')continue;
+      const ready=f.alive&&!f.embarked&&!groundAbsent(f)&&!groundScriptDescending(f)&&!f.groundAreaSalvo&&!f.groundVolley&&!f.groundBombRun;
+      f.fireTarget=ready?groundDirectTarget(f):null;
+    }
+    groundWasMixedContacts();
   }
-  groundWasMixedContacts();
   const wasGroundAfterAA=[];
-  for(const f of fleets){
+  for(let i=0;i<fleets.length;i++){
+    const f=fleets[i];
     if(!f.alive||f.groundDrone||f.embarked||groundAbsent(f)||groundScriptDescending(f)) continue;
     if(f.bodies)groundBodyFireClocks(f,dt);
-    const dronePriority=f.groundKind==='mobileAA'&&fleets.some(t=>t.groundDrone&&groundAASolution(f,t));
+    const dronePriority=hasDrone&&f.groundKind==='mobileAA'&&fleets.some(t=>t.groundDrone&&groundAASolution(f,t));
     if(dronePriority||f.groundAreaSalvo||f.groundVolley||f.groundBombRun){
       f.fireTarget=null;
       if(f.groundKind==='was')groundWasCombatCruise(f,null);
@@ -2970,11 +3152,20 @@ function groundStepMove(f,dt,front){
 
 // 自動交戦は撃てる敵だけが候補。指揮官は追撃先も選べるが、対戦車の優先は今撃てる相手にだけ付ける。
 function groundSelectEnemy(f,eligible,canCounter){
-  const counters=window.WOS_DATA?.npc?.counters?.ground[f.groundKind];
+  const counters=window.WOS_DATA?.npc?.counters?.ground[f.groundKind],fx=f.pos.x,fz=f.pos.z,team=f.team;
   let target=null,bestDistance=Infinity,bestCounter=false;
-  for(const t of fleets){
-    if(t.groundConvoy||!eligible(t))continue;
-    const counter=!!counters?.includes(t.groundKind)&&(!canCounter||canCounter(f,t)),distance=groundDistanceTo(f,t);
+  for(let i=0;i<fleets.length;i++){
+    const t=fleets[i];
+    if(t.team===team||!t.alive||t.groundConvoy)continue;
+    const isCounterKind=!!counters?.includes(t.groundKind);
+    const dx=fx-t.pos.x,dz=fz-t.pos.z,distance=Math.sqrt(dx*dx+dz*dz);
+    // すでに勝てない候補は高価な eligible(t)（射線・弾道判定）の前に捨てる。
+    if(target){
+      if(bestCounter&&(!isCounterKind||distance>=bestDistance))continue;
+      if(!bestCounter&&!isCounterKind&&distance>=bestDistance)continue;
+    }
+    if(!eligible(t))continue;
+    const counter=isCounterKind&&(!canCounter||canCounter(f,t));
     if(!target||counter&&!bestCounter||counter===bestCounter&&distance<bestDistance){
       target=t;bestDistance=distance;bestCounter=counter;
     }
