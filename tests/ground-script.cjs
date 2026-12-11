@@ -41,6 +41,35 @@ function nodeChecks(){
     // force ごとに上書きできる
     ctx.groundScriptApply({intent:{team:0,force:'alpha',type:'hold',zones:['E']}});
     assert.deepEqual(JSON.parse(JSON.stringify(ctx.groundScriptIntent(0,'alpha'))),{team:0,force:'alpha',type:'hold',zones:['E']});
+    // force 付き intent の via も保持される
+    const via=[[26.9,54.5],[28.2,45.1]];
+    ctx.groundScriptApply({intent:{team:0,force:'alpha',type:'seize',zones:['D'],via}});
+    via[0][0]=99;
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.groundScriptIntent(0,'alpha').via)),[[26.9,54.5],[28.2,45.1]]);
+  });
+  test('段階ごとの期限任務: 期限で負け、取っていれば続く',()=>{
+    const script={
+      win:{at:9999},
+      lose:[
+        {when:{all:[{at:360},{not:{site:'C',owner:0}}]},text:'11:00 までに C 未占領',label:'段階2 C 期限切れ'},
+        {when:{all:[{at:840},{not:{site:'D',owner:0}}]},text:'19:00 までに D 未占領',label:'段階5 D 期限切れ'}
+      ]
+    };
+    const mk=(time,cOwner,dOwner)=>({
+      time,sites:[{id:'C',owner:cOwner,heldBy:[cOwner]},{id:'D',owner:dOwner,heldBy:[dOwner]}],
+      teams:[{initial:100,power:100,alive:1,exited:0},{initial:100,power:100,alive:1,exited:0}],
+      playerAlive:1,units:[],flags:{},done:{}
+    });
+    assert.equal(evalScript(script,mk(359.9,1,1)).end,null);
+    const rC=evalScript(script,mk(360,1,1));
+    assert.equal(rC.end,'lose');assert.equal(rC.why.label,'段階2 C 期限切れ');assert.equal(rC.why.text,'11:00 までに C 未占領');
+    assert.equal(evalScript(script,mk(360,0,1)).end,null);
+    assert.equal(evalScript(script,mk(839.9,0,1)).end,null);
+    const rD=evalScript(script,mk(840,0,1));
+    assert.equal(rD.end,'lose');assert.equal(rD.why.label,'段階5 D 期限切れ');
+    assert.equal(evalScript(script,mk(840,0,0)).end,null);
+    // 一度取った C を奪い返された場合も期限後なら負け
+    assert.equal(evalScript(script,mk(500,1,1)).end,'lose');
   });
   return out;
 }
@@ -126,7 +155,7 @@ async function checkGroundScript(page,check,{shot}={}){
       const script={objective:'部隊別目標試験',win:{at:99999},lose:{wiped:0},events:[
         {id:'init',when:{at:0},do:[
           {intent:{team:1,type:'hold',zones:['F']}},
-          {intent:{team:1,force:'alpha',type:'seize',zones:['B']}},
+          {intent:{team:1,force:'alpha',type:'seize',zones:['B'],via:[[10,20],[12,22]]}},
           {intent:{team:1,type:'hold',zones:['F']}}
         ]}
       ]};
@@ -144,14 +173,38 @@ async function checkGroundScript(page,check,{shot}={}){
       });
       const alphaG=groups.filter(g=>g.force==='alpha');
       const betaG=groups.filter(g=>g.force==='beta');
-      const alphaSeize=alphaG.length>0&&alphaG.every(g=>(g.role==='main'||g.role==='sub')&&g.target==='B'&&g.commander.groupGoal?.type==='seize'&&g.commander.groupGoal?.zones?.includes('B'));
+      const alphaSeize=alphaG.length>0&&alphaG.every(g=>(g.role==='main'||g.role==='sub')&&g.target==='B'&&g.commander.groupGoal?.type==='seize'&&g.commander.groupGoal?.zones?.includes('B')&&JSON.stringify(g.commander.groupGoal?.axisVia)===JSON.stringify([[10,20],[12,22]]));
       const betaHold=betaG.length>0&&betaG.every(g=>g.role==='guard'&&g.commander.groupGoal?.type==='hold');
       const keptAfterTeamIntent=groundScriptIntent(1,'alpha')?.type==='seize'&&groundScriptIntent(1,'beta')?.type==='hold';
       return {separated,alphaSeize,betaHold,keptAfterTeamIntent,
-        summary:groups.map(g=>({force:g.force,role:g.role,target:g.target,goal:g.commander.groupGoal?.type}))};
+        summary:groups.map(g=>({force:g.force,role:g.role,target:g.target,goal:g.commander.groupGoal?.type,axisVia:g.commander.groupGoal?.axisVia}))};
     });
     check(forceIntentResult.separated&&forceIntentResult.alphaSeize&&forceIntentResult.betaHold&&forceIntentResult.keptAfterTeamIntent,
-      '地上台本: force 付き intent はその force の組だけに効き、他は陣営全体に従う',JSON.stringify(forceIntentResult));
+      '地上台本: force 付き intent はその force の組だけに効き、via が axisVia として渡る',JSON.stringify(forceIntentResult));
+    const stageDeadlineResult=await page.evaluate(()=>{
+      const script={
+        objective:'C を 11:00 までに占領せよ',goalShort:'C を 11:00 までに占領',deadline:{until:30,label:'11:00'},
+        win:{at:999},
+        lose:[{when:{all:[{at:30},{not:{site:'C',owner:0}}]},text:'11:00 までに C を占領できなかった。',label:'C 期限切れ'}]
+      };
+      // 1) 未占領のまま期限で負け、理由と任務欄が出る
+      scriptTestStart(script);
+      groundSites.find(s=>s.id==='C').owner=1;
+      updateGoal();
+      const goalText=document.getElementById('gmGoal')?.textContent||'';
+      const untilText=document.getElementById('gmUntil')?.textContent||'';
+      scriptTestAdvance(29.9);const aliveBefore=!over;
+      scriptTestAdvance(30);const lostAtDeadline=over&&outcome===false&&document.getElementById('rp').textContent.includes('11:00 までに C を占領できなかった');
+      // 2) 期限までに占領していれば続く（敵部隊による再占領を防ぐためCの敵を退避）
+      scriptTestStart(script);
+      const sC=groundSites.find(s=>s.id==='C');
+      sC.owner=0;
+      for(const f of fleets)if(f.team===1&&Math.hypot(f.pos.x-sC.pos.x,f.pos.z-sC.pos.z)<sC.captureRadius*2){f.pos.copy(groundPoint(2,2));}
+      scriptTestAdvance(35);const keptWhenOwned=!over;
+      return {goalText,untilText,aliveBefore,lostAtDeadline,keptWhenOwned};
+    });
+    check(stageDeadlineResult.goalText.includes('11:00')&&stageDeadlineResult.untilText.includes('11:00')&&stageDeadlineResult.aliveBefore&&stageDeadlineResult.lostAtDeadline&&stageDeadlineResult.keptWhenOwned,
+      '地上台本: 段階任務の期限で負け・取っていれば続く',JSON.stringify(stageDeadlineResult));
     const resetResult=await page.evaluate(()=>{scriptTestStart();return fleets.length===9&&!fleets.some(f=>f.groundExited)&&groundScriptState.spawned.length===0&&groundScriptState.marks.length===0&&groundScriptState.exits.length===0&&Object.keys(groundScriptState.flags).length===0&&Object.keys(groundScriptState.done).length===0&&Object.keys(groundScriptState.intents).length===0&&Object.keys(groundScriptState.forceIntents).length===0&&Object.keys(groundScriptState.overrides).length===0&&!groundScriptState.result&&!document.querySelector('.ground-script-mark');});
     check(resetResult,'地上台本: やり直しで隊・旗・印・出口・上書きを初期化');
     for(const side of ['win','lose']){

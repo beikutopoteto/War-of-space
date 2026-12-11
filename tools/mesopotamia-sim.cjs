@@ -150,7 +150,8 @@ async function runCase(page,profile,seed){
     const owned=groundSites.filter(s=>s.owner===0).map(s=>s.id).join(',');
     const aOwner=groundSites.find(s=>s.id==='A')?.owner;
     const fOwner=groundSites.find(s=>s.id==='F')?.owner;
-    const reason=aOwner!==0?'A陥落':mine===0?'自軍全滅':(fOwner!==0&&gameSec>=1740-0.2)?'期限F未占領':'F喪失/その他';
+    const scriptReason=typeof groundScriptState!=='undefined'?(groundScriptState?.result?.label||groundScriptState?.result?.text):null;
+    const reason=scriptReason||(aOwner!==0?'A陥落':mine===0?'自軍全滅':(fOwner!==0&&gameSec>=1740-0.2)?'期限F未占領':'F喪失/その他');
     const forces=typeof groundForceStatus==='function'?groundForceStatus():[];
     const forceLog=typeof groundForceLog==='function'?groundForceLog():[];
     return {over,outcome,sec:+gameSec.toFixed(1),clock:clockStr(),owned,aOwner,fOwner,mine,allies,enemies,

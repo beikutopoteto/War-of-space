@@ -2123,7 +2123,8 @@ WOS_DATA.operations.push((()=>{
       unit('第1打撃 第8 自走砲中隊','artillery',36.9,75.8,'ground',{platoons:3,force:'strike1'}),
       unit('新兵師団 第1 強化歩兵中隊','infantry',38.2,73.8,'ground',{platoons:3,force:'strike1'}),
       unit('新兵師団 第2 主力戦車中隊','vehicle',38.5,74.6,'ground',{platoons:3,force:'strike1'}),
-      // 第2打撃群（南橋頭堡 S・9中隊）
+      unit('第1打撃 第1 補給中隊','supply',35.5,75.0,'ground',{force:'strike1'}), // 仮: 西回り行軍の補給維持
+      // 第2打撃群（南橋頭堡 S・10中隊）
       unit('第2打撃 第1 強化歩兵中隊','infantry',54.6,12.8,'ground',{platoons:3,force:'strike2'}),
       unit('第2打撃 第2 主力戦車中隊','vehicle',55.6,12.2,'ground',{platoons:3,force:'strike2'}),
       unit('第2打撃 第3 装甲兵員輸送車中隊','apc',54.2,13.6,'ground',{platoons:3,force:'strike2'}),
@@ -2133,6 +2134,7 @@ WOS_DATA.operations.push((()=>{
       unit('第2打撃 第7 主力戦車中隊','vehicle',55.4,13.0,'ground',{platoons:3,force:'strike2'}),
       unit('第2打撃 第8 装甲兵員輸送車中隊','apc',55.8,11.2,'ground',{platoons:3,force:'strike2'}),
       unit('第2打撃 第9 重強化歩兵中隊','heavyInfantry',56.6,11.8,'ground',{platoons:3,force:'strike2'}),
+      unit('第2打撃 第1 補給中隊','supply',55.0,13.4,'ground',{force:'strike2'}), // 仮: 南回り行軍の補給維持
       // バグダッド守備隊（東岸 A・5中隊）＋東岸砲兵群（4中隊）
       unit('東岸守備 第1 強化歩兵中隊','infantry',52.6,39.6,'ground',{platoons:2,force:'baghdadGuard'}),
       unit('東岸守備 第2 重強化歩兵中隊','heavyInfantry',53.2,40.8,'ground',{platoons:2,force:'baghdadGuard'}),
@@ -2187,12 +2189,26 @@ WOS_DATA.operations.push((()=>{
       enemy('飛行場守備 第3 重歩兵中隊','heavyInfantry',35.1,30.5,'ground',{force:'enemyMain'})
     ],
     groundScript:{
-      objective:'北翼を突破してバグダッド飛行場 F を占領し、翌09.25 10:00まで飛行場 F と東岸本営 A を保持せよ',
-      goalShort:'F 飛行場を占領・保持、A を守る',   // 任務欄の短い目標（battle/ground-mission.js、2026-12-10）
-      loseText:'飛行場 F 占領後の喪失・東岸本営 A 陥落・自軍全滅で敗北',
+      objective:'タージ C を 11:00 までに占領せよ', // 仮: 段階2 任務
+      goalShort:'タージ C を 11:00 までに占領',   // 仮: 任務欄の短い目標（battle/ground-mission.js）
+      deadline:{until:360,label:'11:00'}, // 仮: 段階2 期限
+      loseText:'各段階の期限切れ・飛行場 F 占領後の喪失・東岸本営 A 陥落・自軍全滅で敗北', // 仮
       win:{all:[{hold:{site:'F',team:0,until:holdUntil,label:'保持期限 09.25 10:00'}},{site:'A',owner:0}]},
-      lose:{any:[{lost:'F',team:0},{lost:'A',team:0},{playerWiped:true},{all:[{at:holdUntil},{not:{site:'F',owner:0}}]}]},
+      lose:[
+        {when:{lost:'F',team:0},text:'確保したバグダッド飛行場 F を奪回され、作戦は失敗した。',label:'飛行場 F 喪失'},
+        {when:{lost:'A',team:0},text:'東岸本営 A が陥落し、作戦は失敗した。',label:'東岸本営 A 陥落'},
+        {when:{playerWiped:true},text:'新兵大隊は全滅し、作戦は失敗した。',label:'自軍全滅'},
+        // 仮: 段階ごとの占領期限。期限までに一度でも team 0 が持てば果たした（友軍占領可、のちの喪失は F・A の条件で見る）
+        {when:{all:[{at:360},{not:{flag:'metC'}},{not:{site:'C',owner:0}}]},text:'11:00 までにタージ C を占領できず、北翼の突破に失敗した。',label:'段階2 期限切れ（11:00 C 未占領）'},
+        {when:{all:[{at:840},{not:{flag:'metD'}},{not:{site:'D',owner:0}}]},text:'19:00 までにアブ・グレイブ D を占領できず、10号線の遮断に失敗した。',label:'段階5 期限切れ（19:00 D 未占領）'},
+        {when:{all:[{at:1020},{not:{flag:'metF'}},{not:{site:'F',owner:0}}]},text:'22:00 までにバグダッド飛行場 F を占領できず、作戦は失敗した。',label:'段階6 期限切れ（22:00 F 未占領）'},
+        {when:{all:[{at:holdUntil},{not:{site:'F',owner:0}}]},text:'翌 10:00 の保持期限にバグダッド飛行場 F を確保できず、作戦は失敗した。',label:'保持期限 F 未占領（翌10:00）'}
+      ],
       events:[
+        // 段階任務を果たした印（期限の時点またはそれより前に一度 team 0 が持てば、その後奪い返されても期限切れにしない）
+        {id:'metC',when:{site:'C',owner:0},do:[{flag:'metC'}]},
+        {id:'metD',when:{site:'D',owner:0},do:[{flag:'metD'}]},
+        {id:'metF',when:{site:'F',owner:0},do:[{flag:'metF'}]},
         // 段階1〜7の友軍 intent の時刻と目標は仮（進行表 docs/chapter2.md に合わせる）
         {id:'stage1Hold',when:{at:0},do:[
           // 仮: 段階1（05:00）東岸は A で牽制・砲撃、各打撃群は持ち場（N・S・A）で待機
@@ -2208,6 +2224,7 @@ WOS_DATA.operations.push((()=>{
         {id:'northBreak',when:{at:90},do:[
           // 仮: 段階2（06:30）第1打撃群はタージ C を奪取
           {intent:{team:0,force:'strike1',type:'seize',zones:['C']}},
+          {objective:'タージ C を 11:00 までに占領せよ',goalShort:'タージ C を 11:00 までに占領',deadline:{until:360,label:'11:00'}}, // 仮
           {say:['中東方面司令部','06時30分、北翼主攻を開始。新兵大隊はタージを突き破れ。第1打撃群は西側を回り込み、敵の退路を塞げ。']},
           {say:['リコ軍曹','タージの守備隊は二線級、装甲は薄いようです。第1打撃群と歩調を合わせて1号線を断ちましょう。']}
         ]},
@@ -2226,19 +2243,26 @@ WOS_DATA.operations.push((()=>{
             enemy('機甲予備 第5 戦車中隊','vehicle',-12,41.3,'ground',{force:'enemyReserve'})
           ]}},
           {intent:{team:1,type:'seize',zones:['C','A']}},
+          {objective:'敵機甲予備を撃破し、アブ・グレイブ D を 19:00 までに占領せよ',goalShort:'アブ・グレイブ D を 19:00 までに占領',deadline:{until:840,label:'19:00'}}, // 仮
           {say:['リコ軍曹','少佐、南方に大規模な装甲反応！ 照合します……市街西方の敵機甲予備です。']},
           {say:['中東方面司令部','新兵大隊は正面で受け止めろ。第1打撃群が西から回り込み、東岸砲兵群が火力を被せる。ここで叩き潰せ。']}
         ]},
+        {id:'advanceRoute10',when:{at:420},do:[ // 仮: 12:00 に南北打撃群の D 行きを前倒し（台詞 cutRoute10 は 540 秒のまま）
+          // 仮: 第1打撃群は C の西から運河の橋（28.2,45.1）を越えて D の西へ回り込む（B・F から離れた西側）
+          {intent:{team:0,force:'strike1',type:'seize',zones:['D'],via:[[26.9,54.5],[28.2,45.1],[24.5,38.3]]}},
+          // 仮: 第2打撃群は E からラドワニヤ連絡路で D の南へ入る
+          {intent:{team:0,force:'strike2',type:'seize',zones:['E','D'],via:[[38.2,19.8],[30.0,27.7]]}}
+        ]},
         {id:'cutRoute10',when:{at:540},do:[
-          // 仮: 段階5（14:00）第1打撃群は D（西方）、第2打撃群は E→D（南方へ）
-          {intent:{team:0,force:'strike1',type:'seize',zones:['D']}},
-          {intent:{team:0,force:'strike2',type:'seize',zones:['E','D']}},
+          // 仮: 段階5（14:00）任務文を更新
+          {objective:'アブ・グレイブ D を 19:00 までに占領し、10号線を遮断せよ',goalShort:'アブ・グレイブ D を 19:00 までに占領',deadline:{until:840,label:'19:00'}}, // 仮
           {say:['中東方面司令部','敵予備の足が止まった。新兵大隊はアブ・グレイブへ突入し、10号線を断て。南の第2打撃群も急げ。']},
           {say:['リコ軍曹','アブ・グレイブまでの道、開きました。10号線を抑えれば、市街の敵の最大の補給路を断てます。']}
         ]},
         {id:'closePocket',when:{at:780},do:[
           // 仮: 段階6（18:00）B の北・東に独立した拠点がないため、第3打撃群は東岸 A の hold を維持（段階7で C へ展開）
           {intent:{team:0,force:'strike3',type:'hold',zones:['A']}},
+          {objective:'バグダッド飛行場 F を 22:00 までに占領せよ',goalShort:'飛行場 F を 22:00 までに占領',deadline:{until:1020,label:'22:00'}}, // 仮
           {say:['中東方面司令部','18時00分、南北の部隊が合流し包囲網が閉じた。新兵大隊は東へ進み、バグダッド飛行場を押さえろ。線はまだ薄い、直ちに固めろ。']},
           {say:['リコ軍曹','南北の合流、確認しました。飛行場 F を確保して西の内周を引き受けましょう。補給と損耗も確認しておいてください。']}
         ]},
@@ -2250,6 +2274,9 @@ WOS_DATA.operations.push((()=>{
           {intent:{team:0,force:['baghdadGuard','eastArty'],type:'hold',zones:['A']}},
           {say:['中東方面司令部','21時00分、包囲網を二層に固めろ。西の内周は新兵師団、飛行場は新兵大隊が守れ。第3打撃群は北の内周へ回れ。']},
           {say:['リコ軍曹','内周と外周の配置、照合しました。夜間は市街の敵の脱出と、西・南からの救援に備えます。']}
+        ]},
+        {id:'holdPhase',when:{at:1020},do:[ // 仮: 22:00 期限通過後は翌 10:00 までの保持任務へ切替
+          {objective:'翌09.25 10:00まで飛行場 F と東岸本営 A を保持せよ',goalShort:'翌10:00まで F・A を保持',deadline:null}
         ]},
         {id:'breakout',when:{at:1140},do:[
           {intent:{team:1,type:'seize',zones:['F','D','A']}},
