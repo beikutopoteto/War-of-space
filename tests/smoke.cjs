@@ -1467,7 +1467,7 @@ function check(ok, label, detail = '') {
         r.roundRock = clear > 2 && pa.pts.length === 1; }
       { const E = fleets.find(f => f.name.includes('第14') && f.alive) || fleets.find(f => f.team === 1 && f.alive && !f.fixed), A = mine.find(f => !f.isCarrier && f.alive), B = mine.find(f => !f.isCarrier && f.alive && f !== A), /* 配置の場面をやめたので（2026-12-11）時計が早く動き出す。生きている隊で確かめる */ keep = [E, A, B].map(f => [f.pos.clone(), f.fireTarget]);
         E.pos.set(60, 0, 95); A.pos.set(60 - A.range * .6, 0, 95); B.pos.set(60 + B.range * .5, B.range * .3, 95); A.fireTarget = E; B.fireTarget = E; pincers();
-        r.pinch = E.pinchN === 2 && E.pinch === .8; pinchMarks(E, proj(E.pos), false); r.pinchMarks = !!E.pzEl && !E.pzEl.hidden && E.pzEl.textContent === '×0.8' && E.pzEl.querySelectorAll('.pz-v').length === 2;
+        r.pinch = E.pinchN === 2 && E.pinch === .8; pinchMarks(E, proj(E.pos), false); r.pinchMarks = !!E.pzEl && !E.pzEl.hidden && E.pzEl.textContent === '×0.8' && [...E.pzEl.querySelectorAll('.pz-v')].filter(c => !c.hidden).length === 2; /* 前に3方向から撃たれていると隠れた矢じりが残る */
         B.fireTarget = null; pincers(); pinchMarks(E, proj(E.pos), false); r.pinchOff = E.pinch === 1 && !!E.pzEl && E.pzEl.hidden;
         [E, A, B].forEach((f, i) => { f.pos.copy(keep[i][0]); f.fireTarget = keep[i][1]; }); pincers(); }
       /* behind a debris cloud: not seen, however close; inside one: not seen from outside; in the open: seen */
