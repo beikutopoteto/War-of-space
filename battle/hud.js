@@ -296,7 +296,7 @@ function startDeploy(){
   const mine=fleets.filter(f=>f.team===0&&!f.ally&&!f.ward&&f.alive&&groundMoveKind(f)!=='air'&&f.groundKind!=='sea');
   if(!mine.length) return;
   const c=new THREE.Vector3(); mine.forEach(f=>c.add(f.pos)); c.multiplyScalar(1/mine.length);
-  if(!op.groundDrill&&!(typeof tutorialActive==="function"&&tutorialActive())) flyTo(c,new THREE.Vector3(0,1,.65),100);
+  if(!(typeof tutorialActive==="function"&&tutorialActive())) flyTo(c,new THREE.Vector3(0,1,.65),100);
 }
 function endDeploy(){ if(!deploying) return; deploying=false; deployZone.visible=false; deployEl.hidden=true; }
 document.getElementById('deployGo').addEventListener('click',endDeploy);

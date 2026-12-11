@@ -43,13 +43,13 @@ function compareStarts(before,after){
       u.at=u.entry.at;u.alt=u.entry.alt;
       delete u.entry;
     }
-    // 編成の出撃（-org）: 配置の場面をやめたので、編成中隊は groundSortie の位置（演習は slots、作戦は拠点の周り）から始まる（2026-12-11）。
-    if(id==='baikonur-org'||id==='exercise-org')for(let i=0;i<a.units.length;i++)if(a.units[i].team===0&&a.units[i].kind!=='sea'&&!a.units[i].embarked){
+    // 配置の場面をやめた（2026-12-11）: 自軍の地上中隊は本営に集めず、作戦データ（クイックは quick の位置、編成は groundSortie）の位置から始まる。
+    if(id!=='tutorial2')for(let i=0;i<a.units.length;i++)if(a.units[i].team===0&&a.units[i].kind!=='sea'&&!a.units[i].embarked){
       // 高度は地表の移動に伴う差だけを許す（航空は段の高度を維持）。
       b.units[i].at=a.units[i].at;b.units[i].alt=a.units[i].alt;
     }
     assert.deepEqual(b,a,id+' の許可されていない開始状態の差');
-    differences[id]=id==='baikonur-org'||id==='exercise-org'?'編成中隊の配置地点（地表高度を含む）を変更、航空は盤外から進入':'航空は従来の配置地点へ盤外から進入、ほかの開始状態は同じ';
+    differences[id]=id!=='tutorial2'?'編成中隊の配置地点（地表高度を含む）を変更、航空は盤外から進入':'航空は従来の配置地点へ盤外から進入、ほかの開始状態は同じ';
   }
   return differences;
 }
