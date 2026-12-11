@@ -30,16 +30,16 @@ WOS_DATA.groundBranches=[
   {id:'ground-artillery',      name:'砲兵・防空',         gun:'砲兵・対空火器', costMul:1.5, types:['artillery','guidedRocket','mobileAA']},
   {id:'ground-scout',          name:'斥候',               gun:'偵察装備',       costMul:1,   types:['scout']},
   {id:'ground-support',        name:'工兵・補給',         gun:'支援装備',       costMul:1,   types:['engineer','supply']},
-  {id:'ground-was',            name:'陸戦型 W.A.S.',      gun:'W.A.S.兵装',     costMul:2,   types:['was']},
+  {id:'ground-was',            name:'陸戦型 W.A.S.',      gun:'W.A.S.兵装',     costMul:2,   need:'was', needText:'第二章 第5節をクリアで解放', types:['was']},
   {id:'ground-air-combat',     name:'戦闘機・攻撃機',     gun:'航空兵装',       costMul:1.8, types:['fighter','attack']},
-  {id:'ground-air-support',    name:'広域戦略支援航空機', gun:'戦略爆装',       costMul:2,   types:['supportAircraft']}
+  {id:'ground-air-support',    name:'広域戦略支援航空機', gun:'戦略爆装',       costMul:2,   need:'airSupport', needText:'第三章で解放', types:['supportAircraft']}
 ];
-// 研究で解放する地上兵科（仮案 2026-12-06: 該当系統の最初の段 col===0 の研究を1つ終えたら編成で選べるようになる）。
+// 研究で解放する地上兵科（ユーザー指示 2026-12-11: ツリーの中盤から伸びる専用の升を研究したら編成で選べるようになる）。
 // 固定編成の作戦・敵・友軍と、前からの保存データで編成済みの隊には効かせない。
 WOS_DATA.groundUnitUnlocks={
-  commando:'ground-infantry',
-  mechanicalAssault:'ground-heavy-infantry',
-  guidedRocket:'ground-artillery',
+  commando:'unlockCommando',
+  mechanicalAssault:'unlockMechAssault',
+  guidedRocket:'unlockRocket',
 };
 // add は各能力の研究段階（0〜1）の加算。同じ能力の合計が 1.0 になるように置く（数値・名前・費用は仮）。
 const GROUND_PEN_BRANCHES=['ground-infantry','ground-heavy-infantry','ground-tank','ground-apc','ground-artillery','ground-scout','ground-support','ground-was','ground-air-combat'];
@@ -93,6 +93,10 @@ WOS_DATA.groundTechTree=[
   {id:'supair1', name:'40式 増槽・懸架改修',       icon:'g_supair', col:1, row:7, req:['hp1'],             only:['ground-air-support'], add:{supportAir:.3},  cost:110},
   {id:'supair2', name:'44式 大容量爆弾倉・フレア', icon:'g_supair', col:3, row:7, req:['supair1','mob1'],  only:['ground-air-support'], add:{supportAir:.35}, cost:220},
   {id:'supair3', name:'46式 戦略兵装パック',       icon:'g_supair', col:5, row:7, req:['supair2','mob2'],  only:['ground-air-support'], add:{supportAir:.35}, cost:380},
+  // 兵科解放（仮案 2026-12-11: 中盤の研究から枝分かれし、研究すると編成で選べるようになる。add は持たない）
+  {id:'unlockCommando',    name:'43式 強化コマンド歩兵 開発', icon:'stealth',  col:3, row:6, req:['hp2'],     only:['ground-infantry'],       unlockUnit:'commando',          cost:220},
+  {id:'unlockMechAssault', name:'43式 機械化突撃兵 開発',     icon:'g_armor',  col:3, row:6, req:['arm2'],    only:['ground-heavy-infantry'], unlockUnit:'mechanicalAssault', cost:220},
+  {id:'unlockRocket',      name:'45式 ロケット車両 開発',     icon:'g_volley', col:4, row:8, req:['volley2'], only:['ground-artillery'],      unlockUnit:'guidedRocket',      cost:290},
 ];
 
 /* 宇宙軍の技術ツリー（どの兵科も同じ形。名前の {gun} は兵科の主兵装の名前に置き換わる）。年は A.E.（開戦は A.E.45）。
@@ -164,7 +168,7 @@ WOS_DATA.branches=[
   {id:'cruiser', name:'巡洋艦',     gun:'荷電粒子砲',     costMul:1.5, types:['cl'],      steps:[{cap:6},{cap:10,cost:360},{cap:14,cost:720},{cap:20,cost:1200}]},
   {id:'bb',      name:'戦艦',       gun:'大口径主砲',     costMul:2, need:'bb', needText:'第一章 第5節をクリアで解放', types:['bb'],      steps:[{cap:4},{cap:6,cost:480},{cap:8,cost:960},{cap:12,cost:1440}]},
   {id:'carrier', name:'母艦',       gun:'艦載機兵装',     costMul:2, need:'carrier', needText:'物語で解放（時期は未定）', types:['cvb'],     steps:[{cap:2},{cap:3,cost:480},{cap:4,cost:960},{cap:6,cost:1440}]},
-  {id:'was',     name:'W.A.S. 部隊', gun:'W.A.S.兵装',   costMul:2, types:['mas','masc'], need:'was', needText:'物語で解放（第二章後半〜第三章の予定）',
+  {id:'was',     name:'W.A.S. 部隊', gun:'W.A.S.兵装',   costMul:2, types:['mas','masc'], need:'was', needText:'第二章 第5節をクリアで解放',
                  steps:[{cap:8},{cap:12,cost:600},{cap:16,cost:1200},{cap:24,cost:1800}]},
 ];
 
