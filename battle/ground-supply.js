@@ -910,8 +910,13 @@ document.querySelectorAll('#groundSupply').forEach(b=>b.addEventListener('click'
   const aiming=!groundSupplyAiming;groundClearAiming();groundSupplyAiming=aiming;groundHud();
 }));
 // 既存の配置画面から利用。地上の配置では円外へ押し出さない。
+// 配置する拠点: ふつうは本営。作戦開始の配置では、自軍（友軍を除く）が作戦データで置かれた位置にいちばん近い味方の拠点（作戦説明の位置。2026-12-11）。
+let groundDeploySiteId=null;
+function groundDeploySite(){
+  return groundSites.find(s=>s.id===(groundDeploySiteId??op.groundHQ?.[0])&&s.owner===0);
+}
 function groundSupplyPlace(list,p){
-  const hq=groundSites.find(s=>s.id===op.groundHQ?.[0]&&s.owner===0);if(!hq||!list.length||list.some(f=>f.embarked||groundMoveKind(f)==='air'||f.groundKind==='sea'))return false;
+  const hq=groundDeploySite();if(!hq||!list.length||list.some(f=>f.embarked||groundMoveKind(f)==='air'||f.groundKind==='sea'))return false;
   const lead=list[0],mv=p.clone().sub(lead.pos),positions=list.map(f=>f.pos.clone().add(mv));
   if(positions.some((p,i)=>groundSiteRatio(hq,groundMapX(p.x),groundMapY(p.z))>1||!groundPass(groundMapX(p.x),groundMapY(p.z),groundMoveKind(list[i]))))return false;
   list.forEach((f,i)=>{f.pos.copy(positions[i]);f.pos.y=groundUnitHeight(f);f.home.copy(f.pos);f.post.copy(f.pos);groundClearOrders(f);for(const s of f.ships)s.pos.copy(f.pos);if(op.groundDrill)groundDrillEvent('supplyPlace',f,p);});return true;
@@ -930,17 +935,25 @@ function groundSupplyUpdateTile(f){
 }
 function groundSupplyStartDeploy(only=null){
   if(!groundSupplyActive()||over)return;
-  const hq=groundSites.find(s=>s.id===op.groundHQ[0]&&s.owner===0);if(!hq){groundSupplyMessage='本営がないため配置できません';return;}
-  const list=(only||fleets).filter(f=>f.team===0&&!f.embarked&&groundMoveKind(f)!=='air'&&f.groundKind!=='sea'),d=WOS_TERRAIN[op.ground],slots=[];
+  // 友軍（f.ally）と預かりの隊（f.ward）は作戦データの位置のまま。配置するのは自軍だけ（2026-12-11: 友軍まで本営に集めていた）。
+  const list=(only||fleets).filter(f=>f.team===0&&!f.ally&&!f.ward&&!f.embarked&&groundMoveKind(f)!=='air'&&f.groundKind!=='sea'),d=WOS_TERRAIN[op.ground],slots=[];
+  groundDeploySiteId=null;
+  if(!only&&list.length){
+    const cx=list.reduce((a,f)=>a+groundMapX(f.pos.x),0)/list.length,cy=list.reduce((a,f)=>a+groundMapY(f.pos.z),0)/list.length;
+    const near=groundSites.filter(s=>s.owner===0).sort((a,b)=>Math.hypot(a.x-cx,a.y-cy)-Math.hypot(b.x-cx,b.y-cy))[0];
+    if(near)groundDeploySiteId=near.id;
+  }
+  const hq=groundDeploySite();if(!hq){groundSupplyMessage='本営がないため配置できません';return;}
   const xs=hq.area?.map(p=>p[0])??[hq.x-hq.radiusKm,hq.x+hq.radiusKm],ys=hq.area?.map(p=>p[1])??[hq.y-hq.radiusKm,hq.y+hq.radiusKm];
   for(let y=Math.min(...ys);y<=Math.max(...ys);y+=d.meta.cellKm)for(let x=Math.min(...xs);x<=Math.max(...xs);x+=d.meta.cellKm)
     if(groundSiteRatio(hq,x,y)<=1)slots.push(groundPoint(x,y));
   slots.sort((a,b)=>groundDistanceTo({pos:a},hq)-groundDistanceTo({pos:b},hq));
   const plan=[],used=new Set();
   for(const f of list){const p=slots.find(p=>!used.has(p)&&groundPass(groundMapX(p.x),groundMapY(p.z),groundMoveKind(f)));if(!p){groundSupplyMessage='本営内に配置できる場所が足りません';deploying=true;deployEl.hidden=false;deployEl.querySelector('p').textContent=groundSupplyMessage;document.getElementById('deployGo').disabled=true;return;}used.add(p);plan.push([f,p]);}
-  for(const [f,p] of plan)groundSupplyPlace([f],p);
+  // 作戦開始の配置では、自軍は作戦データ（作戦説明）の位置のまま始める。動かしたいときだけ拠点の範囲内をクリックして置き直す（2026-12-11）。
+  if(only)for(const [f,p] of plan)groundSupplyPlace([f],p);
   deploying=true;deployZone.visible=false;deployEl.hidden=false;document.getElementById('deployGo').disabled=false;
-  deployEl.querySelector('p').textContent='地上中隊を選び、本営の味方色の'+(hq.area?'範囲内':'円内')+'をクリックして配置します。航空・海上・搭載中隊は固定位置です。配置後に「作戦開始」を押してください。';
+  deployEl.querySelector('p').textContent='地上中隊を選び、'+(hq.id===op.groundHQ?.[0]?'本営':hq.name)+'の味方色の'+(hq.area?'範囲内':'円内')+'をクリックして配置します。航空・海上・搭載中隊は固定位置です。配置後に「作戦開始」を押してください。';
   if(list.length)select(list[0]);
   flyTo(hq.pos,new THREE.Vector3(0,1,.65),100);
   if(autoMode)endDeploy();
