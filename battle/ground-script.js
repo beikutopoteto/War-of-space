@@ -201,6 +201,8 @@ function groundScriptApply(a){
       r.intents[a.intent.team]=spec;
     }
   }
+  if(a.bridge&&typeof groundScriptBridge==='function')groundScriptBridge(a.bridge);      // 台本で架ける仮橋（battle/ground-transport.js）
+  if(a.bridgeDown!=null&&typeof groundBridgeDown==='function')groundBridgeDown(a.bridgeDown); // 橋を落とす
   if(a.owner){const s=groundSites.find(s=>s.id===a.owner.site);if(s){groundSetSiteOwner(s,a.owner.team);s.contested=false;s.supplyContested=false;s.capturingTeam=null;s.leading=null;groundScriptSnapshot();}}
   if(a.flag!==undefined)r.flags[a.flag]=true;
   if(a.mark)groundScriptAddMark(a.mark);

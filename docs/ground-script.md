@@ -12,6 +12,8 @@ groundScript:{
 }
 ```
 
+作戦の始めから置く壊せる橋は作戦データの `groundBridges:[{id:'B',at:[xKm,yKm],hp:40,team:0,label:'橋名'}]`（2026-12-11、`battle/ground-transport.js` の `groundOpBridgesInit`）。reset で完成済みの工兵の橋として登録し、川を直角にまたぐ短い橋になる。地点攻撃で壊れ、`{bridgeDown:'B'}` でも落ちる。hp の既定は工兵の橋（仮）、team の既定は0、label の既定は「仮設橋（両軍通行可）」。地形の静的な橋（`objects.bridges`）の無い川の上に置く。川幅の上限は見ない。
+
 時刻はすべて `gameSec`（地上の時間倍率を掛けたゲーム秒）。`opClock` / `CLOCK_RATE`（作戦時計の分）とは別。任務欄は `hold` の期限を「あと N 秒」で示す。勝敗は拠点の占拠更新後に毎ステップ、負けから先に判定。出来事だけ0.5ゲーム秒ごと。`once` は省略時true。falseなら条件が真の間、判定のたびに繰り返す。`after` はその出来事が直近に発生したゲーム秒から数える。
 
 ## 条件（when・win・loseで共通）
@@ -45,6 +47,8 @@ groundScript:{
 | `{frontLine:{id,label,pts:[[x,y],…]}}` | 戦場とミニマップに線を引く（新しい前線など、2026-12-10）。西から東へ引くと右（南）が敵の側で、そちらに歯。左下のマップの「前線」で隠せる |
 | `{setWin:<条件>}`・`{setLose:<条件>}` | 試合中の勝敗条件を差し替える。結果理由の一覧も使用可 |
 | `{intent:{team:1,type:'hold',zones:['F'],until:600,style:'firm'}}` | 指揮官の意図を上書き。既存seize / hold / delay / withdrawだけ。次の判断で読む |
+| `{bridge:{team:1,id:'hBridge',at:[x,y],buildSec:60,builder:'敵工兵中隊'}}` | 台本で架ける仮橋（2026-12-11）。builder はその軍の工兵の中隊名（無ければ同じ `force` の工兵の一番近い隊）。工兵が川岸へ行き buildSec 秒（省略時は工兵の架橋秒）かけて架ける。見せ方は工兵の架橋と同じ。工兵が倒れる・別命令で中止。途中の橋も耐久 hp（省略時は工兵の橋）を持ち、地点攻撃で0になると中止。工兵が居ない・死んでいる・岸へ行けない・同じ id がある時は何もしない。川幅の上限は見ない |
+| `{bridgeDown:'B'}` | その id の橋（作戦データの `op.groundBridges` や台本の橋。途中でも）を落とす。完成した橋なら経路を引き直す |
 | `{owner:{site:'C',team:1}}` | 拠点の持ち主を変更。両軍の占拠進捗を0へ |
 | `{flag:'名前'}` | 旗を立てる |
 | `{mark:{label:'敵の増援',at:[x,y],sec:30}}` | 地図に印。sec後に消す、省略で永続 |
