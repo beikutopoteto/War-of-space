@@ -226,6 +226,10 @@ function npcGroundSituation(c){
     // 同じ軍を分けて動かすとき（戦闘団・npcGroundSplit）、自指揮官にない味方の力も力の比に数える。
     if(c.side!=='ally')sit.friendPower=sit.units.filter(u=>!c.unitIds.has(u.id)).reduce((s,u)=>s+u.power,0);
     sit.units=sit.units.filter(u=>c.unitIds.has(u.id));
+    // 経由点付きの迂回進軍中は、別正面の本営へ直線で再編に戻らない（敵市街を突っ切るのを防ぐ）。
+    if(c.groupGoal?.axisVia?.length&&c.groupGoal?.from){
+      for(const z of sit.zones)if(z.base==='own'&&z.id!==c.groupGoal.from)z.supply=0;
+    }
   }
   if(c.leadIds){
     const lead=fleets.filter(f=>c.leadIds.has(f.id)&&f.alive&&f.hpPool>0);
@@ -1645,7 +1649,8 @@ function npcGroundApply(c,sit,plan){
         }
       }
       const following=!stayingInAssault&&!assembling&&layer===2&&attack.leader;
-      const maneuver=!stayingInAssault&&!assembling&&layer===2&&['vehicle','mechanicalAssault'].includes(f.groundKind)&&attack.group
+      const pendingVia=k.type==='seize'&&k.stage!=='assemble'&&sit.goal?.axisVia?.length&&!['air','sea'].includes(groundMoveKind(f))&&(!z||!npcGroundInZone(f,z,2))&&!!npcGroundAxisVia(f,z?groundPoint(z.x,z.z):f.pos,sit.goal.axisVia);
+      const maneuver=!pendingVia&&!stayingInAssault&&!assembling&&layer===2&&['vehicle','mechanicalAssault'].includes(f.groundKind)&&attack.group
         ?npcGroundBreakthrough(f,record,c.D.layers.form,attack.group):null;
       const roadPoint=stayingInAssault||assembling||following||maneuver?null:road.get(f.id),special=!!roadPoint||k.type==='refit';
       if(k.type!=='refit')npcGroundState.refit?.delete(f.id);
@@ -1700,7 +1705,7 @@ function npcGroundApply(c,sit,plan){
         if(f.order?.type!=='attack'||f.order.target!==target)order(f,{type:'attack',target,groundHoldPosition:k.fixed});
         npcGroundState.last.set(f.id,dest.clone());
       }else if(changed||!last||distance(last)>=precision||f.order?.type==='attack'||!f.order&&distance(f.pos)>=precision){
-        const axisVia=!special&&!maneuver&&k.type==='seize'&&sit.goal?.axisVia?.length&&!['air','sea'].includes(groundMoveKind(f))&&(!z||!npcGroundInZone(f,z,2))
+        const axisVia=!special&&!maneuver&&k.type==='seize'&&k.stage!=='assemble'&&sit.goal?.axisVia?.length&&!['air','sea'].includes(groundMoveKind(f))&&(!z||!npcGroundInZone(f,z,2))
           ?npcGroundAxisVia(f,dest,sit.goal.axisVia):null;
         npcGroundMove(f,dest,null,axisVia);npcGroundState.last.set(f.id,dest.clone());
       }
@@ -2039,8 +2044,10 @@ function npcGroundBrainThink(c,sit){
       m.units.some(f=>(groundCanCapture(f)||groundCaptureCounts(f))&&npcGroundInZone(f,tz,3.5))&&
       (!inside||site?.leading===c.team);
     bg.capturing=finishingCapture;
-    const supCut=axes?Math.min(B.waveCutSupply,.2):B.waveCutSupply;
-    const depleted=!finishingCapture&&t-(bg.startedAt??-1e9)>=c.D.commit&&(m.power<bg.power0*B.waveCutPower||m.supply<supCut||!m.canCapture);
+    const bgG=hasForceIntents?goalOf(bg):G;
+    const supCut=bgG.via?.length?.05:(axes?Math.min(B.waveCutSupply,.2):B.waveCutSupply);
+    const hasLocalSupply=!bgG.via?.length||safeOwn.some(z=>z.id!==base?.id&&Math.hypot(z.x-m.center.x,z.z-m.center.z)<25);
+    const depleted=!finishingCapture&&t-(bg.startedAt??-1e9)>=c.D.commit&&(m.power<bg.power0*B.waveCutPower||(hasLocalSupply&&m.supply<supCut)||!m.canCapture);
     if(captured){
       const prev=bg.target;
       if(!axes&&(readyReserves.length||m.power<bg.power0*.75||m.supply<.75)){
@@ -2090,7 +2097,9 @@ function npcGroundBrainThink(c,sit){
     G.notBefore!=null&&t<G.notBefore||(ally&&lead?.units?.length>0&&leadMain==null);
 
   const pickSafe=bg=>{
-    const m=metrics.get(bg),pool=safeOwn.length?safeOwn:ownZ;
+    const m=metrics.get(bg),bgG=hasForceIntents?goalOf(bg):G;
+    const useLocal=!!bgG.via?.length&&bg.post!=null&&bg.post!==base?.id;
+    const pool=useLocal?ownZ.filter(z=>z.id!==base?.id):(safeOwn.length?safeOwn:ownZ);
     if(!pool.length)return home;
     // 最寄りの補給のある自軍拠点で立て直す（遠方の本営まで無駄に戻らない）
     return pool.slice().sort((a,b)=>Math.hypot(a.x-m.center.x,a.z-m.center.z)-Math.hypot(b.x-m.center.x,b.z-m.center.z))[0].id;
@@ -2165,7 +2174,8 @@ function npcGroundBrainThink(c,sit){
           return choices.slice().sort((a,b)=>Math.hypot(a.x-m.center.x,a.z-m.center.z)-Math.hypot(b.x-m.center.x,b.z-m.center.z))[0];
         })();
         if(!target)continue;
-        const from=g.next(target.id).filter(isOwn).sort((a,b)=>{
+        const fromPool=g.next(target.id).filter(isOwn);
+        const from=(fromPool.length?fromPool:ownZ.map(z=>z.id)).sort((a,b)=>{
           const za=zById.get(a),zb=zById.get(b);
           return Math.hypot(za.x-m.center.x,za.z-m.center.z)-Math.hypot(zb.x-m.center.x,zb.z-m.center.z);
         })[0]??home;
@@ -2329,11 +2339,12 @@ function npcGroundBrainThink(c,sit){
     const fo=bgG.forceOrdered?{forceOrdered:true}:{};
     const ax=axes&&bg.axis?axisById.get(bg.axis):null;
     const noBase=(!!axes||(ally&&bg.role==='guard'&&bg.post!=null&&bg.target===bg.post)||!!bgG.forceOrdered)&&bg.target!==base?.id;
-    const axisVia=ax?.via?.length&&bg.target!==ax.stage?ax.via:null;
+    const intentVia=bgG.via?.length&&(!bgG.zones?.length||bg.target===bgG.zones.at(-1))?bgG.via:null;
+    const axisVia=intentVia||(ax?.via?.length&&bg.target!==ax.stage?ax.via:null);
     if(bgG.type==='withdraw')cmd.groupGoal={type:'withdraw',zones:bgG.zones||[bg.target],...fo};
     // 占領したが中に敵が残る拠点は、その拠点に留まって守りの形で掃討する
     else if(bg.mopUp)cmd.groupGoal={type:'hold',local:true,zones:[bg.target],style:'firm',...(noBase?{noBaseGuard:true}:{}),...fo};
-    else if(bg.role==='main'||bg.role==='sub')cmd.groupGoal={type:'seize',ordered:true,local:true,zones:[bg.target],from:bg.from,...(noBase?{noBaseGuard:true}:{}),...(axisVia?{axisId:ax.id,axisVia}:{}),...fo};
+    else if(bg.role==='main'||bg.role==='sub')cmd.groupGoal={type:'seize',ordered:true,local:true,zones:[bg.target],from:bg.from,...(noBase?{noBaseGuard:true}:{}),...(axisVia?{...(ax?{axisId:ax.id}:{}),axisVia}:{}),...fo};
     else if(bg.role==='reserve')cmd.groupGoal={type:'hold',local:true,reserveOnly:true,zones:[bg.target],style:'firm',...(noBase?{noBaseGuard:true}:{}),...fo};
     else cmd.groupGoal={type:'hold',local:true,zones:[bg.target],style:bg.restAt!=null?'firm':(bgG.style||c.D.defense),...(noBase?{noBaseGuard:true}:{}),...fo};
   }

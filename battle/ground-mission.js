@@ -36,7 +36,7 @@ function groundMissionUpdate(){
   const {holds,sites}=groundMissionKeys(),S=groundScriptState;
   const short=S?.goalShort||op.groundScript?.goalShort||S?.objective||op.win?.text||'';
   groundSetText(document.getElementById('gmGoal'),short);
-  const h=holds.find(x=>x.until!=null);
+  const h=S?.deadline||holds.find(x=>x.until!=null);
   const left=h?Math.max(0,Math.ceil(h.until-gameSec-1e-8)):null;   // 地上戦は 1秒＝1分
   groundSetText(document.getElementById('gmRemain'),left==null?'':`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`);
   groundSetText(document.getElementById('gmUntil'),h?(h.label||'').replace(/^[^\d]*\s*/,'')+(h.label?' まで':''):'');

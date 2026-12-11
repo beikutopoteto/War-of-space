@@ -45,7 +45,7 @@ function groundScriptReset(){
   if(!op.ground)return;
   groundScriptState={op,initial:[0,0],registered:new Set(),held:new Map(),done:Object.create(null),flags:Object.create(null),
     intents:{},forceIntents:{},marks:[],exits:[],pending:[],spawned:[],objective:op.groundScript?.objective??op.win?.text??'',
-    overrides:{},result:null,nextEvent:0};
+    deadline:op.groundScript?.deadline??null,overrides:{},result:null,nextEvent:0};
   groundScriptSnapshot();
 }
 function groundScriptLegacy(){
@@ -185,16 +185,18 @@ function groundScriptApply(a){
   if(a.say){logEvent(...a.say);}
   if(a.flash&&typeof groundFlashStart==='function')groundFlashStart(a.flash);
   if(a.goalShort!==undefined)r.goalShort=a.goalShort;   // 任務欄の短い目標（battle/ground-mission.js）
+  if(a.deadline!==undefined)r.deadline=a.deadline?{...a.deadline}:null; // 段階任務の期限（until, label）
   if(a.frontLine&&typeof groundFrontLineAdd==='function')groundFrontLineAdd(a.frontLine);   // 新しい前線などの線
   if(a.objective!==undefined)r.objective=a.objective;
   if(a.setWin!==undefined)r.overrides.win=a.setWin;
   if(a.setLose!==undefined)r.overrides.lose=a.setLose;
   if(a.intent){
-    const spec={...a.intent,zones:a.intent.zones&&[...a.intent.zones]};
+    const copyVia=v=>Array.isArray(v)?v.map(p=>[...p]):undefined;
+    const spec={...a.intent,zones:a.intent.zones&&[...a.intent.zones],...(a.intent.via?{via:copyVia(a.intent.via)}:{})};
     if(a.intent.force!=null){
       const forces=Array.isArray(a.intent.force)?a.intent.force:[a.intent.force];
       const map=r.forceIntents[a.intent.team]||(r.forceIntents[a.intent.team]=Object.create(null));
-      for(const fid of forces)map[fid]={...spec,force:fid,zones:spec.zones&&[...spec.zones]};
+      for(const fid of forces)map[fid]={...spec,force:fid,zones:spec.zones&&[...spec.zones],...(spec.via?{via:copyVia(spec.via)}:{})};
     }else{
       r.intents[a.intent.team]=spec;
     }
@@ -254,7 +256,7 @@ function groundScriptExitStep(){
   if(changed){buildRoster();updateRoster();}
 }
 function groundScriptFinish(side,why){
-  groundScriptState.result=why?{side,text:why.text,log:why.log}:null;
+  groundScriptState.result=why?{side,text:why.text,log:why.log,label:why.label}:null;
   end(side==='win');
 }
 function groundScriptResult(win){
@@ -286,7 +288,9 @@ function groundMissionHud(){
   if(!op.groundScript)return {text:op.groundDrill?'西方集落を占拠せよ':op.win.text,p,label:`拠点 ${n}/${groundSites.length}　自軍全滅で敗北`};
   const rule=groundScriptCurrent().win,holds=[];
   const visit=c=>{if(!c)return;if(Array.isArray(c)){c.forEach(r=>visit(r.when));return;}if(c.hold)holds.push(c.hold);(c.all||c.any||[]).forEach(visit);};visit(rule);
-  return {text:groundScriptState.objective,p,label:[...holds.map(h=>h.label??`あと ${Math.max(0,Math.ceil(h.until-gameSec-1e-8))} 秒`),op.groundScript.loseText||''].filter(Boolean).join('　')};
+  const d=groundScriptState.deadline;
+  const timers=d?[d]:holds;
+  return {text:groundScriptState.objective,p,label:[...timers.map(h=>h.label??`あと ${Math.max(0,Math.ceil(h.until-gameSec-1e-8))} 秒`),op.groundScript.loseText||''].filter(Boolean).join('　')};
 }
 function groundScriptDropMark(m){
   if(!m.visual)return;
