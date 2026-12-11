@@ -240,7 +240,7 @@ function onEnd(opId,win,res={}){
   const gain=Math.round((o.reward||0)*(first?1:replayRate(o)));
   prog().funds+=gain; if(first) prog().cleared.push(progressId);
   /* branches the story opens on a clear (o.opens: flag names, data/tech.js branches need; 第5節 opens the battleship) */
-  const newBr=BRANCHES.filter(b=>b.need&&(o.opens||[]).includes(b.need)&&!prog().flags[b.need]); newBr.forEach(b=>{ prog().flags[b.need]=true; });
+  const newBr=[...BRANCHES,...GROUND_BRANCHES].filter(b=>b.need&&(o.opens||[]).includes(b.need)&&!prog().flags[b.need]); newBr.forEach(b=>{ prog().flags[b.need]=true; });
   const aid=first&&aidNow(o)?grantAid(o):0; persist();
   const opened=[...[['fleet','部隊編成'],['tech','技術ツリー']].filter(([k])=>!before[k]&&unlocked(k)).map(([,n])=>`「${n}」`),...newBr.map(b=>`「${b.name}」`)];
   return `${gain?`　報酬：資金 +${gain}${first?'':'（再戦）'}。`:''}${aid?`　${o.aid.name}：資金 +${aid}。`:''}${opened.length?`　${opened.join('と')}が使えるようになった。`:''}`;
@@ -564,11 +564,11 @@ function renderDebug(){
     if(a==='all') OPS.forEach(o=>{ if(!cleared(o.id)) P.cleared.push(o.id); if(o.aid) P.flags['aid:'+o.id]=true; });
     if(a==='funds') P.funds+=1000;
     /* 全兵科解放: opens every branch the story has not opened yet, without researching anything (user decision 2026-10-04) */
-    if(a==='branches') BRANCHES.forEach(br=>{ if(br.need) P.flags[br.need]=true; });
+    if(a==='branches') [...BRANCHES,...GROUND_BRANCHES].forEach(br=>{ if(br.need) P.flags[br.need]=true; });
     /* 全研究 also opens the branches the story has not opened yet (戦艦・母艦・W.A.S. 部隊) */
     if(a==='tech'){
       BRANCHES.forEach(br=>{ if(br.need) P.flags[br.need]=true; P.tech[br.id]=TREE.map(n=>n.id); });
-      GROUND_BRANCHES.forEach(br=>{ P.groundTech[br.id]=nodesOf(br).map(n=>n.id); });
+      GROUND_BRANCHES.forEach(br=>{ if(br.need) P.flags[br.need]=true; P.groundTech[br.id]=nodesOf(br).map(n=>n.id); });
     }
     /* back to the start: the progress and the fleets (battle groups, armies, army groups) as a new save has them (user decision 2026-10-04) */
     if(a==='reset'){ if(!dbgConfirm){ dbgConfirm=true; renderDebug(); return; } dbgConfirm=false;
@@ -711,7 +711,7 @@ function renderTech(){
   const open=branches.filter(branchOpen);
   if(!open.includes(techBr)) techBr=open[0];
   const b=techBr;
-  document.getElementById('brBar').innerHTML=branches.map(x=>`<button data-br="${x.id}" aria-pressed="${x===b}" ${branchOpen(x)?'':'disabled'}><span class="marks">${x.types.map(ground?groundMark:mark).join('')}</span><b>${esc(x.name)}</b>${ground?'':`<span>${branchOpen(x)?`上限${branchCap(x)}隻`:esc(x.needText||'未解放')}</span>`}</button>`).join('');
+  document.getElementById('brBar').innerHTML=branches.map(x=>`<button data-br="${x.id}" aria-pressed="${x===b}" ${branchOpen(x)?'':'disabled'}><span class="marks">${x.types.map(ground?groundMark:mark).join('')}</span><b>${esc(x.name)}</b>${ground?(branchOpen(x)?'':`<span>${esc(x.needText||'未解放')}</span>`):`<span>${branchOpen(x)?`上限${branchCap(x)}隻`:esc(x.needText||'未解放')}</span>`}</button>`).join('');
   document.querySelectorAll('#brBar [data-br]').forEach(x=>x.onclick=()=>{ techBr=branches.find(y=>y.id===x.dataset.br); techSel=null; renderTech(); });
   /* the branch now: each ship class's stats as numbers (the final form is not shown) */
   const stage=ground?groundResearchStage(b):null;
@@ -752,7 +752,7 @@ function renderTech(){
       :`M${x1} ${p.y}C${m} ${p.y} ${m} ${q.y} ${j} ${q.y}H${q.x-R}`;
     return `<path d="${d}" class="${st} ${techSel===n.id?'req':techSel===r?'next':''}"/>`; })).join('');
   const selN=findNode(techSel);
-  const gTip=n=>Object.keys(n.add||{}).map(k=>GROUND_STAT_NAME[k]||k).join('・');
+  const gTip=n=>n.unlockUnit?`編成で${DATA_GROUND.unitTypes[n.unlockUnit]?.name||n.unlockUnit}を選べるようになる`:Object.keys(n.add||{}).map(k=>GROUND_STAT_NAME[k]||k).join('・');
   const nodes=NODES.map(n=>{ const p=at(n), done=nodeDone(b,n), can=nodeOpen(b,n), sel=techSel===n.id, pre=selN&&selN.req.includes(n.id);
     return `<button class="tn ${done?'done':can?'can':''} ${sel?'sel':''} ${pre?'pre':''}" data-node="${n.id}" style="left:${p.x}px;top:${p.y}px" aria-pressed="${sel}" title="${esc(nodeName(b,n))}　${done?'研究済み':`資金${nodeCost(b,n)}`}　${esc(ground?gTip(n):effShort(b,n))}"><i class="orb">${icon(n.icon)}</i><b>${esc(nodeName(b,n))}</b></button>`; }).join('');
   const cv=document.getElementById('trCv'), cw=PADX*2+(cols-1)*CW, ch=PADY*2+(rows-1)*RH+R*2+30;
@@ -765,8 +765,7 @@ function renderTech(){
   const info=document.getElementById('tInfo'), n=findNode(techSel);
   info.hidden=!n; if(!n) return;
   const done=nodeDone(b,n), can=nodeOpen(b,n), cost=nodeCost(b,n);
-  const eff=ground?groundTechRows(b,done?groundResearchStage(b,null,n):stage,done?stage:groundResearchStage(b,n),true)
-    +(n.col===0?(()=>{const u=b.types.filter(t=>D.groundUnitUnlocks?.[t]===b.id);return u.length?`<p>編成で解放：${u.map(t=>esc(DATA_GROUND.unitTypes[t]?.name||t)).join('・')}</p>`:'';})():'')
+  const eff=ground?(n.unlockUnit?`<p>編成で${esc(DATA_GROUND.unitTypes[n.unlockUnit]?.name||n.unlockUnit)}を選べるようになる</p>`:groundTechRows(b,done?groundResearchStage(b,null,n):stage,done?stage:groundResearchStage(b,n),true))
     :n.deploy==='masc'?`強襲母艦を編成できるようになる（出撃上限 0 → 1隻。${esc(nodeName(b,nodeById('cap2')))}で2、${esc(nodeName(b,nodeById('cap3')))}で3）`:n.cap?`${esc(b.name)}の出撃上限 ${b.steps[n.cap-1].cap} → ${b.steps[n.cap].cap}隻`
     :n.add&&n.add.out?crafts(b).map(c=>{ const now=craftOut(b,c), from=done?now-1:now; return `${D.crafts[c].name} 同時に出撃できる隊　${from} → ${from+1}`; }).join('<br>')
     :n.add&&n.add.turn?crafts(b).map(c=>{ const C=D.crafts[c], from=craftTurn(b)-(done?n.add.turn:0), to=Math.min(1,from+n.add.turn);
@@ -988,12 +987,18 @@ function groundArms(list){ const by={}; list.forEach(c=>by[c.kind]=(by[c.kind]||
     const was=k==='was'?`<span class="dim small">小隊耐久 ${unit.hp}・装甲 ${dataArmorParts(unit.armor).join('/')}・地上回避 ${unit.evasion*100}%・歩行 ${dataGroundSpeedKmh(unit.speed)} km/h</span>`:'';
     return `<span class="garm">${groundMark(k)}${esc(unit.name)} <b>${n}</b>小隊</span>${was}`;
   }).join('')||'<span class="dim">なし</span>'; }
+const groundBranchOf=kind=>GROUND_BRANCHES.find(b=>b.types.includes(kind));
+const groundBranchOpen=kind=>{
+  if(dbg.free) return true;
+  const b=groundBranchOf(kind);
+  return !b||branchOpen(b);
+};
 const groundKindOpen=kind=>{
   if(dbg.free) return true;
-  const brId=D.groundUnitUnlocks?.[kind];
-  if(!brId) return true;
-  const b=GROUND_BRANCHES.find(x=>x.id===brId);
-  return !b||nodesOf(b).some(n=>n.col===0&&nodeDone(b,n));
+  const b=groundBranchOf(kind);
+  if(b&&!branchOpen(b)) return false;
+  const nodeId=D.groundUnitUnlocks?.[kind];
+  return !nodeId||!!(b&&techOf(b).includes(nodeId));
 };
 function renderGroundOrg(){
   const org=save.groundOrg, level=GROUND_LEVELS[groundTab]?groundTab:'battalions', label=GROUND_LEVELS[level], items=org[level];
@@ -1013,9 +1018,10 @@ function renderGroundOrg(){
   const cs=GROUND.companiesOf(org,level,x.id), load=GROUND.sortieLoad(cs);
   const head=`<div class="dzh"><div class="tg">${esc(x.name)}</div><label class="fld">名前<input id="groundName" maxlength="40" value="${esc(x.name)}"></label>${level==='battalions'?'<button data-ground-copy>複製</button>':''}${delBtn('ground:'+x.id,'解散')}</div>`;
   if(level==='battalions'){
-    const options=k=>Object.entries(GROUND.types()).map(([id,u])=>{
+    const options=k=>Object.entries(GROUND.types()).filter(([id])=>groundBranchOpen(id)||id===k).map(([id,u])=>{
       const open=groundKindOpen(id), locked=!open&&id!==k;
-      return `<option value="${id}" ${id===k?'selected':''} ${locked?'disabled':''}>${esc(u.name)}${open?'':'（研究で解放）'}</option>`;
+      const b=groundBranchOf(id), why=b&&!branchOpen(b)?(b.needText||'未解放'):'研究で解放';
+      return `<option value="${id}" ${id===k?'selected':''} ${locked?'disabled':''}>${esc(u.name)}${open?'':`（${esc(why)}）`}</option>`;
     }).join('');
     const rows=Array.from({length:GROUND.MAX_COMPANIES},(_,i)=>{ const c=cs[i];
       if(!c) return `<div class="tr empty"><div class="th">${i===cs.length?`<select id="groundAddCompany" aria-label="中隊を加える"><option value="">＋ 中隊を加える</option>${options(null)}</select>`:'空き'}</div></div>`;
