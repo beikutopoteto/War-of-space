@@ -67,13 +67,11 @@ function runMenuChecks(){
   run("sortieOp='baikonur';renderSortie()");
   assert.equal(node('fixedNote').textContent,'');count++;
   node('goBattle').onclick();
-  assert.match(node('sgList').innerHTML,/6個中隊/);count++;
-  assert.match(node('sgLoad').innerHTML,/18 \/ 64小隊[\s\S]*88 \/ 95/);count++;
-  run("var originalSortie=TUT2_BASE.groundSortie;TUT2_BASE.groundSortie={...originalSortie,bannedKinds:['was']};show('forces')");
+  // バイコヌール演習は W.A.S. を禁止する（ユーザー決定 2026-12-12）。初期部隊の W.A.S. 中隊は出撃画面で外れる。
   assert.match(node('sgList').innerHTML,/5個中隊/);count++;
   assert.match(node('forcesDetail').innerHTML,/陸戦型 W.A.S. は出撃できません。/);count++;
   assert.match(node('sgLoad').innerHTML,/14 \/ 64小隊[\s\S]*40 \/ 95/);count++;
-  run("TUT2_BASE.groundSortie=originalSortie;show('sortie');renderSortie()");
+  run("show('sortie');renderSortie()");
   assert.equal(node('fixedNote').textContent,'');count++;
   assert.equal(node('goQuick').hidden,false);count++;
   node('goQuick').onclick();

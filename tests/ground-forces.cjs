@@ -23,6 +23,13 @@ function nodeChecks(){
         f.every((u,i)=>{const slot=op.groundSortie.slots[i%6],p=groundPoint(slot[0]+Math.floor(i/6)*.6,slot[1]);return u.pos[0]===p.x&&u.pos[1]===p.z;});})()`);
   });
   run("op=WOS_DATA.operations.find(o=>o.id==='baikonur');");
+  // バイコヌール演習は W.A.S. を禁止する（ユーザー決定 2026-12-12、第二章第5節クリアまで解放しない）。
+  check('バイコヌール演習は W.A.S. を出撃から除く',()=>{
+    yes(`(()=>{const s=groundSortieForces(op,window.WOS_GROUND_ORG.defaults());
+      return op.groundSortie.bannedKinds.join()==='was'&&s.fleets.length===5&&!s.fleets.some(f=>f.groundKind==='was')&&s.load.platoons===14&&s.load.supplyUsed===40;})()`);
+  });
+  // 以下は配置と集計の計算の確かめ。禁止兵科は各確かめで指定する。
+  run("op={...op,groundSortie:{...op.groundSortie,bannedKinds:[]}};");
   check('全兵科は本営Aの8km内の重ならない通行可能な点へ置く',()=>{
     yes(`(()=>{const companies=Object.keys(window.WOS_GROUND_ORG.types()).map((kind,i)=>({id:'all'+i,name:kind,kind}));
       const f=groundSortieForces(op,{companies}).fleets,site=groundData().sites.find(s=>s.id==='A');
@@ -117,7 +124,7 @@ async function checkGroundForces(page,check){
         entryValid:!air||f.groundAirState==='return'&&groundAbsent(f)};
     });
   });
-  check(placement.length===6&&placement.every(p=>p.distanceKm<=8&&p.passable&&p.entryValid),'編成の配備先: 全6中隊がAから8km内で通行可能、航空は盤外から進入');
+  check(placement.length===5&&!placement.some(p=>p.kind==='was')&&placement.every(p=>p.distanceKm<=8&&p.passable&&p.entryValid),'編成の配備先: W.A.S. を除く全5中隊がAから8km内で通行可能、航空は盤外から進入');
   fs.mkdirSync(path.join(__dirname,'../test-results'),{recursive:true});
   fs.writeFileSync(path.join(__dirname,'../test-results/forces-placement.json'),JSON.stringify(placement,null,2)+'\n');
 }
@@ -134,10 +141,11 @@ function seedSupplySortie({penalty=false,oversize=false,free=false}={}){
   s.groundOrg=ground.defaults();
   if(penalty||oversize){
     // 12中隊・40小隊で補給値109、限界99。追加の歩兵25小隊で師団上限も超える。
+    // バイコヌール演習は W.A.S. を禁止したので（2026-12-12）、W.A.S. 4小隊（48）の代わりに戦車4小隊（24）と自走砲4小隊2つ（歩兵より+24）。
     const lineup=[
-      ['infantry',4],['supply',1],['infantry',4],['was',4],
+      ['infantry',4],['supply',1],['infantry',4],['vehicle',4],
       ['attack',1],['vehicle',4],['heavyInfantry',4],['heavyInfantry',2],
-      ['infantry',4],['infantry',4],['infantry',4],['infantry',4]
+      ['infantry',4],['infantry',4],['artillery',4],['artillery',4]
     ];
     if(oversize)lineup.push(...Array.from({length:6},()=>['infantry',4]),['infantry',1]);
     const companies=lineup.map(([kind,platoons],i)=>({id:'test'+i,name:`第${i+1} ${ground.types()[kind].name}中隊`,kind,platoons}));
@@ -162,7 +170,7 @@ async function checkGroundSupplyLimit(page,check){
   const values=()=>load.locator('td:nth-child(2)').allTextContents();
   try{
     await open({});
-    check(await go.isEnabled()&&(await values()).join()===['18 / 64小隊','88 / 95'].join()&&await load.locator('tr.over').count()===0,
+    check(await go.isEnabled()&&(await values()).join()===['14 / 64小隊','40 / 95'].join()&&await load.locator('tr.over').count()===0,
       '地上出撃上限: 作戦規模と補給限界の内なら通常出撃できる');
     await open({oversize:true});
     check(await page.locator('[data-ground-sortie][aria-pressed="true"]').count()===3&&await cards.count()===3&&

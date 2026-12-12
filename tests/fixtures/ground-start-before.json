@@ -1067,17 +1067,6 @@
         "alt": 12.38
       },
       {
-        "name": "第6 陸戦型 W.A.S. 試験隊",
-        "kind": "was",
-        "band": "ground",
-        "team": 0,
-        "at": [
-          10.4,
-          56
-        ],
-        "alt": 0.19
-      },
-      {
         "name": "仮想敵 歩兵",
         "kind": "infantry",
         "band": "ground",

@@ -321,6 +321,15 @@ let orgForce='space', groundTab='battalions', selGround=null;
 let screen='title', tab='army', selBg=null, selArmy=null, selGroup=null, layer=2, placing=null, sortieGroups=[], sortieOp=CAMP[0].id, confirmDel=null;
 let briefingSlide=0, briefingOpId=null, briefingSection=null, briefingStage=0, briefingTimer=null, briefingPinned=false;
 const groundSortieExcluded=new Set();
+/* 試遊用の編成（docs/menu.md「試遊用の編成」、ユーザー決定 2026-12-12）: 作戦の testForces から作る決まった編成。タブで選ぶだけで保存は変えない */
+let groundTestPick=false;
+function groundTestOrg(op){
+  const t=op.testForces, org={companies:[],battalions:[],brigades:[{id:'tr1',name:t.name,battalions:[]}]};
+  t.battalions.forEach((rows,i)=>{ const id='tb'+(i+1);
+    org.battalions.push({id,name:`第${i+1} 大隊`,companies:[]}); org.brigades[0].battalions.push(id);
+    rows.forEach(([kind,platoons])=>GROUND.addCompany(org,id,kind,platoons)); });
+  return GROUND.normalize(org);
+}
 const usesGroundForces=op=>!!op?.ground&&op.forces!=='fixed'&&!op.groundDrill;
 const groundForcesOpen=()=>screen==='forces'&&usesGroundForces(OPS.find(o=>o.id===sortieOp));
 
@@ -387,7 +396,7 @@ menu.innerHTML=`
 <section class="scr sortie-screen forces-screen" data-s="forces" hidden>
   <canvas id="dockCanvas"></canvas><canvas id="groundForcesMap" aria-hidden="true" hidden></canvas><button class="back plate" data-go="sortie">← 作戦を選ぶ</button>
   <h2 class="sortie-heading"><b>FORCES</b><span>出撃する戦区軍</span><small id="forcesName"></small></h2>
-  <div class="forces-left"><div id="sgList" class="cards"></div><button id="forcesCreate" class="plate" data-go="org">＋ 部隊編成で戦区軍を作る</button></div>
+  <div class="forces-left"><div id="forcesPick" hidden></div><div id="sgList" class="cards"></div><button id="forcesCreate" class="plate" data-go="org">＋ 部隊編成で戦区軍を作る</button></div>
   <div class="forces-right"><div class="plate" id="forcesDetail"></div><div class="plate" id="sgLoad"></div><div class="forces-buttons"><button id="forcesOrg" data-go="org">部隊編成へ</button><button id="forcesBattle" class="primary">出撃する</button></div></div>
 </section>
 <section class="scr" data-s="org" hidden>
@@ -834,7 +843,7 @@ function renderSortie(){
   document.getElementById('fixedNote').textContent=fixedOp?`この作戦は決まった${fixedOp.ground?'部隊':'艦隊'}で戦います：`+fixedOp.quick.map(f=>f.name).join('・'):'';
   const btn=document.getElementById('goBattle');
   btn.onclick=()=>{ if(op===TUT2){ running={op:TUT2_BASE.id,progress:TUT2.id};window.WOS.start({op:TUT2_BASE.id,tutorial:true}); }
-    else if(usesGroundForces(op)){ groundSortieExcluded.clear(); show('forces'); }
+    else if(usesGroundForces(op)){ groundSortieExcluded.clear(); groundTestPick=false; show('forces'); }
     else if(op.ground){ running={op:op.id};window.WOS.start({op:op.id, flags:storyFlags()}); } else if(op===TUT){ if(window.WOS) simBoot(()=>{ running={op:'charybdis',tutorial:true}; window.WOS.start({op:'charybdis',tutorial:true}); }); } else if(fixedOp){ if(window.WOS){ running={op:fixedOp.id}; window.WOS.start({op:fixedOp.id, flags:storyFlags()}); } } else { if(!sortieInitialized){ sortieGroups=save.groups[0]?[save.groups[0].id]:[]; sortieInitialized=true; } show('forces'); } };
 }
 function renderForces(){
@@ -845,6 +854,7 @@ function renderForces(){
   map.parentElement.querySelector('.sortie-heading span').textContent=ground?'出撃する旅団':'出撃する戦区軍';
   document.getElementById('forcesCreate').textContent=ground?'＋ 部隊編成で旅団を作る':'＋ 部隊編成で戦区軍を作る';
   document.getElementById('forcesName').textContent=(op.chapter||'演習')+'　'+op.name;
+  const pick=document.getElementById('forcesPick'); pick.hidden=true; pick.innerHTML='';
   if(ground){ renderGroundForces(op,load,map); return; }
   document.getElementById('forcesDetail').innerHTML=`<span class="ch">${esc(op.chapter||'演習')}</span><h3>${esc(op.name)}</h3><p>${scaleText(op)}${esc(op.threat)}</p>`;
   document.getElementById('forcesOrg').hidden=document.getElementById('forcesCreate').hidden=!unlocked('fleet');
@@ -874,7 +884,20 @@ function renderForces(){
   WOS_DOCK.draw(document.getElementById('dockCanvas'),ships);
 }
 function renderGroundForces(op,plate,map){
-  const org=GROUND.sortieOrg(save.groundOrg);
+  const test=groundTestPick&&!!op.testForces;
+  const org=test?groundTestOrg(op):GROUND.sortieOrg(save.groundOrg);
+  const pick=document.getElementById('forcesPick');
+  pick.hidden=!op.testForces;
+  if(op.testForces){
+    const all=org.companies.filter(c=>!(op.groundSortie?.bannedKinds||[]).includes(c.kind));
+    pick.innerHTML=`<div class="tabs stabs" role="tablist" aria-label="出撃する編成"><button role="tab" data-test-forces="0" aria-selected="${!test}">自分の編成</button><button role="tab" data-test-forces="1" aria-selected="${test}">試遊用の編成</button></div>${
+      test?`<p class="dim">${esc(op.testForces.note||'')}　${all.length}個中隊・${GROUND.platoonsOf(all)}小隊</p>`:''}`;
+    pick.querySelectorAll('[data-test-forces]').forEach(b=>b.onclick=()=>{
+      const on=b.dataset.testForces==='1'; if(on===groundTestPick) return;
+      groundTestPick=on; groundSortieExcluded.clear(); renderGroundForces(op,plate,map);
+      pick.querySelector(`[data-test-forces="${b.dataset.testForces}"]`).focus({preventScroll:true});
+    });
+  }
   const cards=[
     ...org.brigades.map(g=>({key:'brigade:'+g.id,name:g.name,battalions:g.battalions.map(id=>org.battalions.find(b=>b.id===id)).filter(Boolean)})),
     ...org.battalions.filter(b=>!groundOwner(org,b.id)).map(b=>({key:'battalion:'+b.id,name:b.name,battalions:[b],independent:true}))
@@ -893,7 +916,7 @@ function renderGroundForces(op,plate,map){
       const main=Object.keys(by).sort((a,b)=>by[b]-by[a])[0];
       return `<i title="${esc(b.name)}">${main?groundMark(main):''}<small>${esc(b.name.replace(/\s*大隊$/,'' )||b.name)}</small></i>`;
     }).join('');
-    return `<button class="sgcard ${on?'sel':''}" data-ground-sortie="${esc(c.key)}" aria-pressed="${on}"><b>${esc(c.name)}${c.independent?' <small class="dim">旅団に入っていない大隊</small>':''}</b>
+    return `<button class="sgcard ${on?'sel':''}" data-ground-sortie="${esc(c.key)}" aria-pressed="${on}"><b>${esc(c.name)}${test?' <small class="dim">試遊用・保存しない</small>':c.independent?' <small class="dim">旅団に入っていない大隊</small>':''}</b>
       <em>${c.independent?'':battalions.length+'個大隊・'}${totals.companies.length}個中隊・${totals.platoons}小隊・補給値 ${totals.supplyUsed}</em><span class="forces-marks">${marks||'大隊が未配置'}</span></button>`;
   }).join('');
   list.querySelectorAll('[data-ground-sortie]').forEach((b,i)=>b.onclick=()=>{
@@ -903,9 +926,9 @@ function renderGroundForces(op,plate,map){
     list.querySelectorAll('[data-ground-sortie]')[i].focus({preventScroll:true});
   });
 
-  document.getElementById('forcesOrg').hidden=document.getElementById('forcesCreate').hidden=false;
+  document.getElementById('forcesOrg').hidden=false; document.getElementById('forcesCreate').hidden=test;
   const banned=(op.groundSortie?.bannedKinds||[]).map(k=>(GROUND.types()[k]?.name||k)+' は出撃できません。').join('');
-  const fallback=save.groundOrg.companies.length?'':'初期部隊を使います。';
+  const fallback=test||save.groundOrg.companies.length?'':'初期部隊を使います。';
   document.getElementById('forcesDetail').innerHTML=`<span class="ch">${esc(op.chapter||op.tag||'演習')}</span><h3>${esc(op.name)}</h3><p>${load.scale?esc(load.scale.name)+'　':''}${esc(op.summary||op.threat)}</p>${fallback||banned?`<p class="dim">${esc(fallback+banned)}</p>`:''}`;
   const independent=chosen.filter(c=>c.independent).length;
   const total=(chosen.length>independent||!independent?`${chosen.length-independent}個旅団`:'')+
