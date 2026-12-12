@@ -1744,7 +1744,13 @@ WOS_DATA.operations.push((()=>{
     groundSites:[{site:'A',owner:0},{site:'B',owner:0},{site:'C',owner:null},{site:'D',owner:null},{site:'E',owner:1},{site:'F',owner:1},{site:'G',owner:0},{site:'H',owner:null},{site:'I',owner:1}],
     view:{targetKm:[12,54],dist:145,dir:[0,1,.65],max:650},
     groundScale:'division',
-    groundSortie:{site:'A',radiusKm:4,supplyBase:95}, // 半径4km・補給の基本95は仮（#522）。格子間隔1.5km、最大8kmまで広げる。
+    // W.A.S. は第二章第5節クリアまで解放しない（ユーザー決定 2026-12-12）。初期部隊の W.A.S. 中隊も出撃画面で外れる。
+    groundSortie:{site:'A',radiusKm:4,supplyBase:95,bannedKinds:['was']}, // 半径4km・補給の基本95は仮（#522）。格子間隔1.5km、最大8kmまで広げる。
+    // 試遊用の編成（docs/menu.md「試遊用の編成」。中身は仮）: 第二章第1節より前、研究の前。クイック出撃と同じ11中隊。
+    testForces:{name:'試遊旅団（演習）',note:'第二章 第1節の前の想定　研究の前・W.A.S. なし',battalions:[
+      [['infantry',4],['infantry',4],['artillery',4],['engineer',4]],
+      [['vehicle',4],['heavyInfantry',4],['apc',4],['supply',4]],
+      [['scout',4],['mobileAA',4],['attack',1]]]},
     // 広域演習専用の仮配備。チュートリアル2は地形・本営・海上を含め従来配置を保持。
     quick:[unit(names.inf,'infantry',9,55),unit(names.tank,'vehicle',12,56),unit(names.heavy,'heavyInfantry',11,58),unit(names.scout,'scout',13,55),unit(names.air,'attack',10,54,'high'),unit(names.aa,'mobileAA',8,57),unit(names.gun,'artillery',9,58),unit(names.apc,'apc',10,55.5),unit(names.eng,'engineer',11,54),unit('第11 強化歩兵中隊','infantry',8,54),unit('第12 補給中隊','supply',10,57)],
     groundSea:[sea(names.ship,'cl',23,12),{...sea(names.landing,'dd',23,14),groundLanding:true,groundCargo:[unit(names.cargo,'infantry',23,14)]}],
@@ -2075,6 +2081,11 @@ WOS_DATA.operations.push((()=>{
     brief:'北橋頭堡 N から第1打撃群とともに南下し、タージ C・アブ・グレイブ D を突破して1号線・10号線を遮断せよ。南北合流ののちバグダッド飛行場 F を占領し、翌10:00まで飛行場 F と東岸本営 A を保持せよ。',
     groundHQ:{0:'A',1:'B'},groundSupportSites:['A','N','S'],
     groundSortie:{site:'N',radiusKm:4,supplyBase:110,bannedKinds:['was']},
+    // 試遊用の編成（docs/menu.md「試遊用の編成」。中身は仮）: 第1節の新兵大隊を広げた形。研究の前・W.A.S. なし。
+    testForces:{name:'試遊旅団（第2節）',note:'第二章 第2節の時点の想定　研究の前・W.A.S. なし',battalions:[
+      [['infantry',4],['infantry',4],['heavyInfantry',4],['apc',4]],
+      [['vehicle',4],['vehicle',4],['scout',2],['supply',2]],
+      [['artillery',4],['mobileAA',2],['engineer',2],['attack',1]]]},
     groundSites:[
       {site:'A',owner:0,captureSec:20},{site:'B',owner:1,captureSec:20},
       {site:'C',owner:1},{site:'D',owner:1},{site:'E',owner:1},
