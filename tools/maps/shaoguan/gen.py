@@ -489,9 +489,9 @@ def scenery_surfaces(raw):
     return out
 
 
-def place_fords(rivers, normals):
-    """C 周田の浅瀬: 湞江の周田鎮に近い区間で、いちばん狭い所。"""
-    town = project(113.81655, 24.97092)  # 周田镇（OSM の place=town の位置）
+def place_fords(rivers, normals, places):
+    """C 周田の浅瀬: 湞江の周田鎮（OSM の place=town）から 3 km 以内で、いちばん狭い所。"""
+    town = next((p['x'], p['y']) for p in places if p['tags'].get('name') == '周田镇')
     river = next(r for r in rivers if r['id'] == 'zhenjiang')
     normal = normals['zhenjiang']
     best = None
@@ -565,7 +565,7 @@ def main():
     water, stream_rings, normals, coverage, water_geom = build_water(datasets['channels']['elements'], water_areas)
     kinds, cover_rings, cover_area, rock, stats = classify(raw, water, water_geom, covers)
     surface = build_surface(kinds, stats, stream_rings, rock, cover_rings)
-    fords = place_fords(water['rivers'], normals)
+    fords = place_fords(water['rivers'], normals, datasets['places']['elements'])
     tree_count = min(TREE_CAP, round(cover_area * TREES_PER_KM2))
     lon, lat = lonlat(SIZE / 2, SIZE / 2)
     edge = round(SCENERY_MARGIN_KM / HEIGHT_STEP_KM)
