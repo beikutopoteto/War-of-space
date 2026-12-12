@@ -1678,6 +1678,9 @@ dataRoot.addEventListener('click',event=>{
 /* ---------- operation briefing ---------- */
 const BR_NS='http://www.w3.org/2000/svg';
 const BR_KIND={inf:'歩',hinf:'重',tank:'戦',apc:'装',scout:'斥',art:'砲',air:'攻',gar:'守'};
+// 作戦の地図の記号（矢印・▲・前線の歯・名札）の大きさは km で決めてある。盤の大きさが違っても画面の上で同じ大きさに見えるよう、
+// 見える範囲（縦 80 km を基準）に比例させる（ユーザー 2026-12-12「サイズが違っても相対は同じに」）。
+let brK=1;
 const BR_ARROW={plan:['#8bdfff',.42,'','br-ab'],back:['#7fe0c2',.42,'','br-at'],enemy:['#ff8f7e',.42,'1 .6','br-ar'],convoy:['#ffd27a',.3,'.8 .5','br-ag']};
 function brEl(tag,attr,parent){
   const e=document.createElementNS(BR_NS,tag);
@@ -1791,6 +1794,10 @@ function brBuildMap(svg,op,B,terrain){
   const defs=brEl('defs',{},svg);
   const front=B.mapStyle==='front';
   const w=terrain?.meta?.widthKm||96, h=terrain?.meta?.heightKm||72;
+  {
+    const box=svg.getBoundingClientRect(), aspect=box.width>0&&box.height>0?box.width/box.height:1.9;
+    brK=front?Math.max(vw/aspect,vh)/80:1;
+  }
   if(front){
     const clip=brEl('clipPath',{id:'br-front-board'},defs);
     if(terrain?.display?.board) brEl('path',{d:brPath(terrain.display.board)+'Z'},clip);
@@ -1849,16 +1856,22 @@ function brBuildMap(svg,op,B,terrain){
     for(const l of B.map?.labels||[]){
       const [x,y]=l.at;
       const e=brEl('text',{x,y:-y,fill:l.color||'#c9bc9a',class:'br-lbl'},svg);
-      if(l.size) e.style.fontSize=l.size+'px';
+      brLabelSize(e,l.size||1.5);
       e.textContent=l.text;
     }
     for(const s of terrain?.sites||[]){
-      brEl('circle',{cx:s.x,cy:-s.y,r:.75,fill:'none',stroke:'#e9eef3','stroke-width':.18},svg);
-      const t=brEl('text',{x:s.x+1.1,y:-s.y+.5,fill:'#e9eef3',class:'br-lbl'},svg);
+      brEl('circle',{cx:s.x,cy:-s.y,r:.75*brK,fill:'none',stroke:'#e9eef3','stroke-width':.18*brK},svg);
+      const t=brEl('text',{x:s.x+1.1*brK,y:-s.y+.5*brK,fill:'#e9eef3',class:'br-lbl'},svg);
+      brLabelSize(t,1.5);
       t.textContent=s.id+' '+s.name;
     }
   }
   return brEl('g',{class:'br-layer'},svg);
+}
+function brLabelSize(e,size){
+  if(brK===1&&size===1.5) return;
+  e.style.fontSize=(size*brK)+'px';
+  e.style.strokeWidth=(.45*brK)+'px';
 }
 function brDrawMapWater(svg,terrain){
   if(terrain.water?.sea?.length) brEl('path',{d:brPath(terrain.water.sea)+'Z',fill:'#0b2a44'},svg);
@@ -1873,10 +1886,11 @@ function brDrawItem(g,item){
   }else if(item.type==='label'){
     const [x,y]=item.at, c=item.team==='e'?'#ff8f7e':item.team==='g'?'#c4ced8':item.team==='gold'?'#ffd27a':'#8bdfff';
     const t=brEl('text',{x,y:-y,fill:c,class:'br-lbl'},g);
+    brLabelSize(t,1.5);
     t.textContent=item.text;
   }else if(item.type==='arrow'){
     const st=BR_ARROW[item.kind]||BR_ARROW.plan;
-    brEl('path',{d:brPath(item.pts),fill:'none',stroke:st[0],'stroke-width':st[1],'stroke-dasharray':st[2],'stroke-linecap':'round','stroke-linejoin':'round','marker-end':`url(#${st[3]})`},g);
+    brEl('path',{d:brPath(item.pts),fill:'none',stroke:st[0],'stroke-width':st[1]*brK,'stroke-dasharray':st[2],'stroke-linecap':'round','stroke-linejoin':'round','marker-end':`url(#${st[3]})`},g);
   }else if(item.type==='area'){
     const [x,y]=item.at, fire=item.kind==='fire';
     brEl('ellipse',{cx:x,cy:-y,rx:item.rx,ry:item.ry,fill:fire?'rgba(255,210,122,.13)':'rgba(139,223,255,.12)',stroke:fire?'#ffd27a':'#8bdfff','stroke-width':.12,'stroke-dasharray':'.5 .4'},g);
@@ -1888,7 +1902,7 @@ const brFrontArrowKind=item=>item.team==='e'?'enemy':item.kind;
 const brEnd=pts=>pts[pts.length-1];
 
 function brDrawTeeth(parent,pts,side,near){
-  const g=brEl('g',{},parent), col='#a9e4ff', width=.6, gap=1.7, samples=[];
+  const g=brEl('g',{},parent), col='#a9e4ff', width=.6*brK, gap=1.7*brK, samples=[];
   for(let i=1;i<pts.length;i++){
     const a=pts[i-1], b=pts[i], dx=b[0]-a[0], dy=b[1]-a[1], len=Math.hypot(dx,dy);
     if(!len) continue;
@@ -1898,19 +1912,19 @@ function brDrawTeeth(parent,pts,side,near){
       samples.push({p:[a[0]+dx*t,a[1]+dy*t],u:[dx/len,dy/len]});
     }
   }
-  brEl('path',{d:brPath(pts),fill:'none',stroke:col,'stroke-width':.2,'stroke-linejoin':'round',opacity:.85},g);
+  brEl('path',{d:brPath(pts),fill:'none',stroke:col,'stroke-width':.2*brK,'stroke-linejoin':'round',opacity:.85},g);
   let run=[], distance=gap/2;
   const flush=()=>{
     if(run.length>1) brEl('path',{d:brPath(run),fill:'none',stroke:col,'stroke-width':width,'stroke-linejoin':'round'},g);
     run=[];
   };
   samples.forEach(({p,u},i)=>{
-    const nearby=!near||near.some(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<5);
+    const nearby=!near||near.some(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<5*brK);
     if(nearby) run.push(p); else flush();
     if(i) distance+=Math.hypot(p[0]-samples[i-1].p[0],p[1]-samples[i-1].p[1]);
     if(!nearby||distance<gap) return;
     distance=0;
-    const [ux,uy]=u, nx=-uy*side, ny=ux*side, [x,y]=p, w=.66/2, h=width*.4, outer=h+.5;
+    const [ux,uy]=u, nx=-uy*side, ny=ux*side, [x,y]=p, w=.66/2*brK, h=width*.4, outer=h+.5*brK;
     brEl('path',{d:brPath([
       [x-ux*w+nx*h,y-uy*w+ny*h],[x+ux*w+nx*h,y+uy*w+ny*h],
       [x+ux*w+nx*outer,y+uy*w+ny*outer],[x-ux*w+nx*outer,y-uy*w+ny*outer]
@@ -1974,11 +1988,11 @@ function brSnapDirection(dir){
 
 function brDrawFrontArrow(g,item,current){
   const kind=brFrontArrowKind(item), [color,width,dash]=BR_ARROW[kind]||BR_ARROW.plan;
-  const w=width*1.6*(item.w==='main'?1.65:item.w==='sub'?1.2:.9);
+  const w=width*1.6*(item.w==='main'?1.65:item.w==='sub'?1.2:.9)*brK;
   const c=item.team==='g'?brFrontTeam('g')[0]:color;
   const pts=item.pts, a=pts[pts.length-2], b=brEnd(pts);
   const len=Math.hypot(b[0]-a[0],b[1]-a[1])||1, ux=(b[0]-a[0])/len, uy=(b[1]-a[1])/len;
-  const hl=Math.min(1.1+w*1.5,len*.7), hw=.6+w*1.05;
+  const hl=Math.min(1.1*brK+w*1.5,len*.7), hw=.6*brK+w*1.05;
   const unitEnd=current&&kind!=='enemy';
   const path=unitEnd?pts:[...pts.slice(0,-1),[b[0]-ux*hl*.6,b[1]-uy*hl*.6]];
   brEl('path',{d:brPath(path),fill:'none',stroke:c,'stroke-width':w,'stroke-linecap':'butt','stroke-linejoin':'round',
@@ -1995,7 +2009,7 @@ function brDrawFrontArrow(g,item,current){
 function brDrawTriangle(g,team,x,y,ux,uy,r){
   const nx=-uy, ny=ux, [stroke,fill]=brFrontTeam(team);
   const pts=[[x+ux*r*1.155,y+uy*r*1.155],[x-ux*r*.577+nx*r,y-uy*r*.577+ny*r],[x-ux*r*.577-nx*r,y-uy*r*.577-ny*r]];
-  const style={stroke,'stroke-width':.55,'stroke-linejoin':'round'};
+  const style={stroke,'stroke-width':.55*brK,'stroke-linejoin':'round'};
   brEl('path',{d:brPath(pts)+'Z',fill,...style},g);
   // 底辺を太くして、▲の向きを示す。
   const [tip,a,b]=pts, t=.275;
@@ -2066,11 +2080,12 @@ function brFrontUnitDirection(unit,units,arrows,fronts){
 function brDrawUnitStrength(g,u){
   const [c]=brFrontTeam(u.team), co=u.co||[1,1], len=Math.hypot(co[0],co[1])||1;
   const ux=co[0]/len, uy=co[1]/len, sx=ux<0?-1:1;
-  const p0=[u.at[0]+ux*(u.r+.4),u.at[1]+uy*(u.r+.4)];
-  const p1=[u.at[0]+ux*(u.r+3.2),u.at[1]+uy*(u.r+3.2)], p2=[p1[0]+sx*2.2,p1[1]];
-  brEl('path',{d:brPath([p0,p1,p2]),fill:'none',stroke:c,'stroke-width':.32},g);
-  const text=brEl('text',{x:p2[0]+sx*.5,y:-p2[1]+.8,'text-anchor':sx<0?'end':'start','font-size':2.3,'font-weight':700,
-    fill:c,stroke:'rgba(6,12,20,.9)','stroke-width':.55,'paint-order':'stroke'},g);
+  const k=brK, r=u.r*k;
+  const p0=[u.at[0]+ux*(r+.4*k),u.at[1]+uy*(r+.4*k)];
+  const p1=[u.at[0]+ux*(r+3.2*k),u.at[1]+uy*(r+3.2*k)], p2=[p1[0]+sx*2.2*k,p1[1]];
+  brEl('path',{d:brPath([p0,p1,p2]),fill:'none',stroke:c,'stroke-width':.32*k},g);
+  const text=brEl('text',{x:p2[0]+sx*.5*k,y:-p2[1]+.8*k,'text-anchor':sx<0?'end':'start','font-size':2.3*k,'font-weight':700,
+    fill:c,stroke:'rgba(6,12,20,.9)','stroke-width':.55*k,'paint-order':'stroke'},g);
   text.textContent=u.str;
 }
 
@@ -2083,13 +2098,13 @@ function brDrawFrontItems(g,s,current,ring){
     }else if(current&&item.type!=='unit') brDrawItem(g,item);
   }
   if(!current) return;
-  for(const {team,at,dir,r} of ends) brDrawTriangle(g,team,at[0]-dir[0]*r*.57,at[1]-dir[1]*r*.57,dir[0],dir[1],r);
+  for(const {team,at,dir,r:r0} of ends){ const r=r0*brK; brDrawTriangle(g,team,at[0]-dir[0]*r*.57,at[1]-dir[1]*r*.57,dir[0],dir[1],r); }
   const fronts=[[s.frontLine,-1],[ring,1],...(s.lines||[]).map(ln=>[ln,-1])];
   const units=brCollectFrontUnits(items,arrows);
   for(const unit of units){
     const dir=brSnapDirection(brFrontUnitDirection(unit,units,arrows,fronts));
     const len=Math.hypot(dir[0],dir[1])||1;
-    brDrawTriangle(g,unit.team,...unit.at,dir[0]/len,dir[1]/len,unit.r);
+    brDrawTriangle(g,unit.team,...unit.at,dir[0]/len,dir[1]/len,unit.r*brK);
     if(unit.str) brDrawUnitStrength(g,unit);
   }
 }
@@ -2101,6 +2116,7 @@ function brForceMarkup(force){
 
 function brBuildOverviewMap(svg,ov){
   svg.innerHTML='';
+  brK=1;
   const map=ov.mapId&&window.WOS_BRIEFING_MAPS?window.WOS_BRIEFING_MAPS[ov.mapId]:null;
   const vb=ov.viewBox||[0,-(map?.height||103.2),map?.width||118.9,map?.height||103.2];
   svg.setAttribute('viewBox',vb.join(' '));
