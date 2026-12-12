@@ -214,7 +214,7 @@ async function checkGroundDrill(page,check){
     check(await page.locator('[data-op="tutorial2"] .op-status').textContent()==='クリア済み'&&await page.locator('[data-op="baikonur"]').isEnabled(),'旧 ch2drill 保存を移行して通常演習を解放');
     await page.click('[data-op="baikonur"]');await page.click('#goBattle');await page.click('#forcesBattle');
     await page.evaluate(()=>{if(talking)endTalk();setSpeed(0);endDeploy();});
-    check(await page.evaluate(()=>!tutorial&&fleets.some(f=>f.groundKind==='was')),'通常出撃は保存中の地上軍を使う');
+    check(await page.evaluate(()=>!tutorial&&fleets.some(f=>f.team===0&&f.groundKind&&f.groundKind!=='sea')&&!fleets.some(f=>f.team===0&&f.groundKind==='was')),'通常出撃は保存中の地上軍を使う（W.A.S. は禁止で外れる、2026-12-12）');
     await page.evaluate(()=>{const s=groundSites.find(s=>s.id==='F');s.owner=0;step(.05);});
     await page.waitForSelector('#result:not([hidden])');
     check(await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('wos.save.v1'));return s.prog.cleared.includes('tutorial2')&&s.prog.cleared.includes('baikonur')&&!s.prog.cleared.includes('ch2drill')&&document.getElementById('result').textContent.includes('資金 +300');}),'通常演習: 別クリア・初回300を保存、移行済みidを永続化');
