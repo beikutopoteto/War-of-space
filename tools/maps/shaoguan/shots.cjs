@@ -1,4 +1,4 @@
-/* 盤 shaoguan（作業票1・2）の俯瞰の写真と重さ。地形のデータだけを読み込み、隠しの仮作戦を実行時に足して開く（data/operations.js は変えない）。
+/* 盤 shaoguan（作業票1・2・3）の俯瞰の写真と重さ。地形のデータだけを読み込み、隠しの仮作戦を実行時に足して開く（data/operations.js は変えない）。
    出力: tools/maps/shaoguan/out/game-*.png と game-weight.json。比べるためにバグダッドも同じ仮作戦で開く。
    実行（リポジトリのルートで）: node tools/maps/shaoguan/shots.cjs [--gpu] */
 const fs = require('fs');
@@ -12,10 +12,10 @@ async function open(ground) {
   if (ground === 'shaoguan') await page.addScriptTag({ path: path.join(ROOT, 'data/terrain/shaoguan.js') });
   const result = await page.evaluate(ground => {
     const d = WOS_TERRAIN[ground];
-    // 仮の拠点は写真のためだけ（作戦説明の見本の A・B の位置）。地形のデータには書かない。
+    // 仮の拠点は写真のためだけ（A は見本の位置。敵の本営は市街の色が橋を隠さないよう北の山へ）。地形のデータには書かない。
     if (!d.sites.length) d.sites.push(
       { id: 'A', name: '本営（樟市・見本）', x: 40, y: 17, radiusKm: 3, owner: 'blue', role: '本営' },
-      { id: 'B', name: '韶関（見本）', x: 38, y: 46, radiusKm: 3, owner: 'orange', role: '本営' });
+      { id: 'B', name: '敵本営（仮・写真用）', x: 40, y: 75, radiusKm: 3, owner: 'orange', role: '本営' });
     const [a, b] = d.sites;
     const unit = (name, kind, at) => ({ name, kind, at, band: 'ground' });
     WOS_DATA.operations.push({
@@ -23,7 +23,9 @@ async function open(ground) {
       date: 'A.E. 45.10.03', start: '14:00', scale: 'S', phase: '地形', view: { targetKm: [40, 40], dist: 260, dir: [0, 1, 1], max: 400 },
       groundHQ: { 0: a.id, 1: b.id }, groundSites: [{ site: a.id, owner: 0 }, { site: b.id, owner: 1 }],
       quick: [unit('第1 強化歩兵中隊', 'infantry', [a.x + 1, a.y])], enemies: [unit('仮想敵 歩兵中隊', 'infantry', [b.x + 1, b.y])],
-      win: { type: 'ground', text: '—' }, result: { win: '', lose: '', winLog: ['', ''], loseLog: ['', ''] }
+      win: { type: 'ground', text: '—' }, result: { win: '', lose: '', winLog: ['', ''], loseLog: ['', ''] },
+      // 爆破できる橋（B・B2・D）は作戦データの橋として置く（地形の objects.opBridgeSites から）。
+      groundBridges: (d.objects.opBridgeSites || []).map(s => ({ id: s.id, at: s.at, label: s.name }))
     });
     const t0 = performance.now();
     WOS.start({ op: 'terrainShot' });
@@ -69,13 +71,17 @@ async function view(page, file, xKm, yKm, dist, tilt) {
         const d = groundData();
         const c = {};
         for (const k of d.terrain.cells) c[k] = (c[k] || 0) + 1;
-        return { cells: c, forestTrees: groundForests.length, rivers: d.water.rivers.length };
+        return { cells: c, forestTrees: groundForests.length, rivers: d.water.rivers.length, roads: d.objects.roads.length, bridges: d.objects.bridges.length, opBridges: groundBridges.length };
       });
       report.shaoguan = { ...result, ...counts,
         whole: await view(page, 'game-whole.png', 40, 40, 330, .02),
         oblique: await view(page, 'game-oblique.png', 40, 38, 210, 1.1),
         confluence: await view(page, 'game-confluence.png', 39, 47, 70, .55),
         shuijiang: await view(page, 'game-shuijiang-zhoutian.png', 54, 59, 80, .6),
+        // 作業票3: 合流点 B の組・桂頭 D・山崩れ（S246 の峠道）の近景。
+        bridgeB: await view(page, 'game-bridge-b.png', 37.4, 45.8, 30, .75),
+        bridgeD: await view(page, 'game-bridge-d.png', 20.4, 61.3, 24, .75),
+        landslide: await view(page, 'game-landslide-s246.png', 34.67, 66.2, 14, .7),
         errors };
     } finally { await browser.close(); }
   }

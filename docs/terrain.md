@@ -289,7 +289,7 @@
 | バイコヌール演習（案内なし、2026-11-11） | カスピ海北岸・ウラル川デルタの広域 | `docs/terrain/baikonur2.md`・`data/terrain/baikonur2.js` | 仮96×72km。チュートリアル2とは独立 |
 | 第二章 第1節「ホルムズ撤退」（2026-11-30） | クウェート南部（サウジ国境〜シュアイバ港） | `docs/terrain/kuwaitSouth.md`・`data/terrain/kuwaitSouth.js` | 96×72km横長、晴れ |
 | 第二章 第2節「オペレーション・メソポタミア」 | バグダッド西部と周辺 | `docs/terrain/baghdad.md`・`data/terrain/baghdad.js` | 80×80 km、作業票1（地形・地面） |
-| 第二章 第3節「北江防衛戦（仮）」 | 広東省韶関（武江・湞江・北江の Y 字合流） | `docs/terrain/shaoguan.md`・`data/terrain/shaoguan.js` | 80×80 km、作業票1・2（地形・地面）。index.html にはまだ入れていない |
+| 第二章 第3節「北江防衛戦（仮）」 | 広東省韶関（武江・湞江・北江の Y 字合流） | `docs/terrain/shaoguan.md`・`data/terrain/shaoguan.js` | 80×80 km、作業票1・2・3（地形・地面・主な道路と橋）。index.html にはまだ入れていない |
 
 ### 道路占領の表示（2026-11-09）
 

@@ -16,6 +16,7 @@ from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
 from shapely.ops import linemerge, polygonize, split
 
 from geo import CELL_KM, DATA, HERE, KX, KY, LAT0, LON0, OUT, SIZE, lonlat, project
+from roads import SLIDE_COLOR, build_roads
 
 BOARD = box(0, 0, SIZE, SIZE)
 WATER_EXTENT = BOARD.buffer(1, join_style='mitre')
@@ -76,6 +77,7 @@ PALETTES = {
     'paddy': ('沼地', '#6f7a55'),
     'hillforest': ('山岳', '#4a5c40'),
     'grass': ('平地', '#86875c'),
+    'landslide': ('山岳', SLIDE_COLOR),  # 長雨の山崩れ（赤土のむき出し、作業票3）
 }
 
 
@@ -515,8 +517,8 @@ def emit(data, cells):
         runs.append(f'{kind}{count if count > 1 else ""}')
     grid = data['height']['grid']
     heights = grid.pop('m')
-    header = """/* 第二章 第3節「北江防衛戦（仮）」地形（作業票1・2: 高さ・川・地面の種類・遮蔽の森）。設計図は docs/terrain/shaoguan.md。
-   tools/maps/shaoguan/gen.py で生成。水・土地利用 © OpenStreetMap contributors (ODbL)。標高 AWS Terrain Tiles。 */
+    header = """/* 第二章 第3節「北江防衛戦（仮）」地形（作業票1・2・3: 高さ・川・地面の種類・遮蔽の森・主な道路と橋）。設計図は docs/terrain/shaoguan.md。
+   tools/maps/shaoguan/gen.py で生成。水・土地利用・道路 © OpenStreetMap contributors (ODbL)。標高 AWS Terrain Tiles。 */
 (function(){
  let cached;
  Object.defineProperty(window.WOS_TERRAIN,'shaoguan',{enumerable:true,get(){return cached||(cached=create());}});
@@ -566,6 +568,18 @@ def main():
     kinds, cover_rings, cover_area, rock, stats = classify(raw, water, water_geom, covers)
     surface = build_surface(kinds, stats, stream_rings, rock, cover_rings)
     fords = place_fords(water['rivers'], normals, datasets['places']['elements'])
+    # 作業票3: 主な道路・橋・落ちた橋・山崩れ。
+    smooth = gaussian_filter(raw, 1)
+
+    def height_at(x, y):
+        return float(map_coordinates(smooth, [[(y + DEM_MARGIN) / DEM_STEP], [(x + DEM_MARGIN) / DEM_STEP]], order=1)[0])
+
+    roads, bridges, op_bridges, broken, slides, road_info = build_roads(water, height_at)
+    # 山崩れ: 崩れた斜面にかかるセルは山岳（通りにくい荒れた斜面）。見た目は赤土の地表。
+    slide_geom = union_all([Polygon(sl['polygon']) for sl in slides])
+    slide_cells = contains_xy(slide_geom.buffer(.15), X, Y)
+    kinds = np.where(slide_cells, 'M', kinds)
+    surface += [surface_entry(sl['id'], 'landslide', sl['polygon']) for sl in slides]
     tree_count = min(TREE_CAP, round(cover_area * TREES_PER_KM2))
     lon, lat = lonlat(SIZE / 2, SIZE / 2)
     edge = round(SCENERY_MARGIN_KM / HEIGHT_STEP_KM)
@@ -603,7 +617,13 @@ def main():
                         bands=[], islands=[dict(polygon=r) for r in cover_rings]),
             shrubs=dict(count=0, renderCount=0, seed=30321, zones=[]),
             reeds=dict(count=0, seed=30331, coverIds=[]),
-            settlements=[], districts=[], roads=[], bridges=[], fords=fords),
+            settlements=[], districts=[], roads=roads, bridges=bridges, fords=fords,
+            # 爆破できる橋（作戦データの op.groundBridges に {id, at, label} で入れる。地形の静的な橋ではない）。
+            opBridgeSites=op_bridges,
+            # 作戦の前にすでに落ちた橋の跡（印だけ。道路は岸で切ってある。ゲームの描画にはまだ出ない）。
+            brokenBridges=broken,
+            landslides=[dict(id=sl['id'], name=sl['name'], road=sl['road'], x=sl['at'][0], y=sl['at'][1],
+                             polygon=sl['polygon']) for sl in slides]),
         'sites': [],
     }
     size = emit(data, kinds)
@@ -622,6 +642,7 @@ def main():
         paddy=dict(cellsKm2=round(float(stats['paddy'].sum()) * CELL_KM ** 2, 1),
                    floodedKm2=round(float(stats['flooded'].sum()) * CELL_KM ** 2, 1)),
         surfaces=Counter(s['type'] for s in surface), fords=fords,
+        roads=road_info, slideCells=int(slide_cells.sum()),
     )
     (OUT / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding='utf-8')
     print(json.dumps(report, ensure_ascii=False, indent=1))

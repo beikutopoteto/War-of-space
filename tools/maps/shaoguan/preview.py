@@ -1,4 +1,4 @@
-"""Overlay the exported map (rivers, water, ground kinds, ford, sample sites) on the imagery."""
+"""Overlay the exported map on the imagery: ground kinds (shaoguan-overlay.png) and roads and bridges (shaoguan-roads-overlay.png)."""
 import json
 
 import matplotlib
@@ -113,5 +113,77 @@ def main():
         print(target)
 
 
+def draw_roads(axis, design, image, bounds, osm, detail=False):
+    """作業票3: OSM の道（細い白）と、選んだ道路・橋・落ちた橋・爆破できる橋・山崩れ。"""
+    axis.imshow(image, extent=(0, SIZE, 0, SIZE), interpolation='bilinear')
+    axis.add_collection(LineCollection(osm, colors='white', linewidths=.35, alpha=.45))
+    river_polys = []
+    for river in design['water']['rivers']:
+        pts, w = river['points'], river['widths']
+        river_polys += [list(LineString([a, b]).buffer((wa + wb) / 4, cap_style='round', quad_segs=3).exterior.coords)
+                        for a, b, wa, wb in zip(pts, pts[1:], w, w[1:])]
+    axis.add_collection(PolyCollection(river_polys, facecolor=COLORS['river'], edgecolor='none', alpha=.8))
+    o = design['objects']
+    axis.add_collection(PolyCollection([s['polygon'] for s in o['landslides']], facecolor='#c0603a', edgecolor='#ffd0a0', linewidth=.8, zorder=5))
+    for road in o['roads']:
+        p = np.array(road['points'])
+        axis.plot(p[:, 0], p[:, 1], color='#ff3b30' if road['type'] == 'main' else '#ffd60a', lw=2.2 if detail else 1.4, zorder=4)
+    ms = 1.5 if detail else 1
+    for b in o['bridges']:
+        axis.plot(b['x'], b['y'], 's', ms=7 * ms, color='#39ff7a', markeredgecolor='#0b3', zorder=6)
+    for b in o['opBridgeSites']:
+        axis.plot(*b['at'], 'D', ms=8 * ms, color='#ff9f0a', markeredgecolor='#3a2000', zorder=7)
+        axis.annotate(b['id'], b['at'], xytext=(6, 4), textcoords='offset points', color='#ffd9b0', fontsize=9, weight='bold', zorder=8,
+                      bbox=dict(facecolor='#3a2410', alpha=.85, pad=1.2, edgecolor='none'))
+    for b in o['brokenBridges']:
+        axis.plot(b['x'], b['y'], 'x', ms=8 * ms, mew=2.2, color='#ff4fd8', zorder=7)
+    for f in o['fords']:
+        axis.plot(f['x'], f['y'], '^', ms=8 * ms, color='white', markeredgecolor='#102030', zorder=7)
+        axis.annotate(f['id'], (f['x'], f['y']), xytext=(6, -12), textcoords='offset points', color='white', fontsize=9, zorder=8,
+                      bbox=dict(facecolor='#0d2a3a', alpha=.85, pad=1.2, edgecolor='none'))
+    west, east, south, north = bounds
+    for label, x, y in places():
+        if west < x < east and south < y < north:
+            axis.annotate(label, (x, y), xytext=(4, -10), textcoords='offset points', color='white', fontsize=7,
+                          bbox=dict(facecolor='#202a29', alpha=.7, pad=1, edgecolor='none'), zorder=6)
+    axis.set(xlim=(west, east), ylim=(south, north), aspect='equal')
+    step = 2 if detail else 10
+    axis.set_xticks(np.arange(west, east + .1, step))
+    axis.set_yticks(np.arange(south, north + .1, step))
+    axis.grid(color='white', alpha=.18, linewidth=.45)
+
+
+def main_roads():
+    design = json.loads((OUT / 'design.json').read_text(encoding='utf-8'))
+    ways = json.loads((DATA / 'osm-roads.json').read_text(encoding='utf-8'))['elements']
+    osm = [[project(n['lon'], n['lat']) for n in w['geometry']] for w in ways if 'highway' in w['tags']]
+    with Image.open(DATA / 'sat_km.png') as image:
+        image = image.convert('RGB')
+        fig, axes = plt.subplots(1, 3, figsize=(22, 8.6), width_ratios=[1.25, 1, 1])
+        fig.suptitle('韶関（shaoguan）作業票3: 主な道路と橋', x=.03, ha='left', y=.975, fontsize=19, weight='bold')
+        draw_roads(axes[0], design, image, (0, SIZE, 0, SIZE), osm)
+        draw_roads(axes[1], design, image, (33, 41, 40, 50), osm, detail=True)
+        draw_roads(axes[2], design, image, (15, 25, 56, 66), osm, detail=True)
+        axes[0].set_title('80 × 80 km（北が上、目盛り km）', loc='left', fontsize=11)
+        axes[1].set_title('合流点・B の組（33〜41, 40〜50 km）', loc='left', fontsize=11)
+        axes[2].set_title('桂頭 D（15〜25, 56〜66 km）', loc='left', fontsize=11)
+        keys = [Line2D([], [], color='#ff3b30', lw=2, label='幹線（高速・国道）'),
+                Line2D([], [], color='#ffd60a', lw=2, label='集散路（省道・連絡路）'),
+                Line2D([], [], color='white', lw=1, alpha=.6, label='OSM の道（作業票3の元）'),
+                Line2D([], [], linestyle='none', marker='s', color='#39ff7a', label='通れる橋（静的）'),
+                Line2D([], [], linestyle='none', marker='D', color='#ff9f0a', label='爆破できる橋（op.groundBridges）'),
+                Line2D([], [], linestyle='none', marker='x', mew=2, color='#ff4fd8', label='作戦前に落ちた橋（印だけ）'),
+                Line2D([], [], linestyle='none', marker='^', color='white', markeredgecolor='#102030', label='浅瀬'),
+                Patch(color='#c0603a', label='山崩れ（山岳・赤土）')]
+        fig.legend(handles=keys, loc='lower left', bbox_to_anchor=(.03, .02), frameon=False, ncol=8, fontsize=9)
+        fig.text(.03, .005, '衛星写真: Esri World Imagery  |  道路・川: © OpenStreetMap contributors, ODbL', fontsize=7.5, color='#454748')
+        fig.subplots_adjust(left=.03, right=.99, bottom=.12, top=.91, wspace=.12)
+        target = OUT / 'shaoguan-roads-overlay.png'
+        fig.savefig(target, dpi=130)
+        plt.close(fig)
+        print(target)
+
+
 if __name__ == '__main__':
     main()
+    main_roads()
