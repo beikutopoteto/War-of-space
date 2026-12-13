@@ -867,7 +867,7 @@ fitFront(opSlides,terrainBoard,terrainId);
         return { x: (p.x * 0.5 + 0.5) * W, y: (-p.y * 0.5 + 0.5) * H, z: p.z };
       };
 
-      // 枠なし名札を描画（今の作戦説明の地図と同じく枠・縁取りなし）
+      // 地球儀の名札も地表に埋もれないよう暗い縁を付ける
       function drawLabel(parent, x, y, text, color, ax = null, ay = null, align = 'middle') {
         if (ax !== null && ay !== null) {
           const ly = y > ay ? y - 13 : y + 5;
@@ -876,6 +876,7 @@ fitFront(opSlides,terrainBoard,terrainId);
         }
         const t = el('text', {
           x, y, fill: color, 'text-anchor': align,
+          'paint-order': 'stroke', stroke: '#020710', 'stroke-width': 3, 'stroke-linejoin': 'round',
           'font-size': 12, 'font-weight': 600, 'font-family': '"Zen Kaku Gothic New","Hiragino Sans",sans-serif'
         }, parent);
         t.textContent = text;

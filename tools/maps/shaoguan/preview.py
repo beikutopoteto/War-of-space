@@ -19,10 +19,10 @@ COLORS = {
 }
 # 作戦説明の見本（tools/maps/briefing-sample-shaoguan.cjs）の拠点（盤 km）。
 SAMPLE_SITES = [('A 樟市', 40, 17), ('B 韶関・主橋', 38, 46), ('C 周田の浅瀬', 62, 64), ('D 桂頭橋', 22, 60),
-                ('E 大塘丘陵', 52, 39), ('F 馬壩', 40, 30), ('G 犁市', 27, 61), ('H 水江の渡し', 51, 55)]
+                ('E 大橋丘陵', 60, 58), ('F 馬壩', 40, 30), ('G 犁市', 27, 61), ('H 水江の渡し', 51, 55)]
 # 実際の町（OSM place、data/osm-places.json の name）。
 PLACES = {'樟市镇': 'Zhangshi', '韶关市': 'Shaoguan', '周田镇': 'Zhoutian', '桂头镇': 'Guitou', '大塘镇': 'Datang',
-          '马坝镇': 'Maba', '犁市镇': 'Lishi', '水江村': 'Shuijiang', '仁化县': 'Renhua', '丹霞街道': 'Danxia'}
+          '大桥镇': 'Daqiao', '马坝镇': 'Maba', '犁市镇': 'Lishi', '水江村': 'Shuijiang', '仁化县': 'Renhua', '丹霞街道': 'Danxia'}
 plt.rcParams['font.family'] = ['Hiragino Sans', 'Arial Unicode MS', 'sans-serif']
 
 

@@ -239,7 +239,20 @@ function preparePreview(OUT,id){
       .replace('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', 'node_modules/three/build/three.min.js')
       .replaceAll('https://cdn.jsdelivr.net/npm/three@0.128.0/', 'node_modules/three/')
       .replace('<script src="prep.js"></script>', '<script src="file://' + path.join(OUT, 'prep-x.js') + '"></script>');
-  fs.writeFileSync(path.join(OUT, 'index-x.html'), h);
+  // 俯瞰の地名と第2節の名札だけ。縁幅は字の大きさに比例させる。
+  const labels = id === 'baghdad' ? '.br-svg text' : '.x-base text.br-lbl';
+  const contrast = `<style>
+    #briefingView ${labels} {
+      paint-order:stroke; stroke:#020710; stroke-linejoin:round; stroke-width:.42em !important;
+    }
+    #briefingView ${labels}[fill="#e9eef3"] { fill:#fff }
+    #briefingView ${labels}[fill="#5f8fae"] { fill:#98cde9 }
+    #briefingView ${labels}[fill="#bda57e"], #briefingView ${labels}[fill="#c9bc9a"] { fill:#efdab0 }
+    #briefingView ${labels}[fill="#ff8f7e"] { fill:#ffafa1 }
+    #briefingView ${labels}[fill="#8bdfff"] { fill:#b2edff }
+    #briefingView ${labels}[fill="#8fe8c0"] { fill:#affada }
+  </style>`;
+  fs.writeFileSync(path.join(OUT, 'index-x.html'), contrast + h);
 }
 
 module.exports={readBoard,loadBoard,sitesOf,drawBoard,inspectMap,saveAudit,preparePreview};
