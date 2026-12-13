@@ -2,7 +2,7 @@
 
 Codex（Astra 6.2/6.3・Sol・Terra 等）／ChatGPT が「The War of Sol」（リポジトリ名 War of Space）を開発するための入口。ブラウザで動く3Dリアルタイムストラテジー。`CLAUDE.md` の共通ルールを元にした案内で、Claude 用の元ファイルは残す。
 
-## 最優先の行動規範（設定無視・意図しない変更の防止）
+## 最優先の行動規範（全モデル共通・正本は `docs/conduct.md`）
 
 1. **着手前の正本照合を省略しない**: 実装・修正を始める前に、対象に関係する正本（`docs/spec.md`・`docs/requests.md`・`docs/terrain.md`・`docs/briefing.md`・`docs/supply.md`・`docs/story.md`・`docs/chapter1.md`・`docs/chapter2.md`・`docs/menu.md`・`docs/npc-doctrine.md`・`docs/code.md`）と該当コード（`data/`・`battle/`）・`git log` を `rg` で必ず照合する。記憶や推測で「未定」「未実装」「古い設定」と決めつけない。
 2. **確定設定を勝手に変えない**: ユーザーが決めた仕様・数値・見た目・文言・色・太さ・寸法・配置・レイアウト・操作・第一章の確定値・全作戦共通の性能は、明示的な変更指示がない限り一切上書きしない。変更が必要に見える場合は根拠を示して先に相談する。
