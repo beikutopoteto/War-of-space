@@ -2079,7 +2079,8 @@ WOS_DATA.operations.push((()=>{
     summary:'バグダッド市街の8割を奪われた危機に、南北の橋頭堡から両翼を破って市街の敵主力を包囲し、バグダッド飛行場 F を確保・保持する反攻作戦。',
     threat:'市街西岸 B に損耗した敵主力、タージ C・マフムーディーヤ E に二線級守備隊、市街西方に機甲予備。西の10号線・南の8号線から外部救援のおそれ。',
     brief:'北橋頭堡 N から第1打撃群とともに南下し、タージ C・アブ・グレイブ D を突破して1号線・10号線を遮断せよ。南北合流ののちバグダッド飛行場 F を占領し、翌10:00まで飛行場 F と東岸本営 A を保持せよ。',
-    groundHQ:{0:'A',1:'B'},groundSupportSites:['A','N','S'],
+    groundHQ:{0:'A',1:'B'},groundHQs:{0:['A','N','S'],1:['B','D','E']},groundSupportSites:['A','N','S'],  // 本営は地球 A・N・S、敵 B・D・E（ユーザー決定 2026-12-13）
+   
     groundSortie:{site:'N',radiusKm:4,supplyBase:110,bannedKinds:['was']},
     // 試遊用の編成（docs/menu.md「試遊用の編成」。中身は仮）: 第1節の新兵大隊を広げた形。研究の前・W.A.S. なし。
     testForces:{name:'試遊旅団（第2節）',note:'第二章 第2節の時点の想定　研究の前・W.A.S. なし',battalions:[

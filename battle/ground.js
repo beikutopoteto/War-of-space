@@ -3697,7 +3697,7 @@ function groundCaptureDraw(throttle=false){
     const owner=s.knownOwner===0?'地球連合':s.knownOwner===1?'惑星共和国':'中立';
     const supplied=groundSupplyActive()&&s.owner===0&&s.knownOwner===0;
     const rate=supplied?groundSupplyAt({pos:s.pos,team:0}).rate:0;
-    const hq=s.knownOwner!=null&&Object.values(op.groundHQ||{}).includes(s.id);
+    const hq=s.knownOwner!=null&&[0,1].some(t=>groundHQIds(t).includes(s.id));
     groundSetText(s.readout??=s.el.querySelector('small'),`${hq?'本営 / ':''}${owner} / ${groundSiteReadout(s)}${supplied?' / '+(rate===1?'接続':rate===.5?'半速':'切断'):''}`);
     const seconds=groundCaptureSeconds(s,s.knownOwner);
     const bars=s.bars??=s.el.querySelectorAll('i');

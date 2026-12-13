@@ -1,7 +1,13 @@
 /* 地上専用。道路の所有と本営からの流量、補給、士気、航空の基地帰投。 */
 let groundSupplyNet=null, groundSupplyAiming=false, groundSupplyMessage='', groundSupplyPenalty=0;
 function groundSupplyRules(){return groundRuleSet().supply;}
-function groundSupplyActive(){return !!(op.ground&&op.groundHQ&&(!op.groundDrill||typeof tutorial!=='undefined'&&(tutorial?.skipped||groundDrillRow()?.section>=10)));}
+function groundHQIds(team){
+  const list=op.groundHQs?.[team],ids=Array.isArray(list)?list.filter(Boolean):[];
+  const main=op.groundHQ?.[team];
+  if(main&&!ids.includes(main))ids.unshift(main);
+  return [...new Set(ids)];
+}
+function groundSupplyActive(){return !!(op.ground&&(op.groundHQ||op.groundHQs)&&(!op.groundDrill||typeof tutorial!=='undefined'&&(tutorial?.skipped||groundDrillRow()?.section>=10)));}
 function groundSupplyLand(f){return !!f&&!['sea','drone','fighter','attack','supportAircraft'].includes(f.groundKind);}
 function groundSupplyAir(f){return !!f&&['fighter','attack','supportAircraft'].includes(f.groundKind);}
 function groundAbsent(f){return !!f.groundApproach||!!f.groundExited||f.groundAirState==='base'||!!f.groundAirTransit&&!groundAirInside(f.pos);}
@@ -100,35 +106,75 @@ function groundSupplyBuild(){
   const sites=new Map();for(const [site,p] of projections){let best=null;nodes.forEach((n,i)=>{if(!n.edges.some(e=>edges[e].circle===site))return;const dist=Math.hypot(n.x-p.x,n.y-p.y);if(!best||dist<best.dist)best={i,dist};});if(best)sites.set(site,best.i);}
   groundSupplyNet={nodes,edges,sites,key:null,revision:0};groundSupplyRefresh(true);
 }
-// 本営から各初期拠点への最短路だけを開戦時の支配に加える。
+// 開戦時に各陣営が持つ全拠点（本営含む）を道路の最小全域木でつなぎ、支配に加える。
 function groundSupplySeedRoads(net){
   const claims=new Map();
-  for(const team of [0,1]){
-    const hq=groundSites.find(s=>s.id===op.groundHQ?.[team]&&s.owner===team);
-    const start=net.sites.get(hq);
-    if(start===undefined)continue;
-    const enemy=groundSites.filter(s=>s.owner===1-team);
-    const blocked=new Set(net.edges.filter(e=>!e.open||enemy.some(s=>groundSiteRatio(s,e.x,e.y)<=1)));
-    const distance=new Map([[start,0]]),previous=new Map(),queue=[[start,0]];
+  // 道の上の「勢力圏」: 開いた道で、どちらの陣営の拠点に近いか。補給線は自軍の側の道だけを通す（敵の拠点の近くを抜ける道は使わない）。
+  const reachFrom=team=>{
+    const starts=[];for(const [site,node] of net.sites)if(site.owner===team)starts.push(node);
+    const distance=new Map(),queue=[];for(const s of starts){distance.set(s,0);queue.push([s,0]);}
     while(queue.length){
       queue.sort((a,b)=>b[1]-a[1]);
-      const [i,d]=queue.pop();
-      if(d!==distance.get(i))continue;
-      for(const ei of net.nodes[i].edges){
-        const e=net.edges[ei];
-        if(blocked.has(e))continue;
-        const j=e.a===i?e.b:e.a,next=d+groundSupplyEdgeLength(e);
-        if(next>=(distance.get(j)??Infinity))continue;
-        distance.set(j,next);previous.set(j,{i,e});queue.push([j,next]);
+      const [i,d]=queue.pop();if(d!==distance.get(i))continue;
+      for(const ei of net.nodes[i].edges){const e=net.edges[ei];if(!e.open)continue;const j=e.a===i?e.b:e.a,next=d+groundSupplyEdgeLength(e);if(next<(distance.get(j)??Infinity)){distance.set(j,next);queue.push([j,next]);}}
+    }
+    return distance;
+  };
+  const near=[reachFrom(0),reachFrom(1)],edgeDist=(team,e)=>Math.min(near[team].get(e.a)??Infinity,near[team].get(e.b)??Infinity);
+  for(const team of [0,1]){
+    const owned=[];
+    for(const [site,node] of net.sites)if(site.owner===team)owned.push({site,node});
+    if(owned.length<2)continue;
+    const enemy=groundSites.filter(s=>s.owner===1-team);
+    const blocked=new Set(net.edges.filter(e=>!e.open||enemy.some(s=>groundSiteRatio(s,e.x,e.y)<=1)||edgeDist(1-team,e)<edgeDist(team,e)));
+    const dijkstra=starts=>{
+      const distance=new Map(),previous=new Map(),queue=[];
+      for(const s of starts){
+        if(distance.has(s))continue;
+        distance.set(s,0);queue.push([s,0]);
+      }
+      while(queue.length){
+        queue.sort((a,b)=>b[1]-a[1]);
+        const [i,d]=queue.pop();
+        if(d!==distance.get(i))continue;
+        for(const ei of net.nodes[i].edges){
+          const e=net.edges[ei];
+          if(blocked.has(e))continue;
+          const j=e.a===i?e.b:e.a,next=d+groundSupplyEdgeLength(e);
+          if(next>=(distance.get(j)??Infinity))continue;
+          distance.set(j,next);previous.set(j,{i,e});queue.push([j,next]);
+        }
+      }
+      return {distance,previous};
+    };
+    const trees=[],pairs=[];
+    for(let u=0;u<owned.length-1;u++){
+      const tree=dijkstra([owned[u].node]);
+      trees[u]=tree;
+      for(let v=u+1;v<owned.length;v++){
+        const dist=tree.distance.get(owned[v].node);
+        if(dist!==undefined)pairs.push({u,v,dist});
       }
     }
-    for(const [site,node] of net.sites){
-      if(site.owner!==team)continue;
-      for(let j=node;previous.has(j);){
-        const {i,e}=previous.get(j),d=distance.get(i),claim=claims.get(e);
-        // 共用区間は本営から近い側、同距離なら既存の支配を優先する。
-        if(e.circle?.owner==null&&(!claim||d<claim.distance||d===claim.distance&&e.owner===team)){
-          claims.set(e,{team,distance:d});
+    if(!pairs.length)continue;
+    pairs.sort((a,b)=>a.dist-b.dist||a.u-b.u||a.v-b.v);
+    const parent=owned.map((_,i)=>i);
+    const find=i=>parent[i]===i?i:(parent[i]=find(parent[i]));
+    // 取り合いの区間は、道で近い自軍の拠点（本営に限らない）を持つ側へ。同じなら本営に近い側（ユーザーの決まり 2026-12-13）。
+    const siteDist=dijkstra(owned.map(o=>o.node)).distance;
+    const hqNodes=groundHQIds(team).map(id=>groundSites.find(s=>s.id===id&&s.owner===team)).map(s=>s&&net.sites.get(s)).filter(n=>n!==undefined);
+    const hqDist=hqNodes.length?dijkstra(hqNodes).distance:new Map();
+    for(const {u,v} of pairs){
+      const ru=find(u),rv=find(v);
+      if(ru===rv)continue;
+      parent[ru]=rv;
+      const {previous}=trees[u];
+      for(let j=owned[v].node;previous.has(j);){
+        const {i,e}=previous.get(j);
+        const at=m=>Math.min(m.get(e.a)??Infinity,m.get(e.b)??Infinity),d=at(siteDist),h=at(hqDist),claim=claims.get(e);
+        // 自軍の拠点から近い側、同じなら本営から近い側、それも同じなら既存の支配を優先する。
+        if(e.circle?.owner==null&&(!claim||d<claim.distance||d===claim.distance&&(h<claim.hq||h===claim.hq&&e.owner===team))){
+          claims.set(e,{team,distance:d,hq:h});
         }
         j=i;
       }
@@ -269,9 +315,13 @@ function groundSupplyRefresh(seed=false){
   if(reopen)net.openRev=groundBridgeRevision;
   net.nodes.forEach(n=>n.rates=[0,0]);net.edges.forEach(e=>{e.rates=[0,0];if(reopen)e.open=groundSupplyRoadOpen(e);});
   for(const team of [0,1]){
-    const hq=groundSites.find(s=>s.id===op.groundHQ?.[team]);if(!hq||hq.owner!==team)continue;
-    const start=net.sites.get(hq);if(start===undefined)continue;
-    const queue=[start];net.nodes[start].rates[team]=hq.supplyContested?.5:1;
+    const queue=[];
+    for(const id of groundHQIds(team)){
+      const hq=groundSites.find(s=>s.id===id&&s.owner===team);if(!hq)continue;
+      const start=net.sites.get(hq);if(start===undefined)continue;
+      const rate=hq.supplyContested?.5:1;
+      if(rate>net.nodes[start].rates[team]){net.nodes[start].rates[team]=rate;queue.push(start);}
+    }
     for(let at=0;at<queue.length;at++){
       const i=queue[at],n=net.nodes[i];
       for(const ei of n.edges){const e=net.edges[ei];if(!e.open||!e.contested&&e.owner!==team)continue;
@@ -283,7 +333,7 @@ function groundSupplyRefresh(seed=false){
 }
 function groundSupplyAt(f){
   const x=groundMapX(f.pos.x),y=groundMapY(f.pos.z),s=groundCircleAt(x,y),net=groundSupplyNet;
-  if(s){const hq=s.id===op.groundHQ?.[f.team]&&s.owner===f.team,rate=hq?(s.supplyContested?.5:1):net?.nodes[net.sites.get(s)]?.rates[f.team]||0;return {owner:s.owner,contested:!!s.supplyContested,rate:(s.owner===f.team||s.supplyContested)?rate:0,site:s};}
+  if(s){const hq=groundHQIds(f.team).includes(s.id)&&s.owner===f.team,rate=hq?(s.supplyContested?.5:1):net?.nodes[net.sites.get(s)]?.rates[f.team]||0;return {owner:s.owner,contested:!!s.supplyContested,rate:(s.owner===f.team||s.supplyContested)?rate:0,site:s};}
   const e=groundRoadAt(x,y);return {owner:e?.owner??null,contested:e?.contested||false,rate:e?.rates[f.team]||0,edge:e};
 }
 function groundSupplyInit(){
@@ -971,12 +1021,13 @@ function groundSupplyHud(list){
   button.disabled=!groundSupplyActive()||list.length!==1||list[0].groundKind!=='supply'||!groundCommandAllowed(list[0],'give');
   if(button.disabled)groundSupplyAiming=false;
   button.setAttribute('aria-pressed',String(groundSupplyAiming));
-  const net=groundSupplyNet,counts=[0,0,0],hq=groundSites.find(s=>s.id===op.groundHQ?.[0]);
+  const net=groundSupplyNet,counts=[0,0,0],hqs=groundHQIds(0).map(id=>groundSites.find(s=>s.id===id)).filter(Boolean);
   if(net)for(const e of net.edges)if(e.owner===0){
     const rate=e.rates[0];if(rate===1)counts[0]++;else if(rate===.5)counts[1]++;else if(rate===0)counts[2]++;
   }
   const penalty=groundSupplyPenalty?`補給限界 超過 −${groundSupplyPenalty}% / `:'';
-  const detail=groundSupplyAiming?'集中補給する味方中隊をクリック（Escで取消）':`${hq?'本営：'+hq.name:'本営なし'} / 接続${counts[0]} 半速${counts[1]} 切断${counts[2]}${list.length===1?' / '+groundSupplyStatus(list[0]):''}`;
+  const hqLabel=hqs.length?'本営：'+hqs.map(s=>s.name).join('・'):'本営なし';
+  const detail=groundSupplyAiming?'集中補給する味方中隊をクリック（Escで取消）':`${hqLabel} / 接続${counts[0]} 半速${counts[1]} 切断${counts[2]}${list.length===1?' / '+groundSupplyStatus(list[0]):''}`;
   if(status.textContent!==penalty+detail)status.textContent=penalty+detail;
 }
 document.querySelectorAll('#groundSupply').forEach(b=>b.addEventListener('click',()=>{
