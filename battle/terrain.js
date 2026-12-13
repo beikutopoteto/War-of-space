@@ -2749,11 +2749,10 @@ if(townPalms.length){
 }
 if(townShrubs.length){
  const keptShrubs=light?townShrubs.filter((_,i)=>i%2===0):townShrubs;
- const geo=new THREE.IcosahedronBufferGeometry(1,0),pos=geo.attributes.position;
- for(let i=0;i<pos.count;i++){const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),f=1+.18*Math.sin(x*8+y*5+z*9+31);pos.setXYZ(i,x*f,y*f,z*f);}geo.computeVertexNormals();
- const mesh=new THREE.InstancedMesh(geo,new THREE.MeshLambertMaterial({color:0xffffff}),keptShrubs.length),dummy=new THREE.Object3D();
+ const geo=groundShapeGeo('baghdadShrub');
+ const mesh=new THREE.InstancedMesh(geo,new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),keptShrubs.length),dummy=new THREE.Object3D();
  const cols=[0x5f7a49,0x6e8550,0x76895a,0x5a734c];
- keptShrubs.forEach((tr,i)=>{const h=tr.s*.65;dummy.position.set(toX(tr.x),renderElevation(tr.x,tr.y)+h*.7,toZ(tr.y));dummy.rotation.set(0,tr.rot,0);dummy.scale.set(tr.s,h,tr.s*(.85+(i%3)*.12));dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,new THREE.Color(cols[i%cols.length]));});
+ keptShrubs.forEach((tr,i)=>{const h=tr.s*.85;dummy.position.set(toX(tr.x),renderElevation(tr.x,tr.y),toZ(tr.y));dummy.rotation.set(0,tr.rot,0);dummy.scale.set(tr.s,h,tr.s*(.85+(i%3)*.12));dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,new THREE.Color(cols[i%cols.length]));});
  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=false;mesh.receiveShadow=true;mesh.userData.groundObject='townShrubs';world.add(mesh);
 }
 // 描画している地面メッシュ（groundMesh。川の水面もこの網の上）の戦闘範囲タイル（先頭 (coreX+1)*(coreZ+1) 頂点）を直接 O(1) で三角形補間する（勢力圏の膜に当てず、レイキャストの開始遅延も防ぐ）
