@@ -109,12 +109,24 @@ function groundSupplyBuild(){
 // 開戦時に各陣営が持つ全拠点（本営含む）を道路の最小全域木でつなぎ、支配に加える。
 function groundSupplySeedRoads(net){
   const claims=new Map();
+  // 道の上の「勢力圏」: 開いた道で、どちらの陣営の拠点に近いか。補給線は自軍の側の道だけを通す（敵の拠点の近くを抜ける道は使わない）。
+  const reachFrom=team=>{
+    const starts=[];for(const [site,node] of net.sites)if(site.owner===team)starts.push(node);
+    const distance=new Map(),queue=[];for(const s of starts){distance.set(s,0);queue.push([s,0]);}
+    while(queue.length){
+      queue.sort((a,b)=>b[1]-a[1]);
+      const [i,d]=queue.pop();if(d!==distance.get(i))continue;
+      for(const ei of net.nodes[i].edges){const e=net.edges[ei];if(!e.open)continue;const j=e.a===i?e.b:e.a,next=d+groundSupplyEdgeLength(e);if(next<(distance.get(j)??Infinity)){distance.set(j,next);queue.push([j,next]);}}
+    }
+    return distance;
+  };
+  const near=[reachFrom(0),reachFrom(1)],edgeDist=(team,e)=>Math.min(near[team].get(e.a)??Infinity,near[team].get(e.b)??Infinity);
   for(const team of [0,1]){
     const owned=[];
     for(const [site,node] of net.sites)if(site.owner===team)owned.push({site,node});
     if(owned.length<2)continue;
     const enemy=groundSites.filter(s=>s.owner===1-team);
-    const blocked=new Set(net.edges.filter(e=>!e.open||enemy.some(s=>groundSiteRatio(s,e.x,e.y)<=1)));
+    const blocked=new Set(net.edges.filter(e=>!e.open||enemy.some(s=>groundSiteRatio(s,e.x,e.y)<=1)||edgeDist(1-team,e)<edgeDist(team,e)));
     const dijkstra=starts=>{
       const distance=new Map(),previous=new Map(),queue=[];
       for(const s of starts){
@@ -148,10 +160,9 @@ function groundSupplySeedRoads(net){
     pairs.sort((a,b)=>a.dist-b.dist||a.u-b.u||a.v-b.v);
     const parent=owned.map((_,i)=>i);
     const find=i=>parent[i]===i?i:(parent[i]=find(parent[i]));
-    const hqNodes=groundHQIds(team)
-      .map(id=>groundSites.find(s=>s.id===id&&s.owner===team))
-      .map(s=>s&&net.sites.get(s))
-      .filter(n=>n!==undefined);
+    // 取り合いの区間は、道で近い自軍の拠点（本営に限らない）を持つ側へ。同じなら本営に近い側（ユーザーの決まり 2026-12-13）。
+    const siteDist=dijkstra(owned.map(o=>o.node)).distance;
+    const hqNodes=groundHQIds(team).map(id=>groundSites.find(s=>s.id===id&&s.owner===team)).map(s=>s&&net.sites.get(s)).filter(n=>n!==undefined);
     const hqDist=hqNodes.length?dijkstra(hqNodes).distance:new Map();
     for(const {u,v} of pairs){
       const ru=find(u),rv=find(v);
@@ -160,10 +171,10 @@ function groundSupplySeedRoads(net){
       const {previous}=trees[u];
       for(let j=owned[v].node;previous.has(j);){
         const {i,e}=previous.get(j);
-        const d=Math.min(hqDist.get(e.a)??Infinity,hqDist.get(e.b)??Infinity),claim=claims.get(e);
-        // 共用区間は本営から近い側、同距離なら既存の支配を優先する。
-        if(e.circle?.owner==null&&(!claim||d<claim.distance||d===claim.distance&&e.owner===team)){
-          claims.set(e,{team,distance:d});
+        const at=m=>Math.min(m.get(e.a)??Infinity,m.get(e.b)??Infinity),d=at(siteDist),h=at(hqDist),claim=claims.get(e);
+        // 自軍の拠点から近い側、同じなら本営から近い側、それも同じなら既存の支配を優先する。
+        if(e.circle?.owner==null&&(!claim||d<claim.distance||d===claim.distance&&(h<claim.hq||h===claim.hq&&e.owner===team))){
+          claims.set(e,{team,distance:d,hq:h});
         }
         j=i;
       }
