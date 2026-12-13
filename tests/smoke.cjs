@@ -1467,10 +1467,12 @@ function check(ok, label, detail = '') {
       { const pa = makePath(new THREE.Vector3(0, 0, 70), [new THREE.Vector3(0, 0, -70)]); let clear = 1e9;
         for (let i = 0; i <= 100; i++) { const q = pa.curve.getPointAt(i / 100); clear = Math.min(clear, q.length() - bodySurface(q, op.body.r)); }
         r.roundRock = clear > 2 && pa.pts.length === 1; }
-      { const E = fleets.find(f => f.name.includes('第14') && f.alive) || fleets.find(f => f.team === 1 && f.alive && !f.fixed), A = mine.find(f => !f.isCarrier && f.alive), B = mine.find(f => !f.isCarrier && f.alive && f !== A), /* 配置の場面をやめたので（2026-12-11）時計が早く動き出す。生きている隊で確かめる */ keep = [E, A, B].map(f => [f.pos.clone(), f.fireTarget]);
+      { const E = fleets.find(f => f.name.includes('第14') && f.alive) || fleets.find(f => f.team === 1 && f.alive && !f.fixed), A = mine.find(f => !f.isCarrier && f.alive && f.range > 0), B = mine.find(f => !f.isCarrier && f.alive && f.range > 0 && f !== A), /* 配置の場面をやめたので（2026-12-11）時計が早く動き出す。生きている隊で確かめる */ others = fleets.filter(f => f !== A && f !== B && f.fireTarget === E), keep = [E, A, B].map(f => [f.pos.clone(), f.fireTarget]);
+        others.forEach(f => { f.fireTarget = null; });
         E.pos.set(60, 0, 95); A.pos.set(60 - A.range * .6, 0, 95); B.pos.set(60 + B.range * .5, B.range * .3, 95); A.fireTarget = E; B.fireTarget = E; pincers();
         r.pinch = E.pinchN === 2 && E.pinch === .8; pinchMarks(E, proj(E.pos), false); r.pinchMarks = !!E.pzEl && !E.pzEl.hidden && E.pzEl.textContent === '×0.8' && [...E.pzEl.querySelectorAll('.pz-v')].filter(c => !c.hidden).length === 2; /* 前に3方向から撃たれていると隠れた矢じりが残る */
         B.fireTarget = null; pincers(); pinchMarks(E, proj(E.pos), false); r.pinchOff = E.pinch === 1 && !!E.pzEl && E.pzEl.hidden;
+        others.forEach(f => { f.fireTarget = E; });
         [E, A, B].forEach((f, i) => { f.pos.copy(keep[i][0]); f.fireTarget = keep[i][1]; }); pincers(); }
       /* behind a debris cloud: not seen, however close; inside one: not seen from outside; in the open: seen */
       const c = debris[0], mid = c.c.clone();
@@ -1484,12 +1486,12 @@ function check(ok, label, detail = '') {
       g.pos.copy(blocks[2].pos).add(new THREE.Vector3(0, 0, op.civil.r + 20)); const c1 = casualties; damage(g, 5, me); const e = fleets.find(f => f.fixed && f.alive), ehp = e.hpPool; e.hpPool = e.max; damage(e, 5, me); e.hpPool = ehp; r.openFree = casualties === c1;
       g.hpPool = ghp;
       /* the allies do not fire on a ship in a zone, but do on a battery */
-      const a = fleets.find(f => f.ally && f.alive); g.seen = true; g.pos.copy(blocks[2].pos).add(new THREE.Vector3(0, 0, 6)); a.pos.copy(g.pos).add(new THREE.Vector3(0, 0, 14));
+      const a = fleets.find(f => f.ally && f.alive && f.name !== op.carrier.patrol.fleet); a.order = null; g.seen = true; g.pos.copy(blocks[2].pos).add(new THREE.Vector3(0, 0, 6)); a.pos.copy(g.pos).add(new THREE.Vector3(0, 0, 14));
       r.allyHold = fireTargetOf(a) !== g; g.pos.copy(gp);
-      e.seen = true; a.pos.copy(e.pos).add(new THREE.Vector3(0, 0, 10)); r.allyBattery = fireTargetOf(a) === e; a.pos.copy(a.post);
+      e.seen = true; a.pos.copy(e.pos).add(e.pos.clone().normalize().multiplyScalar(4)); r.allyBattery = fireTargetOf(a) === e; a.pos.copy(a.post);
       /* with no garrison left to fight, an allied unit goes for a battery (the batteries are foes too, user decision 2026-10-13), and the
          six share them out like ships: no battery has more than two of them (ALLY_SHARE_MAX) */
-      const gs = fleets.filter(f => f.team === 1 && f.alive && !f.fixed); gs.forEach(f => f.alive = false); a.order = null; allyAI();
+      const gs = fleets.filter(f => f.team === 1 && f.alive && !f.fixed); gs.forEach(f => f.alive = false); fleets.forEach(f => { if (f.ally) { f.order = null; f.aim = null; } }); allyAI();
       r.toBattery = !!a.order && (a.order.type === 'attack' ? a.order.target.fixed : fleets.some(f => f.fixed && f.alive && f.pos.distanceTo(a.order.dest) < 1));
       { const al = fleets.filter(f => f.ally && f.alive), aims = new Map(); al.forEach(f => aims.set(f.aim, (aims.get(f.aim) || 0) + 1));
         const patrol = al.find(f => f.name === op.carrier.patrol.fleet);
@@ -1497,11 +1499,11 @@ function check(ok, label, detail = '') {
         r.reserveGuard = !patrol.aim || patrol.aim.fixed && patrol.aim.pos.distanceTo(patrol.post) < patrol.leash;
         al.forEach(f => { f.order = null; f.aim = null; }); }
       /* one foe left in reach (user decision 2026-10-14, op.allySplit): no more than two of the six go for it, the rest hold their posts */
-      { const bs = fleets.filter(f => f.fixed && f.team === 1 && f.alive), one = gs[0], al = fleets.filter(f => f.ally && f.alive);
-        bs.forEach(f => f.alive = false); one.alive = true; one.seen = true; al.forEach(f => { f.order = null; f.aim = null; f.pos.copy(f.post); });
+      { const bs = fleets.filter(f => f.fixed && f.team === 1 && f.alive), one = gs[0], onePos = one.pos.clone(), al = fleets.filter(f => f.ally && f.alive);
+        bs.forEach(f => f.alive = false); one.alive = true; one.seen = true; one.pos.set(46, 2, 72); al.forEach(f => { f.order = null; f.aim = null; f.pos.copy(f.post); });
         allyAI(); allyAI(); const on = al.filter(f => f.aim === one).length, rest = al.filter(f => f.aim !== one);
         r.split = op.allySplit && on >= 1 && on <= 2 && rest.length >= 4 && rest.every(f => !f.aim && !(f.order && f.order.type === 'attack'));
-        r.splitOn = on; bs.forEach(f => f.alive = true); al.forEach(f => { f.order = null; f.aim = null; }); }
+        r.splitOn = on; one.pos.copy(onePos); bs.forEach(f => f.alive = true); al.forEach(f => { f.order = null; f.aim = null; }); }
       gs.forEach(f => f.alive = true); a.order = null;
       /* the port is shut until its control is opened from inside (body.port.openAt): stopped in the ring, the carrier waits */
       const P = op.body.port; opCarrier.pos.set(P.pos[0], P.alt || 0, P.pos[1]); opCarrier.order = null; step(.05); step(.05);
