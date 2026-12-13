@@ -11,7 +11,7 @@ const ROOT = path.join(__dirname, '..', '..'), NE = path.resolve(process.argv[2]
 const { chromium } = require(path.join(ROOT, 'node_modules/playwright'));
 fs.mkdirSync(path.join(OUT, 'frames'), { recursive: true });
 
-const {readBoard,drawBoard,inspectMap,saveAudit,preparePreview}=require('./briefing-board.cjs');
+const {readBoard,drawBoard,saveAudit,preparePreview}=require('./briefing-board.cjs');
 preparePreview(OUT);
 const boardOnly=process.argv[2]==='--board-only';
 
@@ -430,6 +430,7 @@ for (const s of opSlides) {
   const OV_GROUPS = OV_JSON ? OV_JSON.groups : [{ subs: [0] }];
   await page.evaluate(([n, m]) => { window.__ovCount = n; window.__opN = m; }, [OV_GROUPS.length, OP_GROUPS ? OP_GROUPS.length : opSlides.length]);
 
+  const {measure}=require('./briefing-fit.cjs');
   const audit = [];
   const shoot = async (which, opId, slides, prefix) => {
     await page.evaluate(({ id, which }) => {
@@ -489,7 +490,7 @@ for (const s of opSlides) {
           const gs = [...layer.querySelectorAll(':scope > g')];
           gs.forEach((g, j) => {
             const cur = j === gs.length - 1;
-            if (!cur) g.setAttribute('opacity', .5);
+            if(!cur){g.setAttribute('opacity',.5);g.querySelectorAll('text,rect,path:not([marker-end])').forEach(n=>n.remove());}
             g.querySelectorAll('path[marker-end]').forEach(p => {
               if (cur && p.dataset.prior) { p.setAttribute('stroke-dasharray', '1.4 1'); p.setAttribute('opacity', .5); } // それ以前の侵攻（前の枚と同じ見た目）
               else if (cur) { if (p.getAttribute('stroke') === '#ff8f7e') p.removeAttribute('stroke-dasharray'); }
@@ -549,10 +550,10 @@ for (const s of opSlides) {
         }, { i, s: slides[i], slides, grp, fr, groups: GR });
       }
       await page.waitForTimeout(150);
-      if (which==='op') audit.push(await page.evaluate(inspectMap,{slide:slides[i],w:lc.w,h:lc.h,bridges:['B','B2','D'],ends:['east','north']}));
       const name = grp
         ? (grp.subs.length > 1 ? `frames/${prefix}${String(fr.gi + 1).padStart(2, '0')}-${fr.k + 1}.png` : `${prefix}${String(fr.gi + 1).padStart(2, '0')}.png`)
         : `${prefix}${String(i + 1).padStart(2, '0')}.png`;
+      audit.push(await measure(page,{s:slides[i],which,i,name,id:"shaoguan",board:lc,expected:sites.map(([id,name,x,y])=>({id,name,x,y}))}));
       await page.screenshot({ path: path.join(OUT, name) });
     }
   };
@@ -566,51 +567,6 @@ for (const s of opSlides) {
   if(boardOnly) return;
 
   // 動く枚（俯瞰2、作戦段階1）を GIF に。1段階2.2秒、最後は4秒止める。Python の Pillow で組む
-  const PY = `import glob,sys
-from collections import Counter
-from PIL import Image
-out,fr=sys.argv[1],sys.argv[2]
-groups={}
-for f in sorted(glob.glob(fr+'/[ab]-*-*.png')):
-    groups.setdefault(f.split('/')[-1].rsplit('-',1)[0],[]).append(f)
-for prefix in 'ab':
-    still=glob.glob(out+'/'+prefix+'-??.png')
-    frames=glob.glob(fr+'/'+prefix+'-*-*.png')
-    groups[prefix+'-all']=sorted(still+frames,key=lambda f:f.split('/')[-1])
-rgb={f:Image.open(f).convert('RGB') for fs in groups.values() for f in fs}
-cnt=Counter()
-for im in rgb.values(): cnt.update({c:n for n,c in im.getcolors(1<<24)})
-top=[c for c,n in cnt.most_common(190)]
-sheet=Image.new('RGB',(1600,900*len(rgb)))
-for i,im in enumerate(rgb.values()): sheet.paste(im,(0,900*i))
-rest=sheet.quantize(colors=65,method=1).getpalette()[:65*3]
-pal=[v for c in top for v in c]+rest
-pal+=[0]*(768-len(pal))
-pi=Image.new('P',(1,1));pi.putpalette(pal)
-import numpy as np
-key=lambda a:(a[...,0].astype(np.int64)<<16)|(a[...,1].astype(np.int64)<<8)|a[...,2]
-pk=key(np.array(pal[:768],dtype=np.int64).reshape(-1,3)[:255])
-def exact(im):
-    q=np.array(im.quantize(palette=pi,dither=0),dtype=np.uint8)
-    k=key(np.array(im))
-    order=np.argsort(pk);pos=np.searchsorted(pk[order],k);pos=np.clip(pos,0,len(pk)-1);hit=pk[order][pos]==k
-    q[hit]=order[pos][hit]
-    o=Image.fromarray(q,'P');o.putpalette(pal);return o
-for name,fs in groups.items():
-    ims=[exact(rgb[f]) for f in fs]
-    d=[2200]*len(ims);d[-1]=4000
-    ims[0].save(out+'/'+name+'.gif',save_all=True,append_images=ims[1:],duration=d,loop=0,optimize=False)
-    # 各コマで多い面色を、保存後の GIF を開き直して照合
-    with Image.open(out+'/'+name+'.gif') as gif:
-        assert gif.n_frames==len(fs)
-        for i,f in enumerate(fs):
-            gif.seek(i)
-            src=np.array(rgb[f])
-            dst=np.array(gif.convert('RGB'))
-            colors=[c for n,c in sorted(rgb[f].getcolors(1<<24),reverse=True)[:12]]
-            mask=np.isin(key(src),key(np.array(colors)))
-            assert np.array_equal(src[mask],dst[mask]),(name,i)
-`;
-  require('child_process').execFileSync('python3', ['-c', PY, OUT, path.join(OUT, 'frames')]);
+  require('child_process').execFileSync('python3',[path.join(__dirname,'briefing-gif.py'),OUT,JSON.stringify([])]);
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });

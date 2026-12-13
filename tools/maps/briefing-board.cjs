@@ -10,6 +10,14 @@ function readBoard(file, id) {
   const {meta,water={},objects={},height,terrain,sites=[],display}=data;
   const board={w:meta.widthKm,h:meta.heightKm,cell:meta.cellKm,origin:meta.origin,sites,display,
     water:{rivers:[],ponds:[],...water},grid:height?.grid,terrain};
+  if(!board.grid&&height?.points?.length){
+    // 格子を持たない演習場はゲームと同じ補間。見本用に1セルずつ外側まで採る。
+    const source=fs.readFileSync(path.join(ROOT,'battle/terrain.js'),'utf8');
+    const meters=vm.runInNewContext(source+'\n(x,y,d)=>groundElevation(x,y,d)*1000/GROUND_SCALE/d.meta.elevationExaggeration',{});
+    const stepKm=board.cell,cols=Math.round(board.w/stepKm)+3,rows=Math.round(board.h/stepKm)+3;
+    const m=Array.from({length:cols*rows},(_,i)=>meters((i%cols-1)*stepKm,(Math.floor(i/cols)-1)*stepKm,data));
+    board.grid={x0:-stepKm,y0:-stepKm,stepKm,cols,rows,m};
+  }
   for(const key of ['roads','bridges','opBridgeSites','brokenBridges','fords','settlements','districts'])
     board[key]=objects[key]||[];
   return board;
@@ -24,7 +32,7 @@ function sitesOf(board,plan){
 }
 
 // Playwright の page.evaluate に渡す。陰影は標高格子の北西光、川幅は各断面の実寸。
-function drawBoard({ board, labels=[], towns=[] }) {
+function drawBoard({ board, labels=[], towns=[], id }) {
   const { el, d } = window.__geo;
   const svg = document.querySelector('#briefingView .br-svg');
   const { w, h, grid, water, terrain, cell } = board;
@@ -50,26 +58,43 @@ function drawBoard({ board, labels=[], towns=[] }) {
     }
     el('image', { href: canvas.toDataURL(), x:0, y:-h, width:w, height:h }, base);
   }
-  if(water.sea?.length) el('path',{d:d(water.sea)+'Z',fill:'#0b2a44'},layer);
+  const exercise=id==='exercise2';
+  if(exercise&&water.shallow)el('path',{d:d(water.shallow)+'Z',fill:'rgba(42,102,140,.35)'},layer);
+  if(exercise&&water.deepChannel)el('path',{d:d(water.deepChannel.points),fill:'none',stroke:'#2c6f96','stroke-width':water.deepChannel.widthKm,'stroke-linecap':'round'},layer);
+  if(!id&&water.sea?.length) el('path',{d:d(water.sea)+'Z',fill:'#0b2a44'},layer);
   for (const town of [...board.districts,...(board.settlements.length?board.settlements:towns)]) {
-    if (town.polygon) el('path', { d:d(town.polygon)+'Z', fill:'rgba(200,200,200,.24)', stroke:'#c8c8c8',
+    if (town.polygon&&id==='kuwaitSouth'){
+      el('path',{d:d(town.polygon)+'Z',fill:town.kind==='industrial'?'#4a4a4e':'#55524c'},base);
+      el('path',{d:d(town.polygon)+'Z',fill:'none',stroke:'rgba(220,226,232,.55)',
+        'stroke-width':.22,'stroke-dasharray':'.7 .5'},layer);
+    } else if (town.polygon) el('path', { d:d(town.polygon)+'Z', fill:'rgba(200,200,200,.24)', stroke:'#c8c8c8',
       'stroke-width':.15, 'stroke-dasharray':'.4 .4' }, base);
     else if(Number.isFinite(town.x+town.y)) el('circle', { cx:town.x, cy:-town.y, r:.48, fill:'#e9eef3' }, layer);
   }
-  for (const lake of water.ponds) el('path', { d:d(lake)+'Z', fill:'#0b2a44', stroke:'#5fa4c4', 'stroke-width':.15 }, layer);
+  for (const lake of water.ponds) el('path', { d:d(lake)+'Z', fill:exercise?'#0f3858':'#0b2a44', stroke:'#5fa4c4', 'stroke-width':.15 }, layer);
   const stroke = (pts, color, width) => el('path', { d:d(pts), fill:'none', stroke:color,
     'stroke-width':width, 'stroke-linejoin':'round', 'stroke-linecap':'round' }, layer);
   for (const r of water.rivers) {
+    if(exercise||id==='kuwaitSouth'){
+      const width=exercise?+((r.widths?r.widths.reduce((a,b)=>a+b,0)/r.widths.length:.45)*1.15).toFixed(2):.4;
+      stroke(r.points,'#5fa4c4',width);
+      continue;
+    }
     for (let i=1; i<r.points.length; i++)
       stroke([r.points[i-1],r.points[i]], '#5fa4c4', r.widths?(r.widths[i-1]+r.widths[i])/2:r.widthKm||.1);
   }
   for (const road of board.roads) {
     const main = road.type === 'main';
-    stroke(road.points, main ? '#a99d82' : '#6f6858', main ? .32 : .22);
+    if(exercise)stroke(road.points,main?'#b8a98a':'#7d7460',main?.28:.18);
+    else stroke(road.points, main ? '#a99d82' : '#6f6858', main ? .32 : id==='kuwaitSouth'?.2:.22);
   }
   // 橋は同じ道路の切れ目を結ぶ。落橋は切れ目を残し、既存の爆破印の×を使う。
   for (const b of [...board.bridges, ...board.opBridgeSites]) {
     const [x,y] = b.at || [b.x,b.y];
+    if(exercise){
+      el('rect',{x:x-.45,y:-y-.25,width:.9,height:.5,fill:'#d6c7a4',stroke:'#2a2216','stroke-width':.08},layer);
+      continue;
+    }
     const ends = board.roads.filter(r=>r.id?.replace(/・\d+$/,'')===b.road && b.road)
       .flatMap(r=>[r.points[0],r.points.at(-1)]).filter(([u,v])=>Math.hypot(u-x,v-y)<1);
     if (ends.length) stroke([ends[0],[x,y],ends[1] || [2*x-ends[0][0],2*y-ends[0][1]]], '#c9bc9a', .32).dataset.bridge=b.id;
@@ -87,9 +112,11 @@ function drawBoard({ board, labels=[], towns=[] }) {
 }
 
 // 描画後の SVG を検査。▲の外接円と余白、現行の移動線と底辺、前線の端・折れを測る。
-function inspectMap({slide:s,w,h,bridges=[],ends,scale}) {
+function inspectMap({slide:s,w,h,bridges=[],ends,scale,sea=[]}) {
   const svg=document.querySelector('#briefingView .br-svg');
-  const [enemy,friend]=svg.querySelectorAll('.br-front-fill path');
+  const sides=[...svg.querySelectorAll('.br-front-fill path')];
+  const enemy={isPointInFill:q=>sides.some(p=>p.getAttribute('fill').startsWith('rgba(255,')&&p.isPointInFill(q))};
+  const friend=sides.find(p=>p.getAttribute('fill').startsWith('rgba(80,165,255,'))||sides[1];
   const pts=p=>p.getAttribute('d').slice(1).replace(/Z$/,'').split('L').map(v=>v.split(',').map(Number));
   const shapes=[...svg.querySelectorAll('.br-layer .br-new path')];
   const units=shapes.filter(p=>p.hasAttribute('stroke') && p.getAttribute('fill')?.startsWith('rgba') && pts(p).length===3);
@@ -113,6 +140,10 @@ function inspectMap({slide:s,w,h,bridges=[],ends,scale}) {
   const outside=([x,y])=>!Number.isFinite(x+y)||x<0||x>w||y>0||y< -h||
     (clip&&!clip.isPointInFill(new DOMPoint(x,y))&&!edge([x,y]));
   const report={code:s.code,fronts:svg.querySelectorAll('.br-front-lines > g').length,triangles:units.length,triangleErrors:0,arrows:0,arrowErrors:0,frontErrors:0,maxTurn:0,overlap:[],outside:{triangles:0,arrows:0,fronts:0},endErrors:0,turnErrors:0};
+  const water=new Path2D(sea.length?'M'+sea.map(([x,y])=>[x,-y]).join('L')+'Z':'');
+  const ctx=document.createElement('canvas').getContext('2d');
+  report.sea=[];
+  report.badArrows=[];
   const bases=[];
   for (const u of units) {
     const [tip,a,b]=pts(u), base=mid(a,b);
@@ -149,7 +180,14 @@ function inspectMap({slide:s,w,h,bridges=[],ends,scale}) {
       bad ||= head.some(q=>!enemy.isPointInFill(new DOMPoint(...q)));
     }
     if(out) report.outside.arrows++;
-    if(out||bad) report.arrowErrors++;
+    if(out||bad){report.arrowErrors++;report.badArrows.push(arrows[i].name);}
+    if(sea.length&&!arrows[i].name?.endsWith('艦')){
+      const n=Math.ceil(path.getTotalLength()*20);
+      for(let j=0;j<=n;j++){
+        const q=path.getPointAtLength(j/20);
+        if(ctx.isPointInPath(water,q.x,q.y)){report.sea.push([arrows[i].name,q.x,q.y]);break;}
+      }
+    }
   }
   for (const path of svg.querySelectorAll('.br-front-lines > g > path:first-child')) {
     const P=pts(path);
@@ -181,17 +219,20 @@ function inspectMap({slide:s,w,h,bridges=[],ends,scale}) {
 
 function saveAudit(out,audit){
   fs.writeFileSync(path.join(out,'audit.json'),JSON.stringify(audit,null,2));
-  console.table(audit);
-  if(!audit.length || audit.some(r=>r.triangleErrors || r.arrowErrors || r.frontErrors || r.overlap.length))
+  console.table(audit,['code','triangleErrors','arrowErrors','frontErrors']);
+  if(!audit.length || audit.some(r=>r.triangleErrors || r.arrowErrors || r.frontErrors || r.overlap.length ||
+      r.outsideText?.length || r.sea?.length || Object.values(r.outside).some(Boolean) ||
+      r.sites?.some(([,km])=>km>.001) || r.clearanceKm?.some(([,km])=>km<=0)))
     throw Error('作戦図の検査に失敗');
 }
 
-function preparePreview(OUT){
+function preparePreview(OUT,id){
   let p = fs.readFileSync(path.join(ROOT, 'prep.js'), 'utf8');
   // 見本では矢印の終点を次の枚と共通の▲重心に合わせる。
   p = p.replace('at[0]-dir[0]*r*.57,at[1]-dir[1]*r*.57', 'at[0],at[1]');
+  if(id==='exercise2')p=p.replace("'stroke-width':.55*brK,'stroke-linejoin':'round'","'stroke-width':+(r*.25).toFixed(3),'stroke-linejoin':'round'");
   const i = p.lastIndexOf('})();');
-  p = p.slice(0, i) + "window.__p={OPS,brCollectFrontUnits,brForceMarkup,open:id=>{sortieOp=id;briefingSlide=0;briefingStage=0;briefingPinned=false;briefingOpId=null;show('briefing');},slide:i=>{briefingSlide=i;updateBriefingSlide();}};\n" + p.slice(i);
+  p = p.slice(0, i) + "window.__p={OPS,brDrawFrontItems,brCollectFrontUnits,brForceMarkup,open:id=>{sortieOp=id;briefingSlide=0;briefingStage=0;briefingPinned=false;briefingOpId=null;show('briefing');},slide:i=>{briefingSlide=i;updateBriefingSlide();}};\n" + p.slice(i);
   fs.writeFileSync(path.join(OUT, 'prep-x.js'), p);
   const h = '<meta charset="utf-8"><base href="file://' + ROOT + '/">' +
     fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')

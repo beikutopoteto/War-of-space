@@ -6,22 +6,10 @@ const { chromium } = require(path.join(ROOT, 'node_modules/playwright'));
 fs.mkdirSync(path.join(OUT, 'frames'), { recursive: true });
 fs.mkdirSync(path.join(OUT, 'zoom'), { recursive: true });
 
-// prep.js の中の関数を外から呼べる写しと、それを読む index.html の写しを書き出しフォルダに作る
-{
-  let p = fs.readFileSync(path.join(ROOT, 'prep.js'), 'utf8');
-  const triStroke = "const style={stroke,'stroke-width':.55*brK,'stroke-linejoin':'round'};";
-  if (!p.includes(triStroke)) throw new Error('brDrawTriangle の stroke-width が見つからない');
-  p = p.replace(triStroke, "const style={stroke,'stroke-width':+(r*.25).toFixed(3),'stroke-linejoin':'round'};");
-  const i = p.lastIndexOf('})();');
-  p = p.slice(0, i) + "window.__p={OPS,brForceMarkup,open:id=>{sortieOp=id;briefingSlide=0;briefingStage=0;briefingPinned=false;briefingOpId=null;show('briefing');},slide:i=>{briefingSlide=i;updateBriefingSlide();}};\n" + p.slice(i);
-  fs.writeFileSync(path.join(OUT, 'prep-x.js'), p);
-  const h = '<meta charset="utf-8"><base href="file://' + ROOT + '/">' +
-    fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
-      .replace('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', 'node_modules/three/build/three.min.js')
-      .replaceAll('https://cdn.jsdelivr.net/npm/three@0.128.0/', 'node_modules/three/')
-      .replace('<script src="prep.js"></script>', '<script src="file://' + path.join(OUT, 'prep-x.js') + '"></script>');
-  fs.writeFileSync(path.join(OUT, 'index-x.html'), h);
-}
+const {loadBoard,drawBoard,preparePreview,saveAudit}=require('./briefing-board.cjs');
+const {measure,fitFront}=require('./briefing-fit.cjs');
+const terrainId='exercise2', terrainBoard=loadBoard(terrainId), audit=[];
+preparePreview(OUT,terrainId);
 
 // 俯瞰（世界地図: 経度 -165〜+166、緯度 0〜+75。北緯35度の cos ≈ 0.82 に合わせた正距円筒投影）
 const ov = { lon0: -165, lat0: 0, kx: 0.82, ky: 1.0, w: +(331 * 0.82).toFixed(2), h: 75 };
@@ -108,6 +96,18 @@ function geoCirclePoly(lon, lat, rKm, n = 36) {
   return pts;
 }
 
+// 地図と同じ円の換算で、両盤を含む長方形までの最短距離から半径を引く。
+const protectedBoards=['baghdad','kuwaitSouth'].map(id=>[id,loadBoard(id)]);
+function clearance(circles){
+  return protectedBoards.map(([id,{origin:o,w,h}])=>{
+    const gaps=circles.map(({at:[x,y],rKm})=>{
+      const dx=Math.max(0,o.lon-x,x-o.lon-w/o.kmPerDegLon);
+      const dy=Math.max(0,o.lat-y,y-o.lat-h/o.kmPerDegLat);
+      return 111.32*Math.hypot(dx*Math.cos(y*Math.PI/180),dy)-rKm;
+    });
+    return [id,+Math.min(...gaps).toFixed(2)];
+  });
+}
 const ovSlides = [], opSlides = [];
 let OV_JSON = null, OP_GROUPS = null;
 
@@ -137,6 +137,7 @@ if (process.argv[4]) {
         inner: bc.innerKm ? OL(geoCirclePoly(bc.at[0], bc.at[1], bc.innerKm)) : null
       })),
       airburstBelt: (s.airburstBelt || []).map(OL),
+      clearanceKm: s.airburstCircles?.length ? clearance(s.airburstCircles) : undefined,
       airburstCircles: (s.airburstCircles || []).map(ac => ({
         at: O(ac.at[0], ac.at[1]),
         poly: OL(geoCirclePoly(ac.at[0], ac.at[1], ac.rKm, 32)),
@@ -230,39 +231,7 @@ if (process.argv[5]) {
   }
 }
 
-// 移動の線: 先の▲の向きに最後の区間をそろえて（線が▲の底辺の真ん中から入る）、細く・なめらかにする
-{
-  const snap = f => { const a = Math.round(Math.atan2(f[1], f[0]) / (Math.PI / 4)) * (Math.PI / 4); return [Math.cos(a), Math.sin(a)]; };
-  const ch = P => {
-    let Q = P;
-    for (let n = 0; n < 3; n++) {
-      const R = [Q[0]];
-      for (let i = 0; i < Q.length - 1; i++) {
-        const a = Q[i], b = Q[i + 1];
-        R.push([a[0] * .75 + b[0] * .25, a[1] * .75 + b[1] * .25], [a[0] * .25 + b[0] * .75, a[1] * .25 + b[1] * .75]);
-      }
-      R.push(Q[Q.length - 1]);
-      Q = R;
-    }
-    return Q;
-  };
-  for (const s of opSlides) {
-    for (const it of s.items || []) {
-      if (it.type !== 'arrow') continue;
-      let P = it.pts.map(p => [...p]);
-      if (it.kind !== 'enemy' && it.kind !== 'back' && it.face) {
-        const f = snap(it.face), E = P[P.length - 1], L = 5.5;
-        // 終点から L km 以内の途中の点は外し、向きに沿った手前の点を足す
-        P = P.filter((q, i) => i === 0 || i === P.length - 1 || Math.hypot(q[0] - E[0], q[1] - E[1]) > L * 1.6);
-        P.splice(P.length - 1, 0, [E[0] - f[0] * L, E[1] - f[1] * L]);
-        it.face = f;
-      }
-      it.pts = P.length > 2 ? ch(P) : P;
-      it.w = it.w === 'main' ? 'sub' : undefined;
-    }
-  }
-}
-
+fitFront(opSlides,terrainBoard,terrainId);
 (async () => {
   const browser = await chromium.launch({
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--ignore-gpu-blocklist']
@@ -284,7 +253,7 @@ if (process.argv[5]) {
     window.WOS_TERRAIN.__op = {
       ...ex,
       meta: { ...ex.meta, widthKm: 48, heightKm: 36 },
-      display: { ...ex.display, board: [[0, 0], [48, 0], [48, 36], [0, 36]] },
+      objects:{}, water:{sea:ex.water.sea},
       sites: (ex.sites || []).map(s =>
         s.id === 'B' ? { ...s, name: '北橋（本営）' } :
         s.id === 'F' ? { ...s, name: '北東観測地（敵本営）' } : s
@@ -1114,23 +1083,6 @@ if (process.argv[5]) {
         if (sf.type === 'reed') el('path', { d: d(sf.polygon) + 'Z', fill: 'rgba(72,118,86,.26)', stroke: 'rgba(110,165,125,.35)', 'stroke-width': .15 }, baseBg);
         else if (sf.type === 'salt') el('path', { d: d(sf.polygon) + 'Z', fill: 'rgba(195,180,140,.18)', stroke: 'rgba(195,180,140,.3)', 'stroke-width': .15 }, baseBg);
       }
-      if (ex.water?.sea) el('path', { d: d(ex.water.sea) + 'Z', fill: '#0b2a44' }, baseBg);
-      if (ex.water?.shallow) el('path', { d: d(ex.water.shallow) + 'Z', fill: 'rgba(42,102,140,.35)' }, baseBg);
-
-      const waterAndRoads = el('g', { class: 'x-water-roads', 'clip-path': 'url(#br-front-board)' });
-      svg.insertBefore(waterAndRoads, lines);
-      for (const pond of ex.water?.ponds || []) el('path', { d: d(pond) + 'Z', fill: '#0f3858', stroke: '#5fa4c4', 'stroke-width': .15 }, waterAndRoads);
-      if (ex.water?.deepChannel) el('path', { d: d(ex.water.deepChannel.points), fill: 'none', stroke: '#2c6f96', 'stroke-width': ex.water.deepChannel.widthKm, 'stroke-linecap': 'round' }, waterAndRoads);
-      for (const rv of ex.water?.rivers || []) {
-        const wAvg = rv.widths ? rv.widths.reduce((a, b) => a + b, 0) / rv.widths.length : 0.45;
-        el('path', { d: d(rv.points), fill: 'none', stroke: '#5fa4c4', 'stroke-width': +(wAvg * 1.15).toFixed(2), 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, waterAndRoads);
-      }
-      for (const rd of ex.objects?.roads || []) {
-        el('path', { d: d(rd.points), fill: 'none', stroke: rd.type === 'main' ? '#b8a98a' : '#7d7460', 'stroke-width': rd.type === 'main' ? .28 : .18, 'stroke-linejoin': 'round' }, waterAndRoads);
-      }
-      for (const br of ex.objects?.bridges || []) {
-        el('rect', { x: br.x - .45, y: -br.y - .25, width: .9, height: .5, fill: '#d6c7a4', stroke: '#2a2216', 'stroke-width': .08 }, waterAndRoads);
-      }
       const defs = svg.querySelector('defs');
       if (defs && !defs.querySelector('#x-ray-g')) {
         const m = el('marker', { id: 'x-ray-g', viewBox: '0 0 10 10', refX: 7, refY: 5, markerWidth: 4.5, markerHeight: 4.5, orient: 'auto' }, defs);
@@ -1342,6 +1294,7 @@ if (process.argv[5]) {
       __p.open(id);
       if (which === 'op') window.__addOpBase();
     }, { id: opId, which });
+    if(which==='op')await page.evaluate(drawBoard,{board:terrainBoard,id:terrainId});
     const GR = which === 'ov' ? OV_GROUPS : OP_GROUPS;
     const frames = GR ? GR.flatMap((g, gi) => g.subs.map((i, k) => ({ i, gi, k }))) : slides.map((s, i) => ({ i }));
     const groupShotLists = new Map();
@@ -1537,6 +1490,7 @@ if (process.argv[5]) {
         ? (grp.subs.length > 1 ? `frames/${grpKey}-${fr.k + 1}.png` : `${grpKey}.png`)
         : `${grpKey}.png`;
       const fullPath = path.join(OUT, name);
+      audit.push(await measure(page,{s:slides[i],which,i,name,id:terrainId,board:terrainBoard}));
       await page.screenshot({ path: fullPath });
 
       if (grp && grp.subs.length > 1) {
@@ -1553,6 +1507,11 @@ if (process.argv[5]) {
             await page.evaluate(t => { window.__globe().render(2, t, 'denali'); }, zt);
             await page.waitForTimeout(80);
             const zp = path.join(OUT, 'zoom', `${grpKey}-z${z}.png`);
+            const {labels}=require('./briefing-fit.cjs');
+            const before=await page.evaluate(labels,{fit:false});
+            const result=await page.evaluate(labels,{fit:true});
+            (audit.at(-1).zoom??=[]).push({name:path.basename(zp),before,...result});
+            if(result.overlap.length||result.outsideText.length)throw Error('地球儀の文字 '+zp);
             await page.screenshot({ path: zp });
             entry.frames.push({ path: zp, ms: 160 });
           }
@@ -1565,55 +1524,12 @@ if (process.argv[5]) {
   await shoot('ov', '__ov', ovSlides, 'a-');
   await shoot('op', '__op', opSlides, 'b-');
   await browser.close();
+  saveAudit(OUT,audit);
   if (pageErrors.length) throw new AggregateError(pageErrors, '撮影中にページ例外');
 
   // 動く枚（O-01 地球儀、O-04 戦線拡大）を GIF に組む
   const manifestPath = path.join(OUT, 'zoom', 'gif-manifest.json');
   fs.writeFileSync(manifestPath, JSON.stringify(gifManifest));
-  const PY = `
-import json, sys
-from collections import Counter
-from PIL import Image
-import numpy as np
-
-out, mpath = sys.argv[1], sys.argv[2]
-jobs = json.load(open(mpath))
-for job in jobs:
-    name = job['name']
-    frs = job['frames']
-    rgb = [Image.open(f['path']).convert('RGB').resize((1280, 720), Image.LANCZOS) for f in frs]
-    durs = [f['ms'] for f in frs]
-    if job.get('is3D'):
-        # 3D地球儀の階調を保つため共有 256色 MEDIANCUT パレット
-        sheet = Image.new('RGB', (1280, 720 * len(rgb)))
-        for idx, im in enumerate(rgb):
-            sheet.paste(im, (0, 720 * idx))
-        pal_im = sheet.quantize(colors=256, method=Image.MEDIANCUT)
-        ims = [im.quantize(palette=pal_im, dither=Image.FLOYDSTEINBERG) for im in rgb]
-    else:
-        cnt = Counter()
-        for im in rgb:
-            cnt.update({c: n for n, c in im.getcolors(1 << 24)})
-        top = [c for c, n in cnt.most_common(230)]
-        sheet = Image.new('RGB', (1280, 720 * len(rgb)))
-        for idx, im in enumerate(rgb):
-            sheet.paste(im, (0, 720 * idx))
-        rest = sheet.quantize(colors=25, method=1).getpalette()[:25 * 3]
-        pal = [v for c in top for v in c] + rest
-        pal += [0] * (768 - len(pal))
-        pi = Image.new('P', (1, 1)); pi.putpalette(pal)
-        key = lambda a: (a[..., 0].astype(np.int64) << 16) | (a[..., 1].astype(np.int64) << 8) | a[..., 2]
-        pk = key(np.array(pal[:768], dtype=np.int64).reshape(-1, 3)[:255])
-        ims = []
-        for im in rgb:
-            q = np.array(im.quantize(palette=pi, dither=0), dtype=np.uint8)
-            k = key(np.array(im))
-            order = np.argsort(pk); pos = np.searchsorted(pk[order], k); pos = np.clip(pos, 0, len(pk) - 1); hit = pk[order][pos] == k
-            q[hit] = order[pos][hit]
-            o = Image.fromarray(q, 'P'); o.putpalette(pal)
-            ims.append(o)
-    ims[0].save(out + '/' + name + '.gif', save_all=True, append_images=ims[1:], duration=durs, loop=0, optimize=False)
-`;
-  require('child_process').execFileSync('python3', ['-c', PY, OUT, manifestPath]);
+  require('child_process').execFileSync('python3',[path.join(__dirname,'briefing-gif.py'),OUT,JSON.stringify(gifManifest)]);
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });

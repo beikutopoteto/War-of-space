@@ -3,21 +3,19 @@
 //   作戦の JSON（任意）: {slides:[{code,num,title,from,to,aim,units,est,trg,say,items:[{type:unit|label|arrow|area,…}],ring,fronts}]}。from・to は 05:00 からの分
 //   俯瞰の JSON（任意）: {slides:[{code,num,title,date,span:[開始日,日数],aim,units,est,trg,say,regions:[[[経度,緯度]…]],line,elines,arrows:[{pts,kind}],labels:[{at,text,team}],drops,mapUnits}],groups:[{subs:[枚の番号…],code,num,title,date,span,aim,steps,trg}]}。日は 09.03 を 0 とする
 //   Natural Earth（public domain）は https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ から
-//   ne_50m_admin_0_countries・ne_50m_lakes・ne_50m_rivers_lake_centerlines・ne_10m_lakes・ne_10m_rivers_lake_centerlines・ne_10m_urban_areas を取る。
-// 道路・市街・拠点は手で置いた仮の線（盤ができたら盤のデータで描き直す。docs/briefing.md 1.6）。
+//   ne_50m_admin_0_countries・ne_50m_lakes・ne_50m_rivers_lake_centerlines。作戦図は盤から描く。
 const fs=require('fs'),path=require('path');
 const ROOT=path.join(__dirname,'..','..'),NE=path.resolve(process.argv[2]),OUT=path.resolve(process.argv[3]);
 const {chromium}=require(path.join(ROOT,'node_modules/playwright'));
 fs.mkdirSync(path.join(OUT,'frames'),{recursive:true});
-// prep.js の中の関数を外から呼べる写しと、それを読む index.html の写しを書き出しフォルダに作る
-{let p=fs.readFileSync(path.join(ROOT,'prep.js'),'utf8');const i=p.lastIndexOf('})();');
- p=p.slice(0,i)+"window.__p={OPS,brForceMarkup,open:id=>{sortieOp=id;briefingSlide=0;briefingStage=0;briefingPinned=false;briefingOpId=null;show('briefing');},slide:i=>{briefingSlide=i;updateBriefingSlide();}};\n"+p.slice(i);
- fs.writeFileSync(path.join(OUT,'prep-x.js'),p);
- const h='<meta charset="utf-8"><base href="file://'+ROOT+'/">'+fs.readFileSync(path.join(ROOT,'index.html'),'utf8').replace('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js','node_modules/three/build/three.min.js').replaceAll('https://cdn.jsdelivr.net/npm/three@0.128.0/','node_modules/three/').replace('<script src="prep.js"></script>','<script src="file://'+path.join(OUT,'prep-x.js')+'"></script>');
- fs.writeFileSync(path.join(OUT,'index-x.html'),h);}
+const {loadBoard,drawBoard,preparePreview,saveAudit}=require('./briefing-board.cjs');
+const {measure,fitFront}=require('./briefing-fit.cjs');
+const terrainId='baghdad', terrainBoard=loadBoard(terrainId), audit=[];
+preparePreview(OUT,terrainId);
 
 const ov={lon0:25,lat0:14,kx:Math.cos(30*Math.PI/180)*111.32/30,ky:110.57/30,w:118.9,h:103.2};
-const lc={lon0:43.85,lat0:32.98,kx:Math.cos(33.3*Math.PI/180)*111.32,ky:110.57,w:79,h:80};
+const {origin,w,h}=terrainBoard;
+const lc={lon0:origin.lon,lat0:origin.lat,kx:origin.kmPerDegLon,ky:origin.kmPerDegLat,w,h};
 const P=(m,lon,lat)=>[+((lon-m.lon0)*m.kx).toFixed(2),+((lat-m.lat0)*m.ky).toFixed(2)];
 const PP=(m,pts)=>pts.map(([a,b])=>P(m,a,b));
 const read=f=>JSON.parse(fs.readFileSync(path.join(NE,f+'.geojson')));
@@ -39,10 +37,6 @@ const geo={
   ov:{land:grab('ne_50m_admin_0_countries',ov,OVBOX),
       lakes:grab('ne_50m_lakes',ov,OVBOX),
       rivers:grab('ne_50m_rivers_lake_centerlines',ov,OVBOX,['Al Furat','Firat','Euphrates','Dicle','Tigris','Nile','Damietta Branch','Rosetta Branch','Shatt al Arab','Suez Canal','Jordan'])},
-  lc:{
-      lakes:grab('ne_10m_lakes',lc,LCBOX),
-      rivers:grab('ne_10m_rivers_lake_centerlines',lc,LCBOX,['Tigris','Euphrates']),
-      urban:grab('ne_10m_urban_areas',lc,LCBOX)}  // 市街地の範囲（Natural Earth の urban areas。衛星の画像から作った範囲）
 };
 
 // ---- 俯瞰（エジプト〜イラン）----
@@ -152,14 +146,8 @@ const ovSlides=[
 
 // ---- 作戦（バグダッド周辺）----
 const L=(a,b)=>P(lc,a,b), LL=pts=>PP(lc,pts);
-const roads=[['1号線',[[44.38,33.36],[44.33,33.43],[44.29,33.50],[44.27,33.56],[44.25,33.65],[44.22,33.72]],[44.17,33.60]],
-  ['10号線',[[44.33,33.31],[44.20,33.30],[44.08,33.29],[43.95,33.32],[43.80,33.35]],[43.93,33.345]],
-  ['8号線',[[44.37,33.25],[44.37,33.15],[44.37,33.06],[44.35,32.95]],[44.38,33.00]],
-  ['6号線',[[44.50,33.27],[44.58,33.17],[44.68,33.05]],[44.61,33.09]],
-  ['2号線',[[44.50,33.38],[44.58,33.50],[44.66,33.70]],[44.60,33.60]],
-  ['',[[44.27,33.52],[44.15,33.42],[44.08,33.29]]],['',[[44.08,33.29],[44.16,33.17],[44.30,33.12],[44.37,33.12]]]];
-const sites=[['A','バグダッド東部',44.505,33.34],['B','バグダッド西部',44.31,33.33],['C','タージ',44.27,33.52],['D','アブ・グレイブ',44.08,33.29],
-  ['E','マフムーディーヤ',44.37,33.07],['F','バグダッド飛行場',44.235,33.262],['N','北橋頭堡',44.29,33.64],['S','南橋頭堡',44.445,33.17]];
+const roadLabels=[['1号線',33,67],['10号線',8,41],['8号線',49,3],['6号線',70,12],['2号線',69,69]];
+const airport=terrainBoard.sites.find(s=>s.id==='F');
 const enemyCity=[{type:'unit',at:L(44.36,33.36),kind:'tank',team:'e'},{type:'unit',at:L(44.30,33.29),kind:'hinf',team:'e'},{type:'unit',at:L(44.43,33.31),kind:'inf',team:'e'},
   {type:'unit',at:L(44.45,33.38),kind:'tank',team:'e'},{type:'label',at:L(44.24,33.40),text:'敵主力（市街）',team:'e'}];
 const opSlides=[
@@ -278,7 +266,7 @@ if(process.argv[5]){
 const FRONT0=[[44.408,33.70],[44.37,33.66],[44.33,33.672],[44.285,33.675],[44.245,33.66],[44.237,33.645],[44.245,33.628],[44.285,33.616],[44.32,33.605],[44.33,33.59],[44.313,33.561],[44.305,33.503],[44.342,33.456],[44.346,33.42],
   [44.42,33.43],[44.47,33.415],[44.47,33.33],[44.485,33.27],[44.52,33.25],[44.50,33.23],[44.483,33.224],[44.489,33.205],[44.46,33.195],[44.425,33.19],[44.408,33.17],[44.425,33.148],[44.46,33.145],[44.52,33.15],[44.551,33.136],[44.576,33.073],[44.605,33.082],[44.646,33.026],[44.66,32.98]];
 // 飛行場 F は新兵大隊が占領している（P-06 から）。輪の西の縁は F の東を 4.5 km 離れて回る（F のまわりだけ輪を東へ押す。ユーザー 2026-12-06）
-{const F=L(44.235,33.262),RF=4.5;const dens=P=>{const o=[];for(let i=0;i<P.length;i++){const A=L(...P[i]),B=L(...P[(i+1)%P.length]),n=Math.max(1,Math.ceil(Math.hypot(B[0]-A[0],B[1]-A[1])/.8));for(let k=0;k<n;k++)o.push([P[i][0]+(P[(i+1)%P.length][0]-P[i][0])*k/n,P[i][1]+(P[(i+1)%P.length][1]-P[i][1])*k/n]);}return o;};
+{const F=[airport.x,airport.y],RF=4.5;const dens=P=>{const o=[];for(let i=0;i<P.length;i++){const A=L(...P[i]),B=L(...P[(i+1)%P.length]),n=Math.max(1,Math.ceil(Math.hypot(B[0]-A[0],B[1]-A[1])/.8));for(let k=0;k<n;k++)o.push([P[i][0]+(P[(i+1)%P.length][0]-P[i][0])*k/n,P[i][1]+(P[(i+1)%P.length][1]-P[i][1])*k/n]);}return o;};
  // 飛行場の側の輪の西の縁は、まっすぐな線（44.275,33.305 → 44.318,33.19 を延ばした線）より西へ出さない（ユーザー 2026-12-06 の手描きの線）
  for(const s of opSlides.filter(s=>s.pocket))s.pocket=dens(s.pocket).map(p=>{if(p[1]<33.16||p[1]>33.33)return p;const xl=44.275+(33.305-p[1])/.115*.0425;return p[0]<xl?[xl,p[1]]:p;});}
 {const ps=opSlides.filter(s=>s.pocket);if(ps.length){
@@ -303,7 +291,7 @@ function placeRing(s){
   const keep=(s.items||[]).filter(it=>!(it.type==='unit'&&it.team!=='e'&&it.name!=='東岸砲兵群'&&!it.keep));
   // 外周は要所の3か所: 救援が通る道（1号線・10号線・8号線）と外周の線が交わる所の 2.6 km 内側（ユーザー 2026-12-06「包囲は4つ、外周の要所には3つ」）
   // 道と線の交わる所（道を市街から外へたどって最初）。{p:交点, e:道の外向きの単位ベクトル}
-  const xr=(poly,n)=>{const r=roads.find(x=>x[0]===n)[1].map(([a,b])=>L(a,b));for(let i=1;i<r.length;i++){let bt=2,bp=null;const A=r[i-1],B=r[i],ex=B[0]-A[0],ey=B[1]-A[1];
+  const xr=(poly,n)=>{const r=terrainBoard.roads.find(x=>x.id===n).points.slice().reverse();for(let i=1;i<r.length;i++){let bt=2,bp=null;const A=r[i-1],B=r[i],ex=B[0]-A[0],ey=B[1]-A[1];
     for(let k=1;k<poly.length;k++){const C=poly[k-1],D=poly[k],fx=D[0]-C[0],fy=D[1]-C[1],den=ex*fy-ey*fx;if(Math.abs(den)<1e-9)continue;
       const t=((C[0]-A[0])*fy-(C[1]-A[1])*fx)/den,u=((C[0]-A[0])*ey-(C[1]-A[1])*ex)/den;if(t>=0&&t<=1&&u>=0&&u<=1&&t<bt){bt=t;bp=[A[0]+ex*t,A[1]+ey*t];}}
     if(bp){const L0=Math.hypot(ex,ey);return {p:bp,e:[ex/L0,ey/L0]};}}return null;};
@@ -313,7 +301,7 @@ function placeRing(s){
   const out=(n,fb)=>{const x=xr(fr,n);return x?[rd([x.p[0]-x.e[0]*2.6,x.p[1]-x.e[1]*2.6]),x.e]:[at(fr,fb,-2.6),null];};
   const eA=at(pk,E,2.4);
   // 北の内周は、東で手の空いた第3打撃群が受け持つ。北の第1打撃群の一部は北橋頭堡のそばの1号線で警戒（ユーザー 2026-12-06）
-  const FA=L(44.235,33.262);
+  const FA=[airport.x,airport.y];
   // 内周の西は新兵師団（10号線）、プレイヤーの大隊はそのすぐ南の飛行場 F（ユーザー 2026-12-06「プレイヤーは飛行場を占領、周辺も新兵」）
   const add=[['中央アジア新兵師団','g',...inn('10号線',W)],['中央アジア新兵大隊','f',[+FA[0].toFixed(2),+FA[1].toFixed(2)],[cx-FA[0],cy-FA[1]]],['第3打撃群','g',...inn('1号線',N)],['第2打撃群（内周・南）','g',...inn('8号線',S)],['バグダッド守備隊','g',eA,[cx-eA[0],cy-eA[1]]],
     ['第1打撃群（北の警戒）','g',...out('1号線',N)],['第1打撃群','g',...out('10号線',W)],['第2打撃群','g',...out('8号線',S)]];
@@ -379,6 +367,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
   if(s.closed){r=r.slice(0,-1);let A=0;for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];A+=a[0]*b[1]-b[0]*a[1];}if(A<0)r.reverse();
     s.ring=r;s.inner=offsetClosed(r,w);s.outer=offsetClosed(r,-w);s.inner.push(s.inner[0]);s.outer.push(s.outer[0]);}
   else{s.ring=r;s.inner=offset(r,w);s.outer=offset(r,-w);}}}
+fitFront(opSlides,terrainBoard,terrainId);
 (async()=>{
   const browser=await chromium.launch();
   const page=await browser.newPage({viewport:{width:1600,height:900}});
@@ -386,20 +375,20 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
   page.on('pageerror',error=>pageErrors.push(error));
   await page.goto('file://'+path.join(OUT,'index-x.html'));
   await page.waitForTimeout(1500);
-  await page.evaluate(({geo,ovSlides,opSlides,opGroups,cities,mountains,roads,sites,O,lcSize})=>{
+  await page.evaluate(({geo,ovSlides,opSlides,opGroups,cities,mountains,display,sites,O,lcSize})=>{
     const NS='http://www.w3.org/2000/svg';
     const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e;};
     const d=pts=>'M'+pts.map(([x,y])=>x+','+(-y)).join('L');
-    window.__geo={geo,cities,mountains,roads,el,d};
+    window.__geo={geo,cities,mountains,el,d};
     const board=(w,h)=>({meta:{widthKm:w,heightKm:h},display:{board:[[0,0],[w,0],[w,h],[0,h]]}});
     window.WOS_TERRAIN.__ov=board(O.w,O.h);
-    window.WOS_TERRAIN.__op={...board(lcSize.w,lcSize.h),sites:sites.map(([id,name,x,y])=>({id,name,x,y}))};
+    window.WOS_TERRAIN.__op={...board(lcSize.w,lcSize.h),display,sites};
     __p.OPS.push({id:'__ov',name:'中東戦線の推移（案）',ground:'__ov',date:'A.E. 45.09.24',start:'05:00',briefing:{en:'MIDDLE EAST FRONT',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OV-2-02',theater:'EGYPT — IRAN',duration:1440,map:{viewBox:[0,-O.h,O.w,O.h],labels:[]},slides:ovSlides.map(s=>({...s,from:0,to:0}))}});
     __p.OPS.push({id:'__op',name:'オペレーション・メソポタミア（案）',ground:'__op',date:'A.E. 45.09.24',start:'05:00',briefing:{en:'BAGHDAD COUNTEROFFENSIVE',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OP-2-02',theater:'BAGHDAD',mapStyle:'front',groups:opGroups,map:{viewBox:[-2,-lcSize.h,lcSize.w+2,lcSize.h],roads:[],labels:[
       {text:'チグリス川',at:[47.5,52],color:'#5f8fae'},{text:'ユーフラテス川',at:[3,14],color:'#5f8fae'},{text:'ファルージャへ',at:[-1,42.5],color:'#8a96a3',size:1.2},
       {text:'ヒッラへ',at:[42,1.5],color:'#8a96a3',size:1.2},{text:'クートへ',at:[70,5],color:'#8a96a3',size:1.2},{text:'バアクーバへ',at:[70,78],color:'#8a96a3',size:1.2}]},slides:opSlides}});
   },{geo,ovSlides,opSlides,opGroups:OP_GROUPS,cities:cities.map(([n,a,b])=>[n,...O(a,b)]),mountains:mountains.map(([n,pts,at])=>[n,OL(pts),O(...at)]),
-     roads:roads.map(([n,pts,at])=>[n,LL(pts),at?L(...at):null]),sites:sites.map(([id,n,a,b])=>[id,n,...L(a,b)]),O:{w:ov.w,h:ov.h},lcSize:{w:lc.w,h:lc.h}});
+     display:terrainBoard.display,sites:terrainBoard.sites,O:{w:ov.w,h:ov.h},lcSize:{w:lc.w,h:lc.h}});
   // WOS_EXPORT=<出力先.js> のとき、ゲームの作戦説明（data/briefing-mesopotamia.js）を書き出して終わる（2026-12-09）
   if(process.env.WOS_EXPORT){
     const got=await page.evaluate(()=>({ov:__p.OPS.find(o=>o.id==='__ov').briefing,op:__p.OPS.find(o=>o.id==='__op').briefing}));
@@ -422,31 +411,11 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
   }
 
   await page.evaluate(()=>{
-    const {geo,cities,mountains,roads,el,d}=window.__geo;
+    const {geo,cities,mountains,el,d}=window.__geo;
     const st=document.createElement('style');
     st.id='x-noanim';
     st.textContent='#briefingView .br-new{animation:none!important}';
     document.head.appendChild(st);
-
-    // 作戦の地図の下地を、ゲームの陣営色と前線の前後に置く。
-    window.__addOpBase=()=>{
-      const svg=document.querySelector('#briefingView .br-svg');
-      const fill=svg.querySelector('.br-front-fill'), lines=svg.querySelector('.br-front-lines');
-      const urban=el('path',{d:geo.lc.urban.map(r=>d(r)+'Z').join(''),'fill-rule':'evenodd',fill:'rgba(200,200,200,.24)','clip-path':'url(#br-front-board)'});
-      svg.insertBefore(urban,fill);
-      const waterAndRoads=el('g',{});
-      svg.insertBefore(waterAndRoads,lines);
-      for(const r of geo.lc.lakes) el('path',{d:d(r)+'Z',fill:'#0b2a44',stroke:'#5fa4c4','stroke-width':.15},waterAndRoads);
-      for(const r of geo.lc.rivers) el('path',{d:d(r),fill:'none',stroke:'#5fa4c4','stroke-width':.55,'stroke-linejoin':'round'},waterAndRoads);
-      for(const [n,pts,at] of roads){
-        el('path',{d:d(pts),fill:'none',stroke:n?'#a99d82':'#6f6858','stroke-width':n?.32:.22,'stroke-linejoin':'round'},waterAndRoads);
-        if(at){
-          const t=el('text',{x:at[0],y:-at[1],fill:'#c9bc9a',class:'br-lbl'},waterAndRoads);
-          t.style.fontSize='1.15px';
-          t.textContent=n;
-        }
-      }
-    };
 
     window.__decorateOverview=s=>{
       const svg=document.querySelector('#briefingView .br-svg'),layer=svg.querySelector('.br-layer');
@@ -493,8 +462,9 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
   const shoot=async(which,opId,slides,prefix)=>{
     await page.evaluate(({id,which})=>{
       __p.open(id);
-      if(which==='op') window.__addOpBase();
+
     },{id:opId,which});
+    if(which==='op')await page.evaluate(drawBoard,{board:terrainBoard,id:terrainId,labels:roadLabels});
     const GR=which==='ov'?OV_GROUPS:OP_GROUPS;
     const frames=GR?GR.flatMap((g,gi)=>g.subs.map((i,k)=>({i,gi,k}))):slides.map((s,i)=>({i}));
     for(const fr of frames){
@@ -531,7 +501,7 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
         const gs=[...layer.querySelectorAll(':scope > g')];
         gs.forEach((g,j)=>{
           const cur=j===gs.length-1;
-          if(!cur) g.setAttribute('opacity',.5);
+          if(!cur){g.setAttribute('opacity',.5);g.querySelectorAll('text,rect,path:not([marker-end])').forEach(n=>n.remove());}
           g.querySelectorAll('path[marker-end]').forEach(p=>{
             if(cur){ if(p.getAttribute('stroke')==='#ff8f7e') p.removeAttribute('stroke-dasharray'); }
             else p.setAttribute('stroke-dasharray','1.4 1');
@@ -570,15 +540,16 @@ for(const s of opSlides){if(s.ring){const w=(s.ringW||4)/2;let r=LL(s.ring);
       },{i,s:slides[i],slides,grp,fr,groups:GR});
       await page.waitForTimeout(150);
       const name=grp?(grp.subs.length>1?`frames/${prefix}${String(fr.gi+1).padStart(2,'0')}-${fr.k+1}.png`:`${prefix}${String(fr.gi+1).padStart(2,'0')}.png`):`${prefix}${String(i+1).padStart(2,'0')}.png`;
+      audit.push(await measure(page,{s:slides[i],which,i,name,id:terrainId,board:terrainBoard}));
       await page.screenshot({path:path.join(OUT,name)});
     }
   };
   await shoot('ov','__ov',ovSlides,'a-');
   await shoot('op','__op',opSlides,'b-');
   await browser.close();
+  saveAudit(OUT,audit);
   if(pageErrors.length) throw new AggregateError(pageErrors,'撮影中にページ例外');
   // 動く枚（俯瞰の2・3枚目）を GIF に。1段階2.2秒、最後は4秒止める。Python の Pillow で組む
-  const PY="import glob,sys\nfrom collections import Counter\nfrom PIL import Image\nout,fr=sys.argv[1],sys.argv[2]\ngroups={}\nfor f in sorted(glob.glob(fr+'/[ab]-*-*.png')):\n    groups.setdefault(f.split('/')[-1].rsplit('-',1)[0],[]).append(f)\nrgb={f:Image.open(f).convert('RGB').resize((1280,720),Image.LANCZOS) for fs in groups.values() for f in fs}\n# 全部の GIF で共通の色の表。地図の面の色（多く出る色）はそのまま入れ、残りを減色で埋める（GIF ごと・枚ごとの表だと色がずれる。ユーザー 2026-12-06）\ncnt=Counter()\nfor im in rgb.values(): cnt.update({c:n for n,c in im.getcolors(1<<24)})\ntop=[c for c,n in cnt.most_common(230)]\nsheet=Image.new('RGB',(1280,720*len(rgb)))\nfor i,im in enumerate(rgb.values()): sheet.paste(im,(0,720*i))\nrest=sheet.quantize(colors=25,method=1).getpalette()[:25*3]\npal=[v for c in top for v in c]+rest\npal+= [0]*(768-len(pal))\npi=Image.new('P',(1,1));pi.putpalette(pal)\n# Pillow の減色は近い色をまとめてしまう（93,60,58 が 92,59,57 になる）。表にある色はそのままの番号にする\nimport numpy as np\nkey=lambda a:(a[...,0].astype(np.int64)<<16)|(a[...,1].astype(np.int64)<<8)|a[...,2]\npk=key(np.array(pal[:768],dtype=np.int64).reshape(-1,3)[:255])\ndef exact(im):\n    q=np.array(im.quantize(palette=pi,dither=0),dtype=np.uint8)\n    k=key(np.array(im))\n    order=np.argsort(pk);pos=np.searchsorted(pk[order],k);pos=np.clip(pos,0,len(pk)-1);hit=pk[order][pos]==k\n    q[hit]=order[pos][hit]\n    o=Image.fromarray(q,'P');o.putpalette(pal);return o\nfor name,fs in groups.items():\n    ims=[exact(rgb[f]) for f in fs]\n    d=[2200]*len(ims);d[-1]=4000\n    ims[0].save(out+'/'+name+'.gif',save_all=True,append_images=ims[1:],duration=d,loop=0,optimize=False)";
-  require('child_process').execFileSync('python3',['-c',PY,OUT,path.join(OUT,'frames')]);
+  require('child_process').execFileSync('python3',[path.join(__dirname,'briefing-gif.py'),OUT,JSON.stringify([])]);
   console.log('ok');
 })().catch(e=>{console.error(e);process.exit(1);});
