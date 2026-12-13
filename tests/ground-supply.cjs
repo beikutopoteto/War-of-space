@@ -302,6 +302,61 @@ function supplyCases(){
     groundSites[0].owner=1;groundSupplyRefresh();stock.groundSupply=0;groundSupplyAfter(1);
     check('接続拠点がなければその場で待つ',!stock.order&&stock.groundSupplyTrip?.phase==='out');
     }
+
+    { // 複数本営（groundHQs）と開始時補給線（最小全域木）
+    const siteAt=(id,x,y,owner)=>({id,name:id,x,y,radiusKm:1,owner,contested:false,pos:groundPoint(x,y),captureRadius:.2,captureSec:30,progress:[0,0]});
+    op={ground:'exercise2',groundHQ:{0:'A',1:'F'}};
+    check('groundHQs 未指定なら groundHQ の1つだけ返す',groundHQIds(0).join()==='A'&&groundHQIds(1).join()==='F');
+    op={ground:'exercise2',groundHQ:{0:'A',1:'F'},groundHQs:{0:['N','S'],1:['F','G']}};
+    check('groundHQs に主本営が無ければ先頭に足す',groundHQIds(0).join()==='A,N,S'&&groundHQIds(1).join()==='F,G');
+
+    // 複数本営の網: A(7) - B(12) - C(18) - S(22)、本営は A と S
+    op={ground:'exercise2',groundHQ:{0:'A',1:'F'},groundHQs:{0:['A','S'],1:['F']}};
+    d.objects.roads=[{id:'multi',points:[[7,29],[22,29]]}];
+    groundSites=[siteAt('A',7,29,0),siteAt('B',12,29,0),siteAt('C',18,29,0),siteAt('S',22,29,0)];
+    groundTerritory={sections:groundRoadSections(d.objects.roads,groundSites)};fleets=[];groundSupplyBuild();
+    groundRoadAt(15,29).owner=1;groundSupplyRefresh();
+    check('間の道を切られても別の本営につながる拠点は接続が続く',groundSupplyAt({team:0,pos:groundPoint(12,29)}).rate===1&&groundSupplyAt({team:0,pos:groundPoint(18,29)}).rate===1);
+    groundSites[0].owner=1;groundSupplyRefresh();
+    check('片方の本営を失っても別本営につながる側は補充が続く',groundSupplyAt({team:0,pos:groundPoint(12,29)}).rate===0&&groundSupplyAt({team:0,pos:groundPoint(18,29)}).rate===1);
+    groundSites[3].owner=1;groundSupplyRefresh();
+    check('全本営を失うと全網停止',groundSupplyAt({team:0,pos:groundPoint(18,29)}).rate===0);
+    groundSites[3].owner=0;groundSupplyRefresh();
+    check('本営の奪還でその側の供給が戻る',groundSupplyAt({team:0,pos:groundPoint(18,29)}).rate===1);
+    groundSites[3].supplyContested=true;groundSupplyRefresh();
+    check('片方の本営が競合ならその側は半速',groundSupplyAt({team:0,pos:groundPoint(18,29)}).rate===.5);
+    groundSites[0].owner=0;groundRoadAt(15,29).owner=0;groundSupplyRefresh();
+    check('別の非競合本営からつながっていれば全速になる',groundSupplyAt({team:0,pos:groundPoint(18,29)}).rate===1);
+
+    // 開始時補給線: 三角形の道で最小全域木だけを占領（最長辺 A-C は中立のまま）
+    op={ground:'exercise2',groundHQ:{0:'A',1:'F'}};
+    d.objects.roads=[
+      {id:'ab',points:[[7,29],[18,29]]},
+      {id:'bc',points:[[18,29],[18,25]]},
+      {id:'ac',points:[[7,29],[18,25]]},
+    ];
+    groundSites=[siteAt('A',7,29,0),siteAt('B',18,29,0),siteAt('C',18,25,0)];
+    groundTerritory={sections:[]};fleets=[];groundSupplyBuild();
+    check('開始時は全初期拠点を結ぶ最小全域木だけを占領',groundRoadAt(12,29).owner===0&&groundRoadAt(18,27).owner===0&&groundRoadAt(12.5,27).owner===null);
+
+    // 開始時補給線: 敵の拠点円で切られていれば、つなげられる拠点どうしだけをつなぐ。中立拠点は含めない
+    d.objects.roads=[{id:'line',points:[[7,29],[22,29]]}];
+    groundSites=[siteAt('A',7,29,0),siteAt('E',11,29,1),siteAt('B',15,29,0),siteAt('C',19,29,0),siteAt('N',22,29,null)];
+    groundTerritory={sections:[]};fleets=[];groundSupplyBuild();
+    check('敵円で切られた拠点はつなげられる側だけ結び中立拠点は含めない',
+      groundRoadAt(9,29).owner===null&&groundRoadAt(13,29).owner===null&&groundRoadAt(17,29).owner===0&&groundRoadAt(20.5,29).owner===null);
+
+    // 開始時補給線: 両陣営が同じ区間を取り合うときは本営に近い側が優先
+    op={ground:'exercise2',groundHQ:{0:'A',1:'F'}};
+    d.objects.roads=[
+      {id:'trunk',points:[[10,29],[17,29]]},
+      {id:'a',points:[[10,25],[10,29]]},{id:'b',points:[[17,25],[17,29]]},
+      {id:'g',points:[[10,29],[10,33]]},{id:'f',points:[[17,29],[17,33]]},
+    ];
+    groundSites=[siteAt('A',10,25,0),siteAt('B',17,25,0),siteAt('G',10,33,1),siteAt('F',17,33,1)];
+    groundTerritory={sections:groundRoadSections(d.objects.roads,groundSites)};fleets=[];groundSupplyBuild();
+    check('共用区間は本営に近い陣営が占領する',groundRoadAt(11,29).owner===0&&groundRoadAt(16,29).owner===1);
+    }
   }finally{setMoraleMax(moraleMax);op=saved.op;fleets=saved.fleets;groundSites=saved.groundSites;groundTerritory=saved.groundTerritory;groundSupplyNet=saved.groundSupplyNet;over=saved.over;end=saved.end;groundForests=saved.groundForests;groundBuildings=saved.groundBuildings;groundOrg=saved.groundOrg;groundSupplyPenalty=saved.groundSupplyPenalty;gameSec=saved.gameSec;groundVisuals=saved.groundVisuals;d.objects.roads=oldRoads;d.objects.bridges=oldBridges;groundBridges=oldBuilt;groundBridgeRevision=oldBridgeRevision;}
   return results;
 }
