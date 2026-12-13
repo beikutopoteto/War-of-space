@@ -1478,11 +1478,13 @@ function check(ok, label, detail = '') {
         tin = { pos: mid.clone(), stl: 1 }, t2 = { pos: o.pos.clone().add(new THREE.Vector3(-30, 0, 10)), stl: 1 };
       r.beltHides = !canSee(o, t) && !canSee(o, tin) && canSee(o, t2);
       /* a ship in a civilian zone: hitting it costs lives; out in the open, or a gun battery on the rock, it does not */
-      const g = fleets.find(f => f.name === '第14 巡洋阻止 戦闘隊'), gp = g.pos.clone(), me = mine[0];
+      const g = fleets.find(f => f.name === '第14 巡洋阻止 戦闘隊' && f.alive) || fleets.find(f => f.team === 1 && f.alive && !f.fixed), gp = g.pos.clone(), ghp = g.hpPool, me = mine[0];
+      g.hpPool = g.max;
       g.pos.copy(blocks[2].pos).add(new THREE.Vector3(0, 0, 6)); const c0 = casualties; damage(g, 5, me); r.zoneCost = +(casualties - c0).toFixed(1); r.zoneWant = +(5 * (1 - g.eva) * op.civil.perDmg / HP_K).toFixed(1);
-      g.pos.copy(gp); const c1 = casualties; damage(g, 5, me); const e = fleets.find(f => f.fixed && f.alive); damage(e, 5, me); r.openFree = casualties === c1;
+      g.pos.copy(blocks[2].pos).add(new THREE.Vector3(0, 0, op.civil.r + 20)); const c1 = casualties; damage(g, 5, me); const e = fleets.find(f => f.fixed && f.alive), ehp = e.hpPool; e.hpPool = e.max; damage(e, 5, me); e.hpPool = ehp; r.openFree = casualties === c1;
+      g.hpPool = ghp;
       /* the allies do not fire on a ship in a zone, but do on a battery */
-      const a = fleets.find(f => f.ally); g.seen = true; g.pos.copy(blocks[2].pos).add(new THREE.Vector3(0, 0, 6)); a.pos.copy(g.pos).add(new THREE.Vector3(0, 0, 14));
+      const a = fleets.find(f => f.ally && f.alive); g.seen = true; g.pos.copy(blocks[2].pos).add(new THREE.Vector3(0, 0, 6)); a.pos.copy(g.pos).add(new THREE.Vector3(0, 0, 14));
       r.allyHold = fireTargetOf(a) !== g; g.pos.copy(gp);
       e.seen = true; a.pos.copy(e.pos).add(new THREE.Vector3(0, 0, 10)); r.allyBattery = fireTargetOf(a) === e; a.pos.copy(a.post);
       /* with no garrison left to fight, an allied unit goes for a battery (the batteries are foes too, user decision 2026-10-13), and the
