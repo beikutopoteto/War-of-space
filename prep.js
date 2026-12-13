@@ -564,7 +564,10 @@ function renderDebug(){
   b.querySelectorAll('[data-dbga]').forEach(x=>x.onclick=()=>{ const a=x.dataset.dbga, P=prog();
     if(a!=='reset') dbgConfirm=false;
     /* 一節だけ: the first section not cleared yet counts as won (its reward and aid too). At the start it skips the tutorial (user decision 2026-11-05) */
-    if(a==='one'){ const o=CAMP.find(x=>!cleared(x.id)); if(!tutDone()) P.tutorialCleared=true; else if(o){ P.funds+=o.reward||0; P.cleared.push(o.id); if(aidNow(o)) grantAid(o); } }
+    /* チュートリアル2 は CAMP に入っていないので、その順番（第一章の終わりのあと、第二章の前）が来たら先にクリアにする（ユーザー指示 2026-12-13） */
+    if(a==='one'){ const o=CAMP.find(x=>!cleared(x.id)); if(!tutDone()) P.tutorialCleared=true;
+      else if(!cleared(TUT2.id)&&cleared(TUT2.requires)&&(!o||o.requires===TUT2.id)){ P.funds+=TUT2.reward||0; P.cleared.push(TUT2.id); P.flags.groundOpen=true; }
+      else if(o){ P.funds+=o.reward||0; P.cleared.push(o.id); if(aidNow(o)) grantAid(o); } }
     /* チュートリアルスキップ: both tutorials count as done; the preparation guide as with its とばす (user decision 2026-11-06) */
     if(a==='skip'){ P.tutorialCleared=true; if(!P.prepDone) finishPrep(true); P.flags.groundOpen=true; if(!cleared(TUT2.id)) P.cleared.push(TUT2.id); }
     /* 全作戦クリア: the preparation guide too, as its とばす (the cruisers go into the army group; 2026-11-06: they were left out, so the
