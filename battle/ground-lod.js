@@ -82,6 +82,8 @@ function groundLodGeometry(geo,div=GROUND_LOD_DIV.scenery,blendColour=true){
   const out=new THREE.BufferGeometry();
   out.setAttribute('position',new THREE.Float32BufferAttribute(outPos,3));
   if(col)out.setAttribute('color',new THREE.Float32BufferAttribute(outCol,3));
+  out.computeBoundingBox();
+  if(out.boundingBox&&out.boundingBox.min.y>box.min.y)out.translate(0,box.min.y-out.boundingBox.min.y,0);
   out.computeVertexNormals();out.computeBoundingBox();out.computeBoundingSphere();
   out.userData={...geo.userData,lodOf:geo};
   if(src!==geo)src.dispose();

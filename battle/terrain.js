@@ -2639,15 +2639,36 @@ if(townShrubs.length){
  keptShrubs.forEach((tr,i)=>{const h=tr.s*.65;dummy.position.set(toX(tr.x),renderElevation(tr.x,tr.y)+h*.7,toZ(tr.y));dummy.rotation.set(0,tr.rot,0);dummy.scale.set(tr.s,h,tr.s*(.85+(i%3)*.12));dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,new THREE.Color(cols[i%cols.length]));});
  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=false;mesh.receiveShadow=true;mesh.userData.groundObject='townShrubs';world.add(mesh);
 }
+// 描画している地面メッシュ（groundMesh。川の水面もこの網の上）の戦闘範囲タイル（先頭 (coreX+1)*(coreZ+1) 頂点）を直接 O(1) で三角形補間する（勢力圏の膜に当てず、レイキャストの開始遅延も防ぐ）
+const gPos=groundMesh.geometry.attributes.position,gStride=coreX+1;
+const surfY=(x,y)=>{
+ if(x<0||x>W||y<0||y>H){
+  const falloff=scenery&&!inFarLand(x,y)?1-THREE.MathUtils.smoothstep(Math.max(-x,x-W,-y,y-H),0,18):1;
+  return renderElevation(x,y)*falloff;
+ }
+ const fx=Math.max(0,Math.min(coreX-1e-6,x/W*coreX)),fz=Math.max(0,Math.min(coreZ-1e-6,(H-y)/H*coreZ));
+ const c=Math.floor(fx),r=Math.floor(fz),u=fx-c,v=fz-r,i=r*gStride+c;
+ const y00=gPos.getY(i),y10=gPos.getY(i+1),y01=gPos.getY(i+gStride),y11=gPos.getY(i+gStride+1);
+ return u+v<=1?y00+u*(y10-y00)+v*(y01-y00):y11+(1-u)*(y01-y11)+(1-v)*(y10-y11);
+};
+const buildingBase=(x,y,hw,hd,ang)=>{
+ const cs=Math.cos(ang),sn=Math.sin(ang);
+ let base=surfY(x,y);
+ for(const [sx,sz] of [[-hw,-hd],[hw,-hd],[hw,hd],[-hw,hd]]){
+  const h=surfY(x+cs*sx+sn*sz,y+sn*sx-cs*sz);
+  if(h<base)base=h;
+ }
+ return base;
+};
 const buildingMaterial=new THREE.MeshLambertMaterial({color:0xb6bab4,vertexColors:true});
 if(airfields.length)
- groundPlaceAirfieldBuildings(airfields.flatMap(field=>field.buildings),buildingMaterial,world,renderElevation,toX,toZ);
+ groundPlaceAirfieldBuildings(airfields.flatMap(field=>field.buildings),buildingMaterial,world,surfY,toX,toZ);
 for(const [spec,t] of townLayouts){const id=spec.site||spec.id;
  for(const [kind,items] of [['buildings',t.buildings],['hqFacilities',t.facilities]]){
   const groups={};for(const p of items)(groups[p.key]||(groups[p.key]=[])).push(p);
   for(const [key,list] of Object.entries(groups)){const thin=light&&spec.sceneryOnly,drawn=thin?list.filter((_,i)=>i%2===0):list;const mesh=new THREE.InstancedMesh(buildingGeos[key],buildingMaterial,drawn.length),dummy=new THREE.Object3D(),tint=new THREE.Color();
    let di=0;
-   list.forEach((p,i)=>{const {x,y,ang,hw,hd}=p.b,base=elevation(x,y)+.02,h=buildingHeights[key]*p.s*p.vertical,c=Math.abs(Math.cos(ang)),s=Math.abs(Math.sin(ang)),ex=c*hw+s*hd,ez=s*hw+c*hd;
+   list.forEach((p,i)=>{const {x,y,ang,hw,hd}=p.b,base=buildingBase(x,y,hw,hd,ang),h=buildingHeights[key]*p.s*p.vertical,c=Math.abs(Math.cos(ang)),s=Math.abs(Math.sin(ang)),ex=c*hw+s*hd,ez=s*hw+c*hd;
     if(!thin||i%2===0){
      dummy.position.set(toX(x),base,toZ(y));dummy.rotation.set(0,ang,0);dummy.scale.set(p.s*(p.stretch??1),p.s*p.vertical,p.s);dummy.updateMatrix();mesh.setMatrixAt(di,dummy.matrix);
      // 材質を全部の建物で共有するので、色味のない建物も白（色を変えない）で色を持たせる。混ざると r128 は描画で落ちる（2026-12-07、baghdad で発覚）
@@ -2662,15 +2683,6 @@ for(const [spec,t] of townLayouts){const id=spec.site||spec.id;
 // 廃墟（objects.ruins: 落ちた橋=案 A の V 字折れ、山崩れ=案 B2 の岩多め）。objects.ruins がない盤では何もしない。
 function populateRuins(){
  const list=d.objects.ruins;if(!list||!list.length)return;
- // 描画している地面メッシュ（groundMesh。川の水面もこの網の上）の戦闘範囲タイル（先頭 (coreX+1)*(coreZ+1) 頂点）を直接 O(1) で三角形補間する（勢力圏の膜に当てず、レイキャストの開始遅延も防ぐ）
- const gPos=groundMesh.geometry.attributes.position,stride=coreX+1;
- const surfY=(x,y)=>{
-  if(x<0||x>W||y<0||y>H)return elevation(x,y);
-  const fx=Math.max(0,Math.min(coreX-1e-6,x/W*coreX)),fz=Math.max(0,Math.min(coreZ-1e-6,(H-y)/H*coreZ));
-  const c=Math.floor(fx),r=Math.floor(fz),u=fx-c,v=fz-r,i=r*stride+c;
-  const y00=gPos.getY(i),y10=gPos.getY(i+1),y01=gPos.getY(i+stride),y11=gPos.getY(i+stride+1);
-  return u+v<=1?y00+u*(y10-y00)+v*(y01-y00):y11+(1-u)*(y01-y11)+(1-v)*(y10-y11);
- };
  const col=(hex,k=1)=>{const c=new THREE.Color(hex);return [c.r*k,c.g*k,c.b*k];};
  const seedOf=s=>{let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return (h>>>0)%2147483646+1;};
  const mkTris=()=>({p:[],c:[],
