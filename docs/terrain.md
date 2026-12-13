@@ -204,6 +204,13 @@
 - **畑は碁盤の目にしない（ユーザー決定 2026-12-07「B案の畑…かなり良い。今後のルールにも」）**: これから作る盤は `scenery.fieldPlots: 'random'` にする。3 km 四方ごとに畑の幅（約 0.12〜0.47 km）・奥行き（約 0.35〜1.2 km）と向き（半分は最大 ±34° 傾ける）を変え、6色（`FIELD_PLOT_COLORS`、作物・休耕・刈り跡）からランダムに塗る。畑は畦に囲まれて窪んで見せる（水盤かんがい。光の来る北西側の内縁に薄い影 `FIELD_PLOT_SHADE`、南東側の内縁を明るく `FIELD_PLOT_LIGHT`。影は見本の4割の濃さ、ユーザー決定 2026-12-07）（`battle/terrain.js` の `drawRandomFieldPlots`。盤の seed で決まるので毎回同じ形）。前の模様（`plotCells` の周期的な4色）は碁盤の目に見える。最初に使った盤はバグダッド（baghdad）。今ある盤（exercise2・baikonur2・kuwaitSouth・wide-fields）は前の模様のまま（変えるならユーザーに聞く）。
 - 隠れる・見つかりにくくなる効果は種類で変えない。
 
+### 落ちた橋・山崩れの見た目（`objects.ruins`）
+
+- 作戦の前に落ちている橋や山崩れの立体模型を置く欄（見た目のみ。通行判定は元の道路切断・川・山岳セルのまま）。`objects.ruins` がない盤では何も描かない（`battle/terrain.js` の `populateRuins`）。
+- 高さは勢力圏オーバーレイではなく、描画している地面メッシュ（`groundMesh`。川の水面も同一メッシュ上）の三角形補間から直接取り、縁や橋台・橋脚・落ちた桁の先端を地面・水面の下へ埋めて浮きを防ぐ。
+- `kind: 'brokenBridge'`: `{ id, kind, style: 'highway'|'road', river, x, y, dir: [ux, uy], lengthKm, waterSpanKm, ends: [[x0,y0],[x1,y1]] }`。両岸に小さな橋台と短い桁を残し、中央径間が V 字に折れて水面下へ刺さる形（見本案 A、2026-12-13 決定）。
+- `kind: 'landslide'`: `{ id, kind, x, y, top: [tx,ty], bot: [bx,by], dir: [ux,uy], lengthKm, widthKm, roadEnds: [[x0,y0],[x1,y1]] }`。山側の滑落崖から道へ流れ落ちる赤土面＋土砂の山＋多めの岩塊＋長い幹の倒木（見本案 B2、2026-12-13 決定）。範囲内の遮蔽の森の木は配置時に省く。
+
 ### 重さの目安
 
 - 頂点の数: 地方都市 約1万、大都会 3〜5万、メトロポリタン 8〜12万。壊れた町は無傷の約1.4〜1.7倍。スラムは無傷とほぼ同じ。

@@ -2452,11 +2452,14 @@ function populateForest(){
  const spec=d.objects.forest,random=rng(spec.seed),treeCount=Math.round(spec.count*(spec.renderFactor??.55)),mesh=new THREE.InstancedMesh(groundShapeGeo(spec.kind==='palm'?'obPalm':'obTreeBroad'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),light?Math.ceil(treeCount/2):treeCount),dummy=new THREE.Object3D();
  mesh.geometry.computeBoundingBox();const forestBox=mesh.geometry.boundingBox,forestCanopyRadius=Math.hypot(Math.max(Math.abs(forestBox.min.x),Math.abs(forestBox.max.x)),Math.max(Math.abs(forestBox.min.z),Math.abs(forestBox.max.z)));
  const candidate=groundForestSampler(d,random),planted=[];
+ const slideRuins=(d.objects.ruins||[]).filter(r=>r.kind==='landslide');
+ const inSlideRuin=(x,y)=>slideRuins.some(r=>{const a=(x-r.top[0])*r.dir[0]+(y-r.top[1])*r.dir[1],c=-(x-r.top[0])*r.dir[1]+(y-r.top[1])*r.dir[0];return a>-.06&&a<r.lengthKm+.06&&Math.abs(c)<(r.widthKm||.5)*.5+.06;});
  let count=0,kept=0;
  for(let attempt=0;attempt<treeCount*80&&count<treeCount;attempt++){
   const p=candidate(count,treeCount);if(!p)continue;const {x,y,zone}=p;
   if(!inside(x,y,d.display.board)||inside(x,y,d.water.sea)||(spec.avoidWater&&y>spec.terraceMaxYKm))continue;
   if(spec.avoidWater&&(!groundPass(x,y,'vehicle')||groundNearbyRivers(x,y,d.water.rivers).some(group=>{const at=groundNearestRiverSegment(x,y,group);return at.dist<at.width/2;})))continue;
+  if(slideRuins.length&&inSlideRuin(x,y))continue;
   const road=nearestRoadPoint(x,y);if(Math.hypot(x-road.x,y-road.y)<spec.roadClearanceKm)continue;
   const height=.38+random()*.3;
   if(townList.some(t=>Math.hypot(x-t.c[0],y-t.c[1])<t.R)){random();random();random();random();continue;} // 町の円では必ず4回引いて飛ばす。
@@ -2656,6 +2659,210 @@ for(const [spec,t] of townLayouts){const id=spec.site||spec.id;
   }
  }
 }
+// 廃墟（objects.ruins: 落ちた橋=案 A の V 字折れ、山崩れ=案 B2 の岩多め）。objects.ruins がない盤では何もしない。
+function populateRuins(){
+ const list=d.objects.ruins;if(!list||!list.length)return;
+ // 描画している地面メッシュ（groundMesh。川の水面もこの網の上）の戦闘範囲タイル（先頭 (coreX+1)*(coreZ+1) 頂点）を直接 O(1) で三角形補間する（勢力圏の膜に当てず、レイキャストの開始遅延も防ぐ）
+ const gPos=groundMesh.geometry.attributes.position,stride=coreX+1;
+ const surfY=(x,y)=>{
+  if(x<0||x>W||y<0||y>H)return elevation(x,y);
+  const fx=Math.max(0,Math.min(coreX-1e-6,x/W*coreX)),fz=Math.max(0,Math.min(coreZ-1e-6,(H-y)/H*coreZ));
+  const c=Math.floor(fx),r=Math.floor(fz),u=fx-c,v=fz-r,i=r*stride+c;
+  const y00=gPos.getY(i),y10=gPos.getY(i+1),y01=gPos.getY(i+stride),y11=gPos.getY(i+stride+1);
+  return u+v<=1?y00+u*(y10-y00)+v*(y01-y00):y11+(1-u)*(y01-y11)+(1-v)*(y10-y11);
+ };
+ const col=(hex,k=1)=>{const c=new THREE.Color(hex);return [c.r*k,c.g*k,c.b*k];};
+ const seedOf=s=>{let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return (h>>>0)%2147483646+1;};
+ const mkTris=()=>({p:[],c:[],
+  tri(a,b,c,rgb){this.p.push(...a,...b,...c);for(let i=0;i<3;i++)this.c.push(...rgb);},
+  quad(a,b,c,e,rgb,rgb2){this.tri(a,b,c,rgb);this.tri(a,c,e,rgb2||rgb);},
+  quadUp(a,b,c,e,rgb,rgb2){const ny=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]);if(ny>=0)this.quad(a,b,c,e,rgb,rgb2);else this.quad(a,e,c,b,rgb,rgb2);},
+  mesh(cast,meta){
+   const g=new THREE.BufferGeometry();
+   g.setAttribute('position',new THREE.Float32BufferAttribute(this.p,3));
+   g.setAttribute('color',new THREE.Float32BufferAttribute(this.c,3));
+   g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();
+   const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide}));
+   m.castShadow=cast;m.receiveShadow=true;m.frustumCulled=true;m.matrixAutoUpdate=false;m.userData=meta;return m;
+  }
+ });
+ const frame=(o,u)=>({o,u,v:[-u[1],u[0]]});
+ const P=(f,a,c,h)=>[toX(f.o[0]+f.u[0]*a+f.v[0]*c),h,toZ(f.o[1]+f.u[1]*a+f.v[1]*c)];
+ const extrude=(T,f,sec,a0,a1,h0,h1,rgbSide,rgbTop,rgbEnd,opt={})=>{
+  const n=sec.length,shift=opt.shift||(()=>0),sideColor=opt.sideColor||((i)=>sec[i][1]>=0&&sec[(i+1)%n][1]>=0&&Math.abs(sec[i][1]-sec[(i+1)%n][1])<1e-6?rgbTop:rgbSide);
+  const at=(i,end)=>{const [c,h]=sec[i%n];const a=end?a1:a0;return P(f,a+shift(c,h,end),c,(end?h1:h0)+h);};
+  for(let i=0;i<n;i++)T.quad(at(i,0),at(i+1,0),at(i+1,1),at(i,1),sideColor(i));
+  for(let i=1;i<n-1;i++){T.tri(at(0,0),at(i+1,0),at(i,0),rgbEnd);T.tri(at(0,1),at(i,1),at(i+1,1),rgbEnd);}
+ };
+ const rock=(T,x,y,r,random,rgb)=>{
+  const g=new THREE.IcosahedronGeometry(r,0),p=g.attributes.position,base=surfY(x,y),squash=.50+random()*.24,v=[],seen=new Map();
+  for(let i=0;i<p.count;i++){
+   const k=[p.getX(i),p.getY(i),p.getZ(i)].map(n=>n.toFixed(4)).join();
+   if(seen.has(k))v.push(seen.get(k));
+   else{const pt=[p.getX(i)*(.74+random()*.52),p.getY(i)*squash*(.78+random()*.42),p.getZ(i)*(.74+random()*.52)];seen.set(k,pt);v.push(pt);}
+  }
+  const yOff=r*squash*.08;
+  for(let i=0;i<p.count;i+=3){
+   const k=.82+random()*.3,c=rgb.map(n=>n*k);
+   T.tri(...[0,1,2].map(j=>[toX(x)+v[i+j][0],base+v[i+j][1]+yOff,toZ(y)+v[i+j][2]]),c);
+  }
+  g.dispose();
+ };
+ const mound=(T,x,y,rx,ry,h,ang,random,rgb)=>{
+  const NR=10,ca=Math.cos(ang),sa=Math.sin(ang);
+  const pt=(rr,a,dh)=>{const dx=(rr*rx*Math.cos(a))*ca-(rr*ry*Math.sin(a))*sa,dy=(rr*rx*Math.cos(a))*sa+(rr*ry*Math.sin(a))*ca;return [toX(x+dx),surfY(x+dx,y+dy)+dh,toZ(y+dy)];};
+  const top=pt(0,0,h),mid=[],out=[];
+  for(let i=0;i<NR;i++){const a=i/NR*Math.PI*2+(random()-.5)*.16;mid.push(pt(.52+random()*.10,a,h*(.42+random()*.16)));out.push(pt(1.06+random()*.12,a,-.0025));}
+  for(let i=0;i<NR;i++){const j=(i+1)%NR;T.tri(top,mid[i],mid[j],rgb.map(n=>n*(.86+random()*.24)));T.quadUp(mid[i],out[i],out[j],mid[j],rgb.map(n=>n*(.82+random()*.22)),rgb.map(n=>n*(.80+random()*.22)));}
+ };
+ const addFallenTree=(T,x,y,dir,scale,random)=>{
+  const dl=Math.hypot(dir[0],dir[1])||1,ux=dir[0]/dl,uy=dir[1]/dl,L=.25*scale,r0=.016*scale,r1=.008*scale;
+  const tipX=x+ux*L,tipY=y+uy*L,yRoot=surfY(x,y)-.002,yTip=surfY(tipX,tipY)+.003;
+  const vx=toX(tipX)-toX(x),vy=yTip-yRoot,vz=toZ(tipY)-toZ(y),vl=Math.hypot(vx,vy,vz)||1;
+  const ax=vx/vl,ay=vy/vl,az=vz/vl,hl=Math.hypot(ax,az)||1,px=-az/hl,pz=ax/hl,qx=-ay*pz,qy=ax*pz-az*px,qz=ay*px;
+  const ox=toX(x),oy=yRoot,oz=toZ(y),pt=(s,u,v)=>[ox+ax*s+px*u+qx*v,oy+ay*s+qy*v,oz+az*s+pz*u+qz*v];
+  const trunkRgb=col('#6b4c30'),rootRgb=col('#583c24'),leaf1=col('#3d6336'),leaf2=col('#4c7540');
+  const N=5,bRing=[],tRing=[];
+  for(let i=0;i<N;i++){const a=i/N*Math.PI*2;bRing.push(pt(-.018*scale,Math.cos(a)*r0,Math.sin(a)*r0));tRing.push(pt(vl*.88,Math.cos(a)*r1,Math.sin(a)*r1));}
+  for(let i=0;i<N;i++){const j=(i+1)%N,k=.84+random()*.28;T.quad(bRing[i],bRing[j],tRing[j],tRing[i],trunkRgb.map(n=>n*k));}
+  const br0=pt(vl*.52,0,0),br1=pt(vl*.74,.050*scale,.006*scale);
+  for(let i=0;i<4;i++){const a=i/4*Math.PI*2,b=(i+1)/4*Math.PI*2,rb=.005*scale;T.tri([br0[0]+px*Math.cos(a)*rb,br0[1]+Math.sin(a)*rb,br0[2]+pz*Math.cos(a)*rb],[br0[0]+px*Math.cos(b)*rb,br0[1]+Math.sin(b)*rb,br0[2]+pz*Math.cos(b)*rb],br1,trunkRgb.map(n=>n*.9));}
+  const rootC=pt(-.012*scale,0,0),gR=new THREE.IcosahedronGeometry(.022*scale,0),pR=gR.attributes.position;
+  for(let i=0;i<pR.count;i+=3){const k=.82+random()*.28;T.tri(...[0,1,2].map(j=>[rootC[0]+pR.getX(i+j)*.8,rootC[1]+pR.getY(i+j)*.65,rootC[2]+pR.getZ(i+j)*.8]),rootRgb.map(n=>n*k));}
+  gR.dispose();
+  const addBlob=(sOff,uOff,vOff,rx,ry,rz,rgb)=>{
+   const g=new THREE.IcosahedronGeometry(1,0),p=g.attributes.position,c=pt(sOff,uOff,vOff);
+   for(let i=0;i<p.count;i+=3){const k=.82+random()*.26;T.tri(...[0,1,2].map(j=>{const bx=p.getX(i+j)*rx,by=p.getY(i+j)*ry,bz=p.getZ(i+j)*rz;return [c[0]+ax*by+px*bx+qx*bz,c[1]+ay*by+qy*bz,c[2]+az*by+pz*bx+qz*bz];}),rgb.map(n=>n*k));}
+   g.dispose();
+  };
+  addBlob(vl*.88,0,.005*scale,.048*scale,.056*scale,.038*scale,leaf1);
+  addBlob(vl*.74,.036*scale,.006*scale,.034*scale,.038*scale,.028*scale,leaf2);
+ };
+ // 描画の川中心線（CatmullRomCurve3）と道路線の交点を求める
+ const riverCurves=new Map();
+ const riverRoadCross=(riverId,e0,e1)=>{
+  const river=d.water.rivers.find(r=>r.id===riverId);if(!river)return null;
+  let pts=riverCurves.get(riverId);
+  if(!pts){pts=new THREE.CatmullRomCurve3(river.points.map(p=>new THREE.Vector3(p[0],p[1],0)),false,'centripetal').getPoints((river.points.length-1)*8);riverCurves.set(riverId,pts);}
+  const rx=e1[0]-e0[0],ry=e1[1]-e0[1],rLen=Math.hypot(rx,ry)||1,ru=[rx/rLen,ry/rLen];
+  let best=null;
+  for(let i=0;i<pts.length-1;i++){
+   const ax=pts[i].x,ay=pts[i].y,bx=pts[i+1].x,by=pts[i+1].y,sx=bx-ax,sy=by-ay,det=rx*sy-ry*sx;
+   if(Math.abs(det)<1e-9)continue;
+   const t=((ax-e0[0])*sy-(ay-e0[1])*sx)/det,s=((ax-e0[0])*ry-(ay-e0[1])*rx)/det;
+   if(s>=0&&s<=1&&t>=-.5&&t<=1.5){
+    const cx=ax+sx*s,cy=ay+sy*s,distMid=Math.hypot(cx-(e0[0]+e1[0])/2,cy-(e0[1]+e1[1])/2);
+    const idx=(i+s)/(pts.length-1)*(river.widths.length-1),k=Math.floor(idx),w=river.widths[k]*(1-(idx-k))+river.widths[Math.min(k+1,river.widths.length-1)]*(idx-k);
+    const sinTh=Math.max(.45,Math.abs(ru[0]*sy-ru[1]*sx)/(Math.hypot(sx,sy)||1));
+    if(!best||distMid<best.distMid)best={x:cx,y:cy,width:w,sinTh,distMid,u:ru};
+   }
+  }
+  return best;
+ };
+ const segDist=(x,y,p0,p1)=>{const vx=p1[0]-p0[0],vy=p1[1]-p0[1],l2=vx*vx+vy*vy||1e-9,t=Math.max(0,Math.min(1,((x-p0[0])*vx+(y-p0[1])*vy)/l2));return Math.hypot(x-(p0[0]+vx*t),y-(p0[1]+vy*t));};
+
+ for(const spec of list){
+  const random=rng(seedOf(spec.id));
+  if(spec.kind==='brokenBridge'){
+   // 落ちた橋（案 A: 両岸に小さな橋台と短い桁の残り、中央の径間が V 字に折れて水面下へ深く刺さる）
+   const wide=spec.style==='highway';
+   const cross=(spec.ends&&spec.ends.length===2&&Math.hypot(spec.ends[1][0]-spec.ends[0][0],spec.ends[1][1]-spec.ends[0][1])>.05)?riverRoadCross(spec.river,spec.ends[0],spec.ends[1]):null;
+   const mx=cross?cross.x:spec.x,my=cross?cross.y:spec.y;
+   const u=cross?cross.u:(spec.dir||[1,0]);
+   const waterSpan=cross?(cross.width/cross.sinTh):(spec.waterSpanKm||.25);
+   const halfWater=waterSpan/2,bankPad=wide?.09:.065,half=halfWater+bankPad;
+   const f=frame([mx,my],u),g=a=>surfY(mx+u[0]*a,my+u[1]*a),water=g(0);
+   const gL=g(-half),gR=g(half),deckEndL=gL+.0008,deckEndR=gR+.0008;
+   const deckMid=Math.max((gL+gR)/2+.001,water+(wide?.011:.0085));
+   const deckAt=a=>{const t=Math.min(1,Math.abs(a)/half),endH=a<0?deckEndL:deckEndR,bl=t<=.7?0:(t-.7)/.3;return deckMid*(1-bl)+endH*bl;};
+   const w=wide?.135:.075,th=wide?.007:.005;
+   const concTop=col('#e2dcd0'),concSide=col('#b6b1a5'),concDark=col('#8e897f'),broken=col('#53504a'),pier=col('#c5c0b4'),asphalt=col('#96938c');
+   const sec=wide?[[-w/2,0],[-w/2,-th*.55],[-w*.36,-th*1.45],[w*.36,-th*1.45],[w/2,-th*.55],[w/2,0],[w/2,.0045],[w/2-.012,.0045],[w/2-.012,.001],[-w/2+.012,.001],[-w/2+.012,.0045],[-w/2,.0045]]:[[-w/2,0],[-w/2,-th*.5],[-w*.34,-th*1.35],[w*.34,-th*1.35],[w/2,-th*.5],[w/2,0]];
+   const sideColorFor=i=>wide?(i===8?asphalt:(i===6||i===10)?concTop:i===2?concDark:concSide):(i===5?concTop:i===2?concDark:concSide);
+   const tris=mkTris();
+   const girder=(a0,a1,jag0,jag1)=>extrude(tris,f,sec,a0,a1,deckAt(a0),deckAt(a1),concSide,concTop,broken,{sideColor:sideColorFor,shift:(c,h,end)=>{const j=end?jag1:jag0;return j?j*(c/w+.5)*(end?-1:1)*(h<-th?.35:1):0;}});
+   const fallen=(a,h,l,pitch,yaw,cShift,jagEnd)=>{
+    const n=sec.length,ca=Math.cos(pitch),sa=Math.sin(pitch),cy=Math.cos(yaw),sy=Math.sin(yaw);
+    const pt=(i,s)=>{const [c,hh]=sec[i%n];const along=s*ca*cy-c*sy,acr=s*ca*sy+c*cy+cShift,hgt=h+s*sa+hh*ca,j=(s!==0&&jagEnd)?jagEnd*(c/w+.5):0;return P(f,a+along+j*ca*Math.sign(l),acr,hgt);};
+    for(let i=0;i<n;i++){if(l>=0)tris.quad(pt(i,0),pt(i+1,0),pt(i+1,l),pt(i,l),sideColorFor(i));else tris.quad(pt(i,l),pt(i+1,l),pt(i+1,0),pt(i,0),sideColorFor(i));}
+    for(let i=1;i<n-1;i++){if(l>=0){tris.tri(pt(0,0),pt(i+1,0),pt(i,0),broken);tris.tri(pt(0,l),pt(i,l),pt(i+1,l),broken);}else{tris.tri(pt(0,0),pt(i,0),pt(i+1,0),broken);tris.tri(pt(0,l),pt(i+1,l),pt(i,l),broken);}}
+   };
+   const pierAt=(a,stumpH)=>{
+    const wa=g(a),hb=wa-.010,ht=stumpH?(wa+stumpH):(deckAt(a)-th*1.4);
+    const col6=(c,rx,rz,hExtra=0)=>{const n=6,topH=ht+hExtra;for(let i=0;i<n;i++){const a0=i/n*Math.PI*2,a1=(i+1)/n*Math.PI*2,k=.86+.14*Math.cos(a0-1),p=(an,hh)=>P(f,a+Math.cos(an)*rx,c+Math.sin(an)*rz,hh);tris.quad(p(a0,hb),p(a1,hb),p(a1,topH),p(a0,topH),pier.map(v=>v*k));tris.tri(p(a0,topH),p(a1,topH),P(f,a,c,topH+(stumpH?.0025*(random()-.3):0)),stumpH?broken:pier);}};
+    if(wide){col6(-w*.28,.016,.016,stumpH?(random()-.4)*.002:0);col6(w*.28,.016,.016,stumpH?(random()-.4)*.002:0);if(!stumpH)extrude(tris,f,[[-w*.42,0],[-w*.42,-.006],[w*.42,-.006],[w*.42,0]],a-.016,a+.016,ht+.005,ht+.005,pier,pier,pier.map(v=>v*.9));}
+    else col6(0,.009,w*.32);
+   };
+   const abut=sgn=>{
+    const a=sgn*half,ga=g(a),hTop=deckAt(a),hBot=ga-.010,bw=w/2+.005,aOut=a+sgn*.020;
+    extrude(tris,f,[[-bw,0],[-bw,-(hTop-hBot)],[bw,-(hTop-hBot)],[bw,0]],Math.min(a,aOut),Math.max(a,aOut),hTop,hTop,pier.map(v=>v*.92),concTop,pier.map(v=>v*.84));
+    const a2=aOut+sgn*.035,h2=g(a2)-.002;
+    tris.quadUp(P(f,aOut,-bw,hTop),P(f,aOut,bw,hTop),P(f,a2,bw,h2),P(f,a2,-bw,h2),col('#a39f95'));
+   };
+   abut(-1);abut(1);
+   const ap=halfWater*.68;
+   pierAt(-ap);pierAt(ap);
+   girder(-half,-ap+.012,0,.010);girder(ap-.012,half,-.010,0);
+   const spanHalf=ap*1.06,startH=deckAt(ap)-.001,endH=water-.011,pitch=-Math.asin(Math.min(.75,(startH-endH)/spanHalf));
+   fallen(-ap+.010,startH,spanHalf,pitch,.035,0,.008);
+   fallen(ap-.010,startH,-spanHalf,-pitch,-.04,.003,.008);
+   if(wide){pierAt(0,.0065);pierAt(-ap*.48,.0055);pierAt(ap*.48,.0060);}else{pierAt(-ap*.38,.0055);pierAt(ap*.38,.0050);}
+   const debN=light?2:4;
+   for(let k=0;k<debN;k++)rock(tris,mx+u[0]*(random()-.5)*waterSpan*.6+f.v[0]*(random()-.5)*w*1.4,my+u[1]*(random()-.5)*waterSpan*.6+f.v[1]*(random()-.5)*w*1.4,.006+random()*.005,random,col('#9c978c'));
+   world.add(tris.mesh(true,{groundObject:'ruins',ruinKind:'brokenBridge',ruinId:spec.id}));
+  }else if(spec.kind==='landslide'){
+   // 山崩れ（案 B2: 赤土の斜面＋深めの滑落崖＋道の上の土砂の山＋岩塊多め＋長い幹の倒木）
+   const topPt=spec.top,u=spec.dir,L=spec.lengthKm||.66,f=frame(topPt,u);
+   const ends=spec.roadEnds||[],hasRoad=ends.length>=2;
+   const halfAt=t=>.12+.13*Math.sin(Math.min(1,t*1.12)*Math.PI*.52)*(t>.85?1-(t-.85)*1.8:1);
+   const red=col('#a0583a'),upperRed=col('#89472c'),scarpRgb=col('#562818');
+   const baseT=mkTris(),NA=18,NC=12,grid=[];
+   const thick=(t,s,x,y)=>{
+    const lobe=Math.exp(-(((t-.78)/.22)**2))*.0028+.0010;
+    const roadBump=hasRoad?Math.exp(-((segDist(x,y,ends[0],ends[1])/.12)**2))*.0022:0;
+    return (lobe+roadBump)*Math.pow(Math.max(0,1-s*s),1.3)*Math.pow(Math.sin(Math.min(1,Math.max(0,t))*Math.PI),.85);
+   };
+   for(let i=0;i<=NA;i++){
+    const t=i/NA,a=L*t,row=[];
+    for(let j=0;j<=NC;j++){
+     const s=-1+2*j/NC,rim=(i===0||i===NA||j===0||j===NC);
+     const aa=a+(rim?0:(random()-.5)*.014),cc=s*halfAt(t)+(rim?0:(random()-.5)*.014);
+     const x=topPt[0]+u[0]*aa+f.v[0]*cc,y=topPt[1]+u[1]*aa+f.v[1]*cc;
+     row.push([toX(x),surfY(x,y)+(rim?-.0025:(.0006+thick(t,s,x,y)*(.85+random()*.3))),toZ(y)]);
+    }
+    grid.push(row);
+   }
+   for(let i=0;i<NA;i++)for(let j=0;j<NC;j++){
+    const k1=.84+random()*.24,k2=.84+random()*.24,base=(i+.5)/NA<.24?upperRed:red;
+    baseT.tri(grid[i][j],grid[i+1][j],grid[i+1][j+1],base.map(n=>n*k1));
+    baseT.tri(grid[i][j],grid[i+1][j+1],grid[i][j+1],base.map(n=>n*k2));
+   }
+   const arc=[],NS=12,scarpH=.011,rc=halfAt(.06)*1.02,ra=.085;
+   for(let k=0;k<=NS;k++){
+    const ang=-Math.PI*.48+Math.PI*.96*k/NS,aBase=.075-Math.cos(ang)*ra,cBase=Math.sin(ang)*rc,nx=-Math.cos(ang),nc=Math.sin(ang);
+    const ptAC=(da,dc)=>[topPt[0]+u[0]*(aBase+da)+f.v[0]*(cBase+dc),topPt[1]+u[1]*(aBase+da)+f.v[1]*(cBase+dc)];
+    const [xo,yo]=ptAC(nx*.075,nc*.075),[xc,yc]=ptAC(nx*.015,nc*.015),[xi,yi]=ptAC(-nx*.045,-nc*.045);
+    const taper=Math.sin(k/NS*Math.PI),hk=Math.pow(taper,.75)*(.85+random()*.25);
+    arc.push({out:[toX(xo),surfY(xo,yo)-.0025,toZ(yo)],top:[toX(xc),surfY(xc,yc)+scarpH*hk-.002*(1-taper),toZ(yc)],bot:[toX(xi),surfY(xi,yi)-.0025,toZ(yi)]});
+   }
+   for(let k=0;k<NS;k++){const s=.82+random()*.28;baseT.quad(arc[k].bot,arc[k+1].bot,arc[k+1].top,arc[k].top,scarpRgb.map(n=>n*s),scarpRgb.map(n=>n*s*.92));baseT.quadUp(arc[k].top,arc[k+1].top,arc[k+1].out,arc[k].out,upperRed.map(n=>n*(.84+random()*.2)));}
+   world.add(baseT.mesh(false,{groundObject:'ruins',ruinKind:'landslide',ruinId:spec.id}));
+   const detailT=mkTris();
+   if(hasRoad){
+    const [p0,p1]=ends,rdx=p1[0]-p0[0],rdy=p1[1]-p0[1],rAng=Math.atan2(rdy,rdx);
+    for(let k=0;k<3;k++){const tt=.28+k*.22+(random()-.5)*.04;mound(detailT,p0[0]+rdx*tt+(random()-.5)*.03,p0[1]+rdy*tt+(random()-.5)*.03,.11+random()*.03,.085+random()*.025,.005+random()*.0025,rAng+(random()-.5)*.4,random,col('#a85e3e'));}
+    const roadRockN=light?5:10;
+    for(let k=0;k<roadRockN;k++){const tt=.18+k*(.64/roadRockN)+(random()-.5)*.05;rock(detailT,p0[0]+rdx*tt+(random()-.5)*.07,p0[1]+rdy*tt+(random()-.5)*.07,.024+random()*.022,random,col(random()<.5?'#856e5f':'#965a3e',.95));}
+    for(let k=0;k<3;k++){const tt=.26+k*.24+(random()-.5)*.05,ang=Math.atan2(u[1],u[0])+(random()-.5)*.38;addFallenTree(detailT,p0[0]+rdx*tt-u[0]*(.11+random()*.04),p0[1]+rdy*tt-u[1]*(.11+random()*.04),[Math.cos(ang),Math.sin(ang)],.85+random()*.2,random);}
+   }
+   for(let k=0;k<3;k++){const t=.22+k*.18+(random()-.5)*.05,a=L*t,c=(k%2===0?-1:1)*(.18+random()*.32)*halfAt(t),ang=Math.atan2(u[1],u[0])+(random()-.5)*.45;addFallenTree(detailT,topPt[0]+u[0]*a+f.v[0]*c,topPt[1]+u[1]*a+f.v[1]*c,[Math.cos(ang),Math.sin(ang)],.80+random()*.2,random);}
+   const slopeRockN=light?11:22;
+   for(let k=0;k<slopeRockN;k++){const t=.08+random()*.74,a=L*t,c=(random()-.5)*1.4*halfAt(t);rock(detailT,topPt[0]+u[0]*a+f.v[0]*c,topPt[1]+u[1]*a+f.v[1]*c,.018+(1-t)*.022+random()*.016,random,col(random()<.55?'#857265':random()<.5?'#6f5d52':'#92593e'));}
+   world.add(detailT.mesh(true,{groundObject:'ruins',ruinKind:'landslideDetail',ruinId:spec.id}));
+  }
+ }
+}
+populateRuins();
 // r128 disables frustum culling on InstancedMesh by default. Give each opaque batch
 // bounds for all of its instances. Town vegetation is split into local cells to cull off-screen trees.
 const bounds=()=>groundBoundScenery(world,d.meta.id==='kuwaitSouth');

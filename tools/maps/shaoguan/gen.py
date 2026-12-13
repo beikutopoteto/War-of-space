@@ -574,7 +574,7 @@ def main():
     def height_at(x, y):
         return float(map_coordinates(smooth, [[(y + DEM_MARGIN) / DEM_STEP], [(x + DEM_MARGIN) / DEM_STEP]], order=1)[0])
 
-    roads, bridges, op_bridges, broken, slides, road_info = build_roads(water, height_at)
+    roads, bridges, op_bridges, broken, slides, ruins, road_info = build_roads(water, height_at)
     # 山崩れ: 崩れた斜面にかかるセルは山岳（通りにくい荒れた斜面）。見た目は赤土の地表。
     slide_geom = union_all([Polygon(sl['polygon']) for sl in slides])
     slide_cells = contains_xy(slide_geom.buffer(.15), X, Y)
@@ -620,10 +620,11 @@ def main():
             settlements=[], districts=[], roads=roads, bridges=bridges, fords=fords,
             # 爆破できる橋（作戦データの op.groundBridges に {id, at, label} で入れる。地形の静的な橋ではない）。
             opBridgeSites=op_bridges,
-            # 作戦の前にすでに落ちた橋の跡（印だけ。道路は岸で切ってある。ゲームの描画にはまだ出ない）。
+            # 作戦の前にすでに落ちた橋の跡と山崩れの見た目（battle/terrain.js の populateRuins が描く）。
             brokenBridges=broken,
             landslides=[dict(id=sl['id'], name=sl['name'], road=sl['road'], x=sl['at'][0], y=sl['at'][1],
-                             polygon=sl['polygon']) for sl in slides]),
+                             polygon=sl['polygon']) for sl in slides],
+            ruins=ruins),
         'sites': [],
     }
     size = emit(data, kinds)

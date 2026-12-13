@@ -516,6 +516,7 @@ def build_roads(water, height_at):
                    for r in roads):
             raise ValueError(f'{slide["id"]} is not on {slide["road"]}')
     before = road_report(roads)
+    orig_by_id = {r['id']: LineString(r['points']) for r in roads}
     roads = cut_roads(roads, cutters)
     shifted = fit_river_banks(roads, water, static)
     after_static, after_op, after_broken = [], [], []
@@ -528,15 +529,109 @@ def build_roads(water, height_at):
                 raise ValueError(f'{road["id"]} still runs through {slide["id"]}')
     for b in op_sites:
         b.pop('x'), b.pop('y')
+    ruins = build_ruins(roads, orig_by_id, water, broken, slides, height_at)
     report = dict(before=before, after=road_report(roads), shifted=shifted,
                   riverBridges=river_rows, kept=dict(static=[b for b in static if b['river'] in MAIN_RIVERS],
                                                        op=op_sites),
                   tributaryBridges=[b for b in static if b['river'] not in MAIN_RIVERS], broken=broken,
                   landslides=[{k: v for k, v in s.items() if k != 'polygon'} for s in slides],
+                  ruins=dict(brokenBridges=sum(r['kind'] == 'brokenBridge' for r in ruins),
+                             landslides=sum(r['kind'] == 'landslide' for r in ruins)),
                   rail=rail_report(ways))
     for b in static + broken:
         b.pop('mapped', None)
-    return roads, static, op_sites, broken, slides, report
+    return roads, static, op_sites, broken, slides, ruins, report
+
+
+def build_ruins(roads, orig_by_id, water, broken, slides, height_at):
+    """見た目用の廃墟データ（objects.ruins）: 落ちた橋 11 か所と山崩れ 3 か所の位置・向き・長さ・種類。"""
+    rivers = {r['id']: r for r in water['rivers']}
+    # 重複を除いた道路の端点
+    seen_ep, endpoints = set(), []
+    for r in roads:
+        for p in (r['points'][0], r['points'][-1]):
+            k = (round(p[0], 3), round(p[1], 3))
+            if k not in seen_ep:
+                seen_ep.add(k)
+                endpoints.append(p)
+    out = []
+    for b in broken:
+        bx, by = b['x'], b['y']
+        # 切断前の元の道路線から、交点における正確な道路の向きを取る
+        orig_line = orig_by_id.get(b['road'])
+        if orig_line is not None:
+            proj = orig_line.project(Point(bx, by))
+            p_prev = orig_line.interpolate(max(0.0, proj - .15))
+            p_next = orig_line.interpolate(min(orig_line.length, proj + .15))
+            dx, dy = p_next.x - p_prev.x, p_next.y - p_prev.y
+            dl = math.hypot(dx, dy) or 1.0
+            ux, uy = dx / dl, dy / dl
+        else:
+            ux, uy = 1.0, 0.0
+        # 交点から正側・負側それぞれの最も近い道路の端点を探す
+        cands = [p for p in endpoints if math.hypot(p[0] - bx, p[1] - by) < 1.2]
+        neg = min((p for p in cands if (p[0] - bx) * ux + (p[1] - by) * uy < 0),
+                  key=lambda p: math.hypot(p[0] - bx, p[1] - by), default=None)
+        pos = min((p for p in cands if (p[0] - bx) * ux + (p[1] - by) * uy > 0),
+                  key=lambda p: math.hypot(p[0] - bx, p[1] - by), default=None)
+        rv = rivers[b['river']]
+        best_i, best_d = 0, 1e9
+        for i in range(len(rv['points']) - 1):
+            a, c = rv['points'][i], rv['points'][i + 1]
+            d0 = LineString([a, c]).distance(Point(bx, by))
+            if d0 < best_d:
+                best_d, best_i = d0, i
+        a, c = rv['points'][best_i], rv['points'][best_i + 1]
+        sx, sy = c[0] - a[0], c[1] - a[1]
+        sl = math.hypot(sx, sy) or 1.0
+        sin_th = max(.45, abs(ux * sy - uy * sx) / sl)
+        rw = (rv['widths'][best_i] + rv['widths'][best_i + 1]) / 2
+        water_span = rw / sin_th
+        style = 'highway' if '高速' in b.get('road', '') else 'road'
+        bank_pad = .18 if style == 'highway' else .13
+        half_len = (water_span + bank_pad) / 2
+        e0 = neg if neg is not None else [bx - ux * half_len, by - uy * half_len]
+        e1 = pos if pos is not None else [bx + ux * half_len, by + uy * half_len]
+        out.append(dict(
+            id=b['id'], kind='brokenBridge', style=style, river=b['river'],
+            x=round(bx, 3), y=round(by, 3),
+            dir=[round(ux, 4), round(uy, 4)],
+            lengthKm=round(water_span + bank_pad, 3),
+            waterSpanKm=round(water_span, 3),
+            ends=[[round(e0[0], 3), round(e0[1], 3)], [round(e1[0], 3), round(e1[1], 3)]],
+        ))
+    for sl in slides:
+        cx0, cy0 = sl['at']
+        r_ends = sorted([p for p in endpoints if math.hypot(p[0] - cx0, p[1] - cy0) < .85],
+                        key=lambda p: math.hypot(p[0] - cx0, p[1] - cy0))[:2]
+        if len(r_ends) == 2:
+            rmx, rmy = (r_ends[0][0] + r_ends[1][0]) / 2, (r_ends[0][1] + r_ends[1][1]) / 2
+        else:
+            rmx, rmy = cx0, cy0
+        # 道の切れ目の周囲 0.55 km で最も標高の高い山側を上端（滑落崖）にする
+        best_top, best_el = (rmx - .45, rmy + .35), -1e9
+        for k in range(24):
+            ang = k / 24 * math.pi * 2
+            tx, ty = rmx + math.cos(ang) * .55, rmy + math.sin(ang) * .55
+            el = float(height_at(tx, ty))
+            if el > best_el:
+                best_el, best_top = el, (tx, ty)
+        ddx, ddy = rmx - best_top[0], rmy - best_top[1]
+        dl = math.hypot(ddx, ddy) or 1.0
+        ux, uy = ddx / dl, ddy / dl
+        top = [best_top[0] + ux * .05, best_top[1] + uy * .05]
+        bot = [rmx + ux * .16, rmy + uy * .16]
+        L = math.hypot(bot[0] - top[0], bot[1] - top[1])
+        out.append(dict(
+            id=sl['id'], kind='landslide',
+            x=round((top[0] + bot[0]) / 2, 3), y=round((top[1] + bot[1]) / 2, 3),
+            top=[round(top[0], 3), round(top[1], 3)],
+            bot=[round(bot[0], 3), round(bot[1], 3)],
+            dir=[round(ux, 4), round(uy, 4)],
+            lengthKm=round(L, 3), widthKm=.5,
+            roadEnds=[[round(p[0], 3), round(p[1], 3)] for p in r_ends],
+        ))
+    return out
 
 
 def rail_report(ways):
