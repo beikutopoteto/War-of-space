@@ -1,5 +1,7 @@
 # AGENTS.md
 
+着手時は `node tools/work.cjs` で正本・禁止事項・確認を選び、完了前に `node tools/work.cjs --diff` で漏れを点検（[使い方](docs/work.md)）。
+
 Codex（Astra 6.2/6.3・Sol・Terra 等）／ChatGPT が「The War of Sol」（リポジトリ名 War of Space）を開発するための入口。ブラウザで動く3Dリアルタイムストラテジー。`CLAUDE.md` の共通ルールを元にした案内で、Claude 用の元ファイルは残す。
 
 ## 最優先の行動規範（全モデル共通・正本は `docs/conduct.md`）

@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+着手時は `node tools/work.cjs` で正本・禁止事項・確認を選び、完了前に `node tools/work.cjs --diff` で漏れを点検（[使い方](docs/work.md)）。
+
 宇宙艦隊戦の 3D リアルタイムストラテジー「War of Space」の試作。ブラウザだけで動く。詳しくは下の資料。
 
 ## 会話・共通の行動規範（全モデル共通: `docs/conduct.md`）

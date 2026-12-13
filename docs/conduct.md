@@ -1,5 +1,7 @@
 # 共通の行動規範（全モデル共通）
 
+着手時は `node tools/work.cjs` で正本・禁止事項・確認を選び、完了前に `node tools/work.cjs --diff` で漏れを点検（[使い方](work.md)）。
+
 Claude（Opus 等）・Codex（Astra / Sol / Terra 等）・Antigravity（Neon 等）を含む、このリポジトリに関わるすべてのモデル・担当者が最優先で守る共通規範。
 
 ## 1. 着手前の正本照合を省略しない
