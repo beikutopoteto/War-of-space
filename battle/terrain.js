@@ -1831,6 +1831,7 @@ function groundSetup(id){
       if(o.isInstancedMesh)o.dispose();
       if(o.geometry)geometries.add(o.geometry);
       for(const g of o.userData.geometries||[])geometries.add(g);
+      if(o.userData.grain)textures.add(o.userData.grain);
       for(const texture of o.userData.airfieldTextures||[])textures.add(texture);
       if(o.material){materials.add(o.material);if(o.material.map)textures.add(o.material.map);}
     });
@@ -1891,7 +1892,11 @@ function groundSetup(id){
    for(let ix=Math.floor((b.x-ex-1)/.5);ix<=Math.floor((b.x+ex+1)/.5);ix++)for(let iy=Math.floor((b.y-ey-1)/.5);iy<=Math.floor((b.y+ey+1)/.5);iy++){const key=ix*65536+iy;let list=vegetationBins.get(key);if(!list)vegetationBins.set(key,list=[]);list.push(b);}
   }
   function nearTownBuilding(x,y,radius,padding=.05){for(const b of vegetationBins.get(Math.floor(x/.5)*65536+Math.floor(y/.5))||[]){const dx=x-b.x,dy=y-b.y,u=dx*b.u[0]+dy*b.u[1],v=dx*b.v[0]+dy*b.v[1];if(Math.hypot(Math.max(0,Math.abs(u)-b.hw),Math.max(0,Math.abs(v)-b.hd))<=radius+padding)return true;}return false;}
-  const SURF={art:'#e2d7b8',col:'#c9c2b0',loc:'#cfc29f'},EDGE={art:'#5d594c',col:'#6c665a',loc:'#8a7a5a'},RANK={loc:0,col:1,art:2},FADE=.1;
+  // バグダッドの見本。地図の絵・街路の帯・橋を同じ砂埃の色調にそろえる。
+  const baghdad=d.meta.id==='baghdad';
+  const SURF=baghdad?{art:'#938f85',col:'#a59d8d',loc:'#b7a88b'}:{art:'#e2d7b8',col:'#c9c2b0',loc:'#cfc29f'};
+  const EDGE=baghdad?{art:'#797262',col:'#847a67',loc:'#958568'}:{art:'#5d594c',col:'#6c665a',loc:'#8a7a5a'};
+  const RANK={loc:0,col:1,art:2},FADE=.1;
   function roadWidth(t,r,surface){
    if(r.widthKm!=null)return r.widthKm+(surface?0:r.edgeKm??.012);
    if(r.cls==='art')return surface?TOWN_ART_PAVEMENT:TOWN_W.art;
@@ -2314,6 +2319,19 @@ if(scenery?.oilPads?.length){
   for(const [i,pose] of instances.entries())place(model,i,...pose);
  }
 }
+// 建物直下の陰を道路より先に地表へ焼く。小さなぼかしを全棟で使い回す。
+if(baghdad){
+ const stamp=document.createElement('canvas');stamp.width=stamp.height=32;
+ const ink=stamp.getContext('2d');
+ ink.filter='blur(4px)';ink.fillStyle='rgba(45,32,21,.48)';ink.fillRect(6,6,20,20);
+ ctx.save();
+ for(const t of townList)for(const {b} of t.buildings){
+  const [u,v]=b.u,w=(b.hw+.018)*scale*1.6,h=(b.hd+.018)*scale*1.6;
+  ctx.setTransform(u,-v,v,u,px(b.x,scale),py(b.y,scale));
+  ctx.drawImage(stamp,-w,-h,2*w,2*h);
+ }
+ ctx.restore();
+}
 // 地図の幹線も町の道も、全てのふち → 全ての路面の順に描く。
 for(const t of townLayouts.values())for(const r of t.roads.filter(r=>!r.map))drawLine(ctx,r.drawPoints??r.pts,roadWidth(t,r,false),EDGE[r.cls],scale);
 for(const road of groundRoads)drawLine(ctx,road.points,roadEdgeWidth(road),EDGE.art,scale);
@@ -2408,6 +2426,41 @@ if(airfields.length){
   shader.fragmentShader=declarations+shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n'+paint);
  };
  groundMesh.material.customProgramCacheKey=()=>atlases.map(a=>a.tiles.length).join(',');
+}
+
+// 近景の砂粒と色むら。地面と道路で同じ座標・同じ小タイルを使い、遠景はミップマップで平均化。
+const grain=baghdad&&!light?groundGrain():null;
+function groundGrain(){
+ const tile=document.createElement('canvas');tile.width=tile.height=256;
+ const c=tile.getContext('2d'),next=townRng(d.meta.seed);
+ for(const size of [16,64,256]){
+  const layer=document.createElement('canvas');layer.width=layer.height=size;
+  const g=layer.getContext('2d'),pixels=g.createImageData(size,size);
+  for(let i=0;i<pixels.data.length;i+=4){
+   pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=next()*255;pixels.data[i+3]=255;
+  }
+  g.putImageData(pixels,0,0);
+  c.globalAlpha=size===16?1:.55;c.drawImage(layer,0,0,256,256);
+ }
+ const map=new THREE.CanvasTexture(tile);
+ map.wrapS=map.wrapT=THREE.RepeatWrapping;
+ return map;
+}
+function applyGrain(material){
+ const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
+ material.customProgramCacheKey=()=>key+'-grain';
+ material.onBeforeCompile=shader=>{
+  compile(shader);
+  shader.uniforms.groundGrain={value:grain};
+  const uv='varying vec2 grainUV;\n';
+  shader.vertexShader=uv+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ngrainUV=position.xz*1.5;');
+  shader.fragmentShader=uv+'uniform sampler2D groundGrain;\n'+shader.fragmentShader.replace('#include <color_fragment>',
+   '#include <color_fragment>\ndiffuseColor.rgb*=0.84+0.32*texture2D(groundGrain,grainUV).r;');
+ };
+}
+if(grain){
+ groundMesh.userData.grain=grain;
+ applyGrain(groundMesh.material);
 }
 
 // Animated specular flecks are masked to the sea and excluded from dry ground.
@@ -2600,6 +2653,7 @@ for(const [spec,t] of streetLayouts){
   }
   if(!pi)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(P.slice(0,pi),3));g.setAttribute('color',new THREE.BufferAttribute(C.slice(0,ci),4));g.computeVertexNormals();
   const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:surface?-2:-1,polygonOffsetUnits:surface?-2:-1}));m.renderOrder=surface?-1:-2;m.receiveShadow=true;m.userData={groundObject:surface?'streets':'streetEdges',settlement:spec.site||spec.id};world.add(m);
+  if(grain)applyGrain(m.material);
  }
  // 広場、本営の敷地と三方の低い塀、公園（公園の木は遮蔽に含めない）。
  for(const b of t.blocks){const u=b.u,v=[-u[1],u[0]],corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>[b.x+u[0]*b.hu*i+v[0]*b.hv*j,b.y+u[1]*b.hu*i+v[1]*b.hv*j]);
