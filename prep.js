@@ -507,7 +507,7 @@ function renderTitle(){
   const item=(key,go,name,desc)=>{ const ok=!key||unlocked(key)||dbg.free;
     return `<button data-go="${go}" ${ok?'':'disabled'}><b>${ok?'':LOCK}${name}</b><span>${ok?desc:unlockText(key)}</span></button>`; };
   document.getElementById('mainNav').innerHTML=
-    `<button data-go="mode" class="lead"><b>出撃</b><span>${next?`次の作戦：${esc(opLabel(next))}`:'次の作戦は準備中。クリアした作戦はもう一度遊べます'}</span></button>`+
+    `<button data-go="mode" class="lead"><b>出撃</b><span>キャンペーンと演習。ひとりで、CPU の敵と戦う</span></button>`+  /* 「次の作戦：〇〇」の薄い字はやめた（ユーザー指示 2026-12-13） */
     item('fleet','org','部隊編成','宇宙軍の打撃群・戦区軍と、地上軍の大隊・旅団を組む')+
     item('tech','tech','技術ツリー','資金を使い、兵科ごとの出撃上限を上げる')+
     item(null,'data','兵種別データ','8艦種の能力と編成ボーナス')+
@@ -800,7 +800,7 @@ document.addEventListener('wheel',e=>{ const sc=e.target.closest&&e.target.close
   if(sc.scrollWidth>sc.clientWidth){ e.preventDefault(); sc.scrollLeft+=e.deltaY; } },{passive:false});
 
 /* ---------- sortie ---------- */
-function renderMode(){ const next=tutDone()?CAMP.find(o=>!cleared(o.id)):TUT; document.getElementById('modeNext').textContent='キャンペーンと演習。ひとりで、CPU の敵と戦う。\n'+(next?'次の作戦：'+opLabel(next):'次の作戦は準備中'); }
+function renderMode(){ document.getElementById('modeNext').textContent='キャンペーンと演習。ひとりで、CPU の敵と戦う。'; }
 function groupSummary(g){ return g.members.map(m=>armyById(m.army)).filter(Boolean); }
 function sortieSections(){
   const sections=[{id:'第一章',title:'無重力',ops:[]},{id:'第二章',title:'重力',ops:[]},{id:'演習',title:'',ops:[]}];
