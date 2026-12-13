@@ -1,10 +1,10 @@
 // 第二章第3節「北江防衛戦（仮）」（韶関）の作戦説明の見本（紙芝居）。ゲームの作戦説明画面に、仮の作戦を2つ（俯瞰・作戦）入れて写す。
-// 使い方: node tools/maps/briefing-sample-shaoguan.cjs <Natural Earth の geojson のフォルダ> <写真を書き出すフォルダ> [俯瞰の JSON] [作戦の JSON] [作戦中の命令の JSON]
-//   作戦の JSON: {slides:[{code,num,title,from,to,aim,units,est,trg,say,items:[{type:unit|label|arrow|area|blast|pontoon,…}],front,lines}]}。from・to は 14:00 からの分
+// 使い方: node tools/maps/briefing-sample-shaoguan.cjs <Natural Earth の geojson のフォルダ> <写真を書き出すフォルダ> <俯瞰の JSON> <作戦の JSON> [作戦中の命令の JSON]
+//   作戦の JSON: {sites:{記号:[名前,x,y]},slides:[{code,num,title,from,to,aim,units,est,trg,say,items:[{type:unit|label|arrow|area|blast|pontoon,…}],lines}]}。from・to は 14:00 からの分
 //   俯瞰の JSON: {slides:[{code,num,title,date,span:[開始日,日数],aim,units,est,trg,say,regions:[[[経度,緯度]…]],line,elines,arrows:[{pts,kind}],labels:[{at,text,team}],drops,mapUnits}],groups:[...]}。日は 09.25 を 0 とする
 //   Natural Earth（public domain）は https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ から
-//   ne_50m_admin_0_countries・ne_50m_lakes・ne_50m_rivers_lake_centerlines・ne_10m_lakes・ne_10m_rivers_lake_centerlines・ne_10m_urban_areas を取る。
-// 川（武江・湞江・北江）・道路・拠点は手で置いた仮の線（盤ができたら盤のデータで描き直す。docs/briefing.md 1.6）。
+//   ne_50m_admin_0_countries・ne_50m_lakes・ne_50m_rivers_lake_centerlines・ne_10m_rivers_lake_centerlines を取る。
+// 作戦の sites・at・pts・lines は南西原点 km。文字列は sites の記号。
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..'), NE = path.resolve(process.argv[2]), OUT = path.resolve(process.argv[3]);
 const { chromium } = require(path.join(ROOT, 'node_modules/playwright'));
@@ -13,6 +13,8 @@ fs.mkdirSync(path.join(OUT, 'frames'), { recursive: true });
 // prep.js の中の関数を外から呼べる写しと、それを読む index.html の写しを書き出しフォルダに作る
 {
   let p = fs.readFileSync(path.join(ROOT, 'prep.js'), 'utf8');
+  // 見本では矢印の終点を次の枚と共通の▲重心に合わせる。
+  p = p.replace('at[0]-dir[0]*r*.57,at[1]-dir[1]*r*.57', 'at[0],at[1]');
   const i = p.lastIndexOf('})();');
   p = p.slice(0, i) + "window.__p={OPS,brForceMarkup,open:id=>{sortieOp=id;briefingSlide=0;briefingStage=0;briefingPinned=false;briefingOpId=null;show('briefing');},slide:i=>{briefingSlide=i;updateBriefingSlide();}};\n" + p.slice(i);
   fs.writeFileSync(path.join(OUT, 'prep-x.js'), p);
@@ -29,8 +31,8 @@ const ovKx = Math.cos(26.5 * Math.PI / 180) * 111.32 / 15.5;
 const ovKy = 110.57 / 15.5;
 const ov = { lon0: 104, lat0: 20, kx: ovKx, ky: ovKy, w: +(18 * ovKx).toFixed(2), h: +(13 * ovKy).toFixed(2) };
 // 作戦（韶関: 盤 80×80 km、原点 113.2208, 24.3956、1 km = 1/101.0 度, 1/111.0 度）
-const lc = { lon0: 113.2208, lat0: 24.3956, kx: 101.0, ky: 111.0, w: 80, h: 80 };
-
+const { readBoard, drawBoard } = require('./briefing-board.cjs');
+const lc = readBoard(path.join(ROOT, 'data/terrain/shaoguan.js'), 'shaoguan');
 const P = (m, lon, lat) => [+((lon - m.lon0) * m.kx).toFixed(2), +((lat - m.lat0) * m.ky).toFixed(2)];
 const PP = (m, pts) => pts.map(([a, b]) => P(m, a, b));
 const read = f => JSON.parse(fs.readFileSync(path.join(NE, f + '.geojson')));
@@ -48,7 +50,7 @@ function grab(f, m, box, names, step = 1) {
   return out;
 }
 
-const OVBOX = [100, 17, 126, 36], LCBOX = [113.1, 24.3, 114.2, 25.2];
+const OVBOX = [100, 17, 126, 36];
 const geo = {
   ov: {
     land: grab('ne_50m_admin_0_countries', ov, OVBOX),
@@ -58,16 +60,6 @@ const geo = {
       ...grab('ne_10m_rivers_lake_centerlines', ov, OVBOX, ['Xiang', 'Bei'], 2)
     ]
   },
-  lc: {
-    lakes: grab('ne_10m_lakes', lc, LCBOX),
-    urban: grab('ne_10m_urban_areas', lc, LCBOX),
-    // 韶関の川は 10m に無いので手描き（km、増水のため太めに描く）
-    rivers: [
-      { name: '武江', w: 0.95, pts: [[14.3, 80.2], [17.1, 74.0], [18.5, 67.7], [22.6, 60.1], [27.5, 56.6], [31.6, 55.2], [32.7, 51.1], [35.8, 47.6]] },
-      { name: '湞江', w: 0.95, pts: [[81.6, 65.6], [67.7, 65.6], [59.4, 63.6], [55.2, 58.7], [51.1, 54.5], [46.2, 51.8], [42.7, 50.4], [38.6, 48.3], [36.5, 47.6]] },
-      { name: '北江', w: 1.15, pts: [[36.5, 47.6], [37.2, 42.7], [31.0, 37.9], [29.6, 33.0], [31.0, 27.5], [35.8, 21.2], [36.5, 16.4], [35.1, 10.8], [31.6, 3.9], [28.2, 0]] }
-    ]
-  }
 };
 
 // ---- 俯瞰（華南）----
@@ -93,24 +85,12 @@ const seas = [
 ];
 
 // ---- 作戦（韶関 80×80 km）----
-const L = (a, b) => P(lc, a, b), LL = pts => PP(lc, pts);
-const roads = [
-  ['京広幹線', [[5, 80], [16, 70], [27, 61], [33, 53], [38, 46], [39, 38], [40, 30], [40, 18], [40, 8], [38, 0]], [33.5, 20]],
-  ['仁化への道', [[80, 74], [70, 68], [62, 64], [54, 52], [46, 48], [38, 46]], [69, 69.5]],
-  ['', [[38, 46], [45, 42], [52, 39], [46, 34], [40, 30]], null],
-  ['', [[22, 60], [27, 55], [32, 50], [38, 46]], null]
-];
-const sites = [
-  ['A', '本営（樟市）', 40, 17],
-  ['B', '韶関市街・主橋', 38, 46],
-  ['C', '周田の浅瀬', 62, 64],
-  ['D', '桂頭橋', 22, 60],
-  ['E', '大塘丘陵', 52, 39],
-  ['F', '馬壩（補給）', 40, 30],
-  ['G', '犁市前哨', 27, 61],
-  ['H', '水江の渡し', 51, 55]
-];
-
+const OJ = JSON.parse(fs.readFileSync(path.resolve(process.argv[5]), 'utf8'));
+const sites = Object.entries(OJ.sites).map(([id, values])=>[id,...values]);
+const site = p => typeof p==='string' ? OJ.sites[p].slice(1) : p;
+for (const b of [...lc.opBridgeSites, ...lc.fords]) {
+  if (OJ.sites[b.id] && String(site(b.id))!==String(b.at||[b.x,b.y])) throw Error('盤と拠点が不一致 '+b.id);
+}
 const ovSlides = [], opSlides = [];
 let OV_JSON = null, OP_GROUPS = null;
 
@@ -149,45 +129,82 @@ const UNIT_SIZE = {
 const unitR = n => UNIT_R[UNIT_SIZE[n] || '旅団'];
 
 const mapOpItem = it => {
-  if (it.type === 'arrow') return { ...it, kind: it.team === 'e' ? 'enemy' : it.kind, back: it.kind === 'back', pts: LL(it.pts), r: unitR(it.name) };
-  if (it.at) return { ...it, at: L(...it.at), ...(it.type === 'unit' ? { r: unitR(it.name) } : {}) };
+  if (it.type === 'arrow') return { ...it, kind: it.team === 'e' ? 'enemy' : it.kind, back: it.kind === 'back', pts: it.pts.map(site), r: unitR(it.name) };
+  if (it.at) return { ...it, at: site(it.at), ...(it.type === 'unit' ? { r: unitR(it.name) } : {}) };
   return it;
 };
 
-if (process.argv[5]) {
-  const OJ = JSON.parse(fs.readFileSync(path.resolve(process.argv[5]), 'utf8'));
+{
   OP_GROUPS = OJ.groups || null;
   for (const s of OJ.slides) {
-    opSlides.push({ ...s, items: (s.items || []).map(mapOpItem), ...(s.lines ? { lines: s.lines.map(l => LL(l)) } : {}) });
+    opSlides.push({ ...s, items: (s.items || []).map(mapOpItem), ...(s.lines ? { lines: s.lines.map(l => l.map(site)) } : {}) });
   }
   if (process.argv[6]) {
     const MJ = JSON.parse(fs.readFileSync(path.resolve(process.argv[6]), 'utf8')), n = OJ.slides.length;
     OP_GROUPS = [...(OP_GROUPS || []), { ...MJ.group, mid: true, subs: MJ.slides.map((_, i) => n + i) }];
     for (const s of MJ.slides) {
-      opSlides.push({ ...s, mid: true, items: (s.items || []).map(mapOpItem), ...(s.lines ? { lines: s.lines.map(l => LL(l)) } : {}) });
+      opSlides.push({ ...s, mid: true, items: (s.items || []).map(mapOpItem), ...(s.lines ? { lines: s.lines.map(l => l.map(site)) } : {}) });
     }
   }
 }
 
-// 前線を km 座標へ変換し、Chaikin 3回でなめらかにする（両端は固定）
-{
-  const ch = (P, closed) => {
-    let Q = P;
-    for (let n = 0; n < 3; n++) {
-      const R = closed ? [] : [Q[0]], m = closed ? Q.length : Q.length - 1;
-      for (let i = 0; i < m; i++) {
-        const a = Q[i], b = Q[(i + 1) % Q.length];
-        R.push([a[0] * .75 + b[0] * .25, a[1] * .75 + b[1] * .25], [a[0] * .25 + b[0] * .75, a[1] * .25 + b[1] * .75]);
-      }
-      if (!closed) R.push(Q[Q.length - 1]);
-      Q = R;
-    }
-    return Q;
-  };
-  for (const s of opSlides) {
-    if (s.front) s.frontLine = ch(LL(s.front), false);
-    if (s.lines) s.lines = s.lines.map(l => ch(l, false));
+// 川筋を等距離で取り直し、蛇行を平均してから左岸側（地球側）へ 1 km。
+const dist = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1]);
+const mix = (a,b,t) => a.map((v,i)=>v+(b[i]-v)*t);
+function sample(points, step) {
+  const out = [points[0]];
+  let left = step;
+  for (let i=1;i<points.length;i++) {
+    const a=points[i-1], b=points[i], len=dist(a,b);
+    for (;left<len;left+=step) out.push(mix(a,b,left/len));
+    left-=len;
   }
+  return [...out,points.at(-1)];
+}
+function smooth(points) {
+  for (let k=0;k<3;k++) {
+    const out=[points[0]];
+    for (let i=1;i<points.length;i++) out.push(mix(points[i-1],points[i],.25),mix(points[i-1],points[i],.75));
+    points=[...out,points.at(-1)];
+  }
+  return points;
+}
+function riverFront(s) {
+  const river = id => lc.water.rivers.find(r=>r.id===id).points;
+  const path=sample([...river('zhenjiang'),...river('wujiang').slice(0,-1).reverse()],.25);
+  const mean=path.map((_,i)=>{
+    const part=path.slice(Math.max(0,i-13),i+14);
+    return [0,1].map(j=>part.reduce((v,p)=>v+p[j],0)/part.length);
+  });
+  let line=sample(mean,2.5).map(([x,y],i,P)=>{
+    const a=P[Math.max(0,i-1)], b=P[Math.min(P.length-1,i+1)], len=dist(a,b);
+    return [x-(b[1]-a[1])/len,y+(b[0]-a[0])/len];
+  });
+  line[0][0]=lc.w;
+  line.at(-1)[1]=lc.h;
+  // G の収容前と H の差し込みだけ。川上の最近点を中心に、部隊を収める半円で置換。
+  const outpost=s.items.find(it=>it.type==='unit' && it.name==='犁市前哨');
+  const unit=s.mid ? s.items.find(it=>it.name==='敵渡河部隊（H橋頭堡）') :
+    outpost && dist(outpost.at,site('G'))<1 ? outpost : null;
+  if (unit) {
+    const q=site(s.mid?'H':'G'), dense=sample(line,.1);
+    const c=dense.reduce((a,b)=>dist(a,q)<dist(b,q)?a:b);
+    const radius=Math.max(5.5,dist(c,unit.at)+unit.r*1.155+2);
+    const start=dense.findIndex(p=>dist(p,c)<radius), end=dense.findLastIndex(p=>dist(p,c)<radius);
+    const angle=p=>Math.atan2(p[1]-c[1],p[0]-c[0]);
+    const a=angle(dense[start]), sign=s.mid?-1:1;
+    const span=((angle(dense[end])-a)*sign+2*Math.PI)%(2*Math.PI);
+    const arc=Array.from({length:10},(_,i)=>{
+      const t=a+sign*span*i/9;
+      return [c[0]+radius*Math.cos(t),c[1]+radius*Math.sin(t)];
+    });
+    line=sample([...dense.slice(0,start),...arc,...dense.slice(end+1)],2);
+  }
+  return smooth(line);
+}
+for (const s of opSlides) {
+  s.frontLine=riverFront(s);
+  if (s.lines) s.lines=s.lines.map(smooth);
 }
 
 // ▲の下とそのまわりは、必ずその部隊の陣営の色にする（前線から ▲の大きさ＋1.2 km 自分の側へ離す）
@@ -225,7 +242,7 @@ if (process.argv[5]) {
   for (const s of opSlides) {
     for (const it of s.items || []) {
       if (it.type === 'unit') it.at = fix(s, it.at, it.team, it.r || unitR(it.name));
-      else if (it.type === 'arrow' && it.kind !== 'enemy' && it.kind !== 'back') {
+      else if (it.type === 'arrow' && it.kind !== 'enemy') {
         const n = it.pts.length;
         it.pts[n - 1] = fix(s, it.pts[n - 1], it.team, it.r || unitR(it.name));
       }
@@ -233,18 +250,18 @@ if (process.argv[5]) {
   }
 }
 
-// 名前のある地球側の部隊の矢印は、前の枚でその部隊がいた所から始める（ただし midop の差し込み枚は予定の最終枚から引き継がない）
+// 名前のある地球側の部隊の矢印は、前の枚でその部隊がいた所から始める（差し込みも含む）
 {
   const last = {};
   for (const s of opSlides) {
-    if (s.mid) continue;
     for (const it of s.items || []) {
       if (it.type === 'arrow' && it.name && it.kind !== 'enemy' && !it.fromUnit && last[it.name]) {
         it.pts = [last[it.name], ...it.pts.slice(1)];
       }
     }
+    const moving = new Set(s.items.filter(it=>it.type==='arrow' && it.team!=='e').map(it=>it.name));
     for (const it of s.items || []) {
-      if (it.type === 'unit' && it.name) last[it.name] = it.at;
+      if (it.type === 'unit' && it.name && !moving.has(it.name)) last[it.name] = it.at;
       if (it.type === 'arrow' && it.name && it.kind !== 'enemy') last[it.name] = it.pts[it.pts.length - 1];
     }
   }
@@ -253,34 +270,96 @@ if (process.argv[5]) {
 // 移動の線: 先の▲の向きに最後の区間をそろえて（線が▲の底辺の真ん中から入る）、細く・なめらかにする
 {
   const snap = f => { const a = Math.round(Math.atan2(f[1], f[0]) / (Math.PI / 4)) * (Math.PI / 4); return [Math.cos(a), Math.sin(a)]; };
-  const ch = P => {
-    let Q = P;
-    for (let n = 0; n < 3; n++) {
-      const R = [Q[0]];
-      for (let i = 0; i < Q.length - 1; i++) {
-        const a = Q[i], b = Q[i + 1];
-        R.push([a[0] * .75 + b[0] * .25, a[1] * .75 + b[1] * .25], [a[0] * .25 + b[0] * .75, a[1] * .25 + b[1] * .75]);
-      }
-      R.push(Q[Q.length - 1]);
-      Q = R;
-    }
-    return Q;
-  };
   for (const s of opSlides) {
     for (const it of s.items || []) {
       if (it.type !== 'arrow') continue;
       let P = it.pts.map(p => [...p]);
-      if (it.kind !== 'enemy' && it.kind !== 'back' && it.face) {
+      if (it.kind !== 'enemy' && it.face) {
         const f = snap(it.face), E = P[P.length - 1], S0 = P[0], L = Math.min(5.5, Math.hypot(E[0] - S0[0], E[1] - S0[1]) * .6);
-        // 終点から L km 以内の途中の点は外し、向きに沿った手前の点を足す
-        P = P.filter((q, i) => i === 0 || i === P.length - 1 || Math.hypot(q[0] - E[0], q[1] - E[1]) > L * 1.6);
-        P.splice(P.length - 1, 0, [E[0] - f[0] * L, E[1] - f[1] * L]);
+        // 直線部は丸めず、接線をそろえた曲線をその手前まで描く。
+        const behind = l => [E[0]-f[0]*l,E[1]-f[1]*l];
+        const via = P.slice(1,-1).filter(q=>dist(q,E)>L+3);
+        const lead = Math.min(2,L*.45,dist(S0,E)*.2);
+        P = [...smooth([S0,...via,behind(L+lead),behind(L)]),E];
         it.face = f;
+      } else if (P.length>2) {
+        P = [...smooth([...P.slice(0,-1),mix(P.at(-2),P.at(-1),.5)]),P.at(-1)];
       }
-      it.pts = P.length > 2 ? ch(P) : P;
+      it.pts = P;
       it.w = it.w === 'main' ? 'sub' : undefined;
     }
   }
+}
+
+// 描画後の SVG を検査。▲の外接円と余白、現行の移動線と底辺、前線の端・折れを測る。
+function inspectMap(s) {
+  const svg=document.querySelector('#briefingView .br-svg');
+  const [enemy,friend]=svg.querySelectorAll('.br-front-fill path');
+  const pts=p=>p.getAttribute('d').slice(1).replace(/Z$/,'').split('L').map(v=>v.split(',').map(Number));
+  const shapes=[...svg.querySelectorAll('.br-layer .br-new path')];
+  const units=shapes.filter(p=>p.hasAttribute('stroke') && p.getAttribute('fill').startsWith('rgba') && pts(p).length===3);
+  const front=svg.querySelector('.br-front-lines g path');
+  const boundary=pts(front);
+  for (const id of ['B','B2','D']) {
+    if (!svg.querySelector('[data-bridge="'+id+'"]')) throw Error('橋が不足 '+id);
+  }
+  const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  const outside=([x,y])=>x<0||x>80||y>0||y< -80;
+  const report={code:s.code,fronts:svg.querySelectorAll('.br-front-lines > g').length,triangles:units.length,triangleErrors:0,arrows:0,arrowErrors:0,frontErrors:0,maxTurn:0,overlap:[]};
+  const bases=[];
+  for (const u of units) {
+    const [tip,a,b]=pts(u), base=mid(a,b);
+    const c=[(tip[0]+a[0]+b[0])/3,(tip[1]+a[1]+b[1])/3];
+    const side=u.getAttribute('stroke')==='#ff8f7e'?enemy:friend;
+    const r=distance(a,b)/2*1.155+1.2-0.01; // 配置の 0.01 km 丸めを許容
+    bases.push({base,c});
+    if (!side.isPointInFill(new DOMPoint(...c)) || c[0]<r || c[0]>80-r || -c[1]<r || -c[1]>80-r ||
+        boundary.slice(1).some(([x,y],i)=>{
+          const [u,v]=boundary[i], dx=x-u,dy=y-v;
+          const t=Math.min(1,Math.max(0,((c[0]-u)*dx+(c[1]-v)*dy)/(dx*dx+dy*dy)));
+          return distance(c,[u+dx*t,v+dy*t])<r;
+        })) report.triangleErrors++;
+  }
+  const arrows=s.items.filter(it=>it.type==='arrow');
+  const paths=shapes.filter(p=>p.getAttribute('stroke-linecap')==='butt');
+  const expected = new Set(s.items.filter(it=>it.type==='unit'||(it.type==='arrow'&&it.team!=='e')).map(it=>it.name));
+  if (units.length!==expected.size || paths.length!==arrows.length) throw Error('描画数が不一致 '+s.code);
+  for (const [i,path] of paths.entries()) {
+    report.arrows++;
+    const P=pts(path), a=P.at(-2), b=P.at(-1);
+    let bad=P.some(outside);
+    if (arrows[i].team!=='e') {
+      const hit=bases.find(({c})=>distance(c,b)<.01);
+      const straight=Math.min(5.5,distance(P[0],b)*.6);
+      bad ||= distance(a,b)<straight-.01;
+      bad ||= !hit || Math.abs(distance(a,hit.base)+distance(hit.base,b)-distance(a,b))>.0001;
+    } else {
+      const head=pts(path.nextElementSibling);
+      bad ||= head.some(outside) || head.some(q=>!enemy.isPointInFill(new DOMPoint(...q)));
+    }
+    if (bad) report.arrowErrors++;
+  }
+  for (const path of svg.querySelectorAll('.br-front-lines > g > path:first-child')) {
+    const P=pts(path);
+    if (P.some(outside) || (path===front && (P[0][0]!==80 || P.at(-1)[1]!==-80))) report.frontErrors++;
+    for(let i=2;i<P.length;i++) {
+      const [a,b,c]=P.slice(i-2,i+1);
+      const angle=Math.atan2(c[1]-b[1],c[0]-b[0])-Math.atan2(b[1]-a[1],b[0]-a[0]);
+      const turn=Math.acos(Math.cos(angle))*180/Math.PI;
+      report.maxTurn=Math.max(report.maxTurn,turn);
+      if(turn>15) report.frontErrors++;
+    }
+  }
+  const texts=[...svg.querySelectorAll('text')].filter(t=>t.getBoundingClientRect().width);
+  texts.forEach((t,i)=>{
+    const a=t.getBoundingClientRect();
+    for(const other of texts.slice(i+1)){
+      const b=other.getBoundingClientRect();
+      if(a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom) report.overlap.push([t.textContent,other.textContent]);
+    }
+  });
+  return report;
 }
 
 (async () => {
@@ -288,14 +367,15 @@ if (process.argv[5]) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error));
+  await page.route('https://**/*', route=>route.abort());
   await page.goto('file://' + path.join(OUT, 'index-x.html'));
   await page.waitForTimeout(1500);
 
-  await page.evaluate(({ geo, ovSlides, opSlides, opGroups, cities, mountains, seas, roads, sites, O, lcSize }) => {
+  await page.evaluate(({ geo, ovSlides, opSlides, opGroups, cities, mountains, seas, sites, O, lcSize }) => {
     const NS = 'http://www.w3.org/2000/svg';
     const el = (t, a, p) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); p && p.appendChild(e); return e; };
     const d = pts => 'M' + pts.map(([x, y]) => x + ',' + (-y)).join('L');
-    window.__geo = { geo, cities, mountains, seas, roads, el, d };
+    window.__geo = { geo, cities, mountains, seas, el, d };
     const board = (w, h) => ({ meta: { widthKm: w, heightKm: h }, display: { board: [[0, 0], [w, 0], [w, h], [0, h]] } });
     window.WOS_TERRAIN.__ov = board(O.w, O.h);
     window.WOS_TERRAIN.__op = { ...board(lcSize.w, lcSize.h), sites: sites.map(([id, name, x, y]) => ({ id, name, x, y })) };
@@ -316,9 +396,9 @@ if (process.argv[5]) {
         map: {
           viewBox: [-2, -lcSize.h, lcSize.w + 2, lcSize.h], roads: [],
           labels: [
-            { text: '武江', at: [16.5, 69], color: '#5f8fae' },
-            { text: '湞江', at: [66, 61.5], color: '#5f8fae' },
-            { text: '北江', at: [25, 24], color: '#5f8fae' },
+            { text: '武江', at: [14, 67], color: '#5f8fae' },
+            { text: '湞江', at: [70, 61.5], color: '#5f8fae' },
+            { text: '北江', at: [25, 22], color: '#5f8fae' },
             { text: '衡陽・長沙へ', at: [0.5, 76], color: '#8a96a3', size: 1.2 },
             { text: '贛州へ', at: [71, 77], color: '#8a96a3', size: 1.2 },
             { text: '広州へ（約200km）', at: [42, 2.5], color: '#8a96a3', size: 1.2 }
@@ -332,52 +412,42 @@ if (process.argv[5]) {
     cities: cities.map(([n, a, b]) => [n, ...O(a, b)]),
     mountains: mountains.map(([n, pts, at]) => [n, OL(pts), O(...at)]),
     seas,
-    roads,
     sites,
     O: { w: ov.w, h: ov.h },
     lcSize: { w: lc.w, h: lc.h }
   });
 
   await page.evaluate(() => {
-    const { geo, cities, mountains, seas, roads, el, d } = window.__geo;
+    const { geo, cities, mountains, seas, el, d } = window.__geo;
     const st = document.createElement('style');
     st.id = 'x-noanim';
     st.textContent = '#briefingView .br-new{animation:none!important}';
     document.head.appendChild(st);
-
-    // 作戦の地図の下地（市街地・増水した川・道路）をゲームの陣営色と前線の前後に置く
-    window.__addOpBase = () => {
-      const svg = document.querySelector('#briefingView .br-svg');
-      const fill = svg.querySelector('.br-front-fill'), lines = svg.querySelector('.br-front-lines');
-      const urban = el('path', { d: geo.lc.urban.map(r => d(r) + 'Z').join(''), 'fill-rule': 'evenodd', fill: 'rgba(200,200,200,.24)', 'clip-path': 'url(#br-front-board)' });
-      svg.insertBefore(urban, fill);
-      const waterAndRoads = el('g', { class: 'x-water-roads' });
-      svg.insertBefore(waterAndRoads, lines);
-      for (const r of geo.lc.lakes) el('path', { d: d(r) + 'Z', fill: '#0b2a44', stroke: '#5fa4c4', 'stroke-width': .15 }, waterAndRoads);
-      for (const r of geo.lc.rivers) el('path', { d: d(r.pts), fill: 'none', stroke: '#5fa4c4', 'stroke-width': r.w, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, waterAndRoads);
-      for (const [n, pts, at] of roads) {
-        el('path', { d: d(pts), fill: 'none', stroke: n ? '#a99d82' : '#6f6858', 'stroke-width': n ? .32 : .22, 'stroke-linejoin': 'round' }, waterAndRoads);
-        if (at) {
-          const t = el('text', { x: at[0], y: -at[1], fill: '#c9bc9a', class: 'br-lbl' }, waterAndRoads);
-          t.style.fontSize = '1.15px';
-          t.textContent = n;
-        }
-      }
-      el('g', { class: 'x-op-extra' }, svg);
-    };
 
     // 東西横断の前線の塗りつぶし（北＝敵赤、南＝地球水色）を補正し、爆破・仮橋マークを描く
     window.__decorateOp = s => {
       const svg = document.querySelector('#briefingView .br-svg');
       const fill = svg.querySelector('.br-front-fill');
       if (fill && s.frontLine && s.frontLine.length > 1) {
-        // frontLine は東(x=80)→西(x=0)。北(y=80)が敵、南(y=0)が地球
+        // 湞江の東端から武江の北端まで。同じ境界を両方の面で共有する。
         const fl = s.frontLine;
-        const friendPoly = [...fl, [0, fl[fl.length - 1][1]], [0, 0], [80, 0]];
-        const enemyPoly = [...fl, [0, 80], [80, 80]];
+        const friendPoly = [...fl,[0,80],[0,0],[80,0]];
+        const enemyPoly = [...fl,[80,80]];
         fill.replaceChildren();
         el('path', { d: d(enemyPoly) + 'Z', fill: 'rgba(255,112,96,.16)', 'clip-path': 'url(#br-front-board)' }, fill);
         el('path', { d: d(friendPoly) + 'Z', fill: 'rgba(110,190,255,.14)', 'clip-path': 'url(#br-front-board)' }, fill);
+      }
+      for (const t of svg.querySelectorAll(':scope > text')) {
+        const id=t.textContent.split(' ')[0];
+        const offset={
+          A:[-12,-1], B:s.mid?[-15,-2]:[2,-1], C:[3,1.5], D:[-10,-2], E:[-5,-3.5],
+          F:[1.5,-2], G:[-9,1.8], H:[-12,-2]
+        }[id];
+        if (!offset) continue;
+        const mark=t.previousElementSibling;
+        t.setAttribute('x',+mark.getAttribute('cx')+offset[0]);
+        t.setAttribute('y',+mark.getAttribute('cy')-offset[1]);
+        if (id==='H') mark.style.display=t.style.display=s.mid?'':'none';
       }
       const extra = svg.querySelector('.x-op-extra');
       if (extra) {
@@ -442,11 +512,18 @@ if (process.argv[5]) {
   const OV_GROUPS = OV_JSON ? OV_JSON.groups : [{ subs: [0] }];
   await page.evaluate(([n, m]) => { window.__ovCount = n; window.__opN = m; }, [OV_GROUPS.length, OP_GROUPS ? OP_GROUPS.length : opSlides.length]);
 
+  const audit = [];
   const shoot = async (which, opId, slides, prefix) => {
     await page.evaluate(({ id, which }) => {
       __p.open(id);
-      if (which === 'op') window.__addOpBase();
+
     }, { id: opId, which });
+    if (which === 'op') {
+      await page.evaluate(drawBoard, { board:lc, labels:[['京広幹線',20,65],['仁化への道',55,70]],
+        // 盤の settlements が空の間は設計図 §0 の町中心を補う。拠点記号とは別。
+        towns:lc.settlements.length ? [] : [{x:37.5,y:46.4},{x:20.7,y:61.3},{x:60.5,y:63.9}] });
+      await page.evaluate(()=>window.__geo.el('g',{class:'x-op-extra'},document.querySelector('#briefingView .br-svg')));
+    }
     const GR = which === 'ov' ? OV_GROUPS : OP_GROUPS;
     const frames = GR ? GR.flatMap((g, gi) => g.subs.map((i, k) => ({ i, gi, k }))) : slides.map((s, i) => ({ i }));
     for (const fr of frames) {
@@ -554,6 +631,7 @@ if (process.argv[5]) {
         }, { i, s: slides[i], slides, grp, fr, groups: GR });
       }
       await page.waitForTimeout(150);
+      if (which==='op') audit.push(await page.evaluate(inspectMap,slides[i]));
       const name = grp
         ? (grp.subs.length > 1 ? `frames/${prefix}${String(fr.gi + 1).padStart(2, '0')}-${fr.k + 1}.png` : `${prefix}${String(fr.gi + 1).padStart(2, '0')}.png`)
         : `${prefix}${String(i + 1).padStart(2, '0')}.png`;
@@ -566,8 +644,57 @@ if (process.argv[5]) {
   await browser.close();
   if (pageErrors.length) throw new AggregateError(pageErrors, '撮影中にページ例外');
 
+  fs.writeFileSync(path.join(OUT,'audit.json'),JSON.stringify(audit,null,2));
+  console.table(audit);
+  if (audit.some(r=>r.triangleErrors || r.arrowErrors || r.frontErrors || r.overlap.length))
+    throw Error('作戦図の検査に失敗');
+
   // 動く枚（俯瞰2、作戦段階1）を GIF に。1段階2.2秒、最後は4秒止める。Python の Pillow で組む
-  const PY = "import glob,sys\nfrom collections import Counter\nfrom PIL import Image\nout,fr=sys.argv[1],sys.argv[2]\ngroups={}\nfor f in sorted(glob.glob(fr+'/[ab]-*-*.png')):\n    groups.setdefault(f.split('/')[-1].rsplit('-',1)[0],[]).append(f)\nif not groups: sys.exit(0)\nrgb={f:Image.open(f).convert('RGB').resize((1280,720),Image.LANCZOS) for fs in groups.values() for f in fs}\ncnt=Counter()\nfor im in rgb.values(): cnt.update({c:n for n,c in im.getcolors(1<<24)})\ntop=[c for c,n in cnt.most_common(230)]\nsheet=Image.new('RGB',(1280,720*len(rgb)))\nfor i,im in enumerate(rgb.values()): sheet.paste(im,(0,720*i))\nrest=sheet.quantize(colors=25,method=1).getpalette()[:25*3]\npal=[v for c in top for v in c]+rest\npal+=[0]*(768-len(pal))\npi=Image.new('P',(1,1));pi.putpalette(pal)\nimport numpy as np\nkey=lambda a:(a[...,0].astype(np.int64)<<16)|(a[...,1].astype(np.int64)<<8)|a[...,2]\npk=key(np.array(pal[:768],dtype=np.int64).reshape(-1,3)[:255])\ndef exact(im):\n    q=np.array(im.quantize(palette=pi,dither=0),dtype=np.uint8)\n    k=key(np.array(im))\n    order=np.argsort(pk);pos=np.searchsorted(pk[order],k);pos=np.clip(pos,0,len(pk)-1);hit=pk[order][pos]==k\n    q[hit]=order[pos][hit]\n    o=Image.fromarray(q,'P');o.putpalette(pal);return o\nfor name,fs in groups.items():\n    ims=[exact(rgb[f]) for f in fs]\n    d=[2200]*len(ims);d[-1]=4000\n    ims[0].save(out+'/'+name+'.gif',save_all=True,append_images=ims[1:],duration=d,loop=0,optimize=False)";
+  const PY = `import glob,sys
+from collections import Counter
+from PIL import Image
+out,fr=sys.argv[1],sys.argv[2]
+groups={}
+for f in sorted(glob.glob(fr+'/[ab]-*-*.png')):
+    groups.setdefault(f.split('/')[-1].rsplit('-',1)[0],[]).append(f)
+for prefix in 'ab':
+    still=glob.glob(out+'/'+prefix+'-??.png')
+    frames=glob.glob(fr+'/'+prefix+'-*-*.png')
+    groups[prefix+'-all']=sorted(still+frames,key=lambda f:f.split('/')[-1])
+rgb={f:Image.open(f).convert('RGB') for fs in groups.values() for f in fs}
+cnt=Counter()
+for im in rgb.values(): cnt.update({c:n for n,c in im.getcolors(1<<24)})
+top=[c for c,n in cnt.most_common(190)]
+sheet=Image.new('RGB',(1600,900*len(rgb)))
+for i,im in enumerate(rgb.values()): sheet.paste(im,(0,900*i))
+rest=sheet.quantize(colors=65,method=1).getpalette()[:65*3]
+pal=[v for c in top for v in c]+rest
+pal+=[0]*(768-len(pal))
+pi=Image.new('P',(1,1));pi.putpalette(pal)
+import numpy as np
+key=lambda a:(a[...,0].astype(np.int64)<<16)|(a[...,1].astype(np.int64)<<8)|a[...,2]
+pk=key(np.array(pal[:768],dtype=np.int64).reshape(-1,3)[:255])
+def exact(im):
+    q=np.array(im.quantize(palette=pi,dither=0),dtype=np.uint8)
+    k=key(np.array(im))
+    order=np.argsort(pk);pos=np.searchsorted(pk[order],k);pos=np.clip(pos,0,len(pk)-1);hit=pk[order][pos]==k
+    q[hit]=order[pos][hit]
+    o=Image.fromarray(q,'P');o.putpalette(pal);return o
+for name,fs in groups.items():
+    ims=[exact(rgb[f]) for f in fs]
+    d=[2200]*len(ims);d[-1]=4000
+    ims[0].save(out+'/'+name+'.gif',save_all=True,append_images=ims[1:],duration=d,loop=0,optimize=False)
+    # 各コマで多い面色を、保存後の GIF を開き直して照合
+    with Image.open(out+'/'+name+'.gif') as gif:
+        assert gif.n_frames==len(fs)
+        for i,f in enumerate(fs):
+            gif.seek(i)
+            src=np.array(rgb[f])
+            dst=np.array(gif.convert('RGB'))
+            colors=[c for n,c in sorted(rgb[f].getcolors(1<<24),reverse=True)[:12]]
+            mask=np.isin(key(src),key(np.array(colors)))
+            assert np.array_equal(src[mask],dst[mask]),(name,i)
+`;
   require('child_process').execFileSync('python3', ['-c', PY, OUT, path.join(OUT, 'frames')]);
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });
