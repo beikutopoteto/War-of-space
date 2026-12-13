@@ -316,6 +316,32 @@ fitFront(opSlides,terrainBoard,terrainId);
     O: { w: ov.w, h: ov.h }
   });
 
+  // WOS_EXPORT=<出力先.js> では、撮影と同じ座標補正後のデータを保存する。
+  if (process.env.WOS_EXPORT) {
+    const [ovBrief, out] = await page.evaluate(() =>
+      ['__ov', '__op'].map(id => __p.OPS.find(o => o.id === id).briefing));
+    await browser.close();
+    if (pageErrors.length) throw new AggregateError(pageErrors, '書き出し中にページ例外');
+    out.scaleLabel = '大きさ＝規模（中隊・大隊・連隊）';
+    out.map.detailed=true;
+    out.map.roads = terrainBoard.roads.map(r => r.id);
+    for (const l of out.map.labels) if (l.at[1] < 0) l.offboard = true;
+    out.slides = out.slides.map(({ front, ...s }) => s);
+    out.overview = {
+      en: ovBrief.en, command: ovBrief.command, file: ovBrief.file,
+      theater: 'EGYPT — IRAN　約3,600 × 3,100 km', dateRange: 'A.E.45.09.03–09.08',
+      totalDays: 5.5, days: Array.from({length: 6}, (_, i) => ['09.0' + (i + 3), i]),
+      mapId: 'mideast', viewBox: ovBrief.map.viewBox, groups: OV_GROUPS,
+      slides: ovBrief.slides.map(({ arrows, labels, drops, mapUnits, ...s }) => s)
+    };
+    fs.writeFileSync(path.resolve(process.env.WOS_EXPORT),
+      '/* 第二章 第1節「ホルムズ撤退」の作戦説明。tools/maps/briefing-sample-kuwait.cjs の WOS_EXPORT で作成。 */\n' +
+      'window.WOS_BRIEFING_DATA=window.WOS_BRIEFING_DATA||{};\n' +
+      'window.WOS_BRIEFING_DATA.gulfWar3=' + JSON.stringify(out) + ';\n');
+    console.log('wrote', process.env.WOS_EXPORT);
+    return;
+  }
+
   await page.evaluate(() => {
     const { geo, cities, mountains, el, d } = window.__geo;
     const st = document.createElement('style');

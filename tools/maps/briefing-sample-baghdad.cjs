@@ -398,6 +398,9 @@ fitFront(opSlides,terrainBoard,terrainId);
       overview:{en:'MIDDLE EAST FRONT',command:'EARTH FEDERATION / MIDDLE EAST COMMAND',file:'OV-2-02',theater:'EGYPT — IRAN　約3,600 × 3,100 km',
         dateRange:'A.E.45.09.03–09.24',totalDays:21,days,mapId:'mideast',viewBox:[0,-ov.h,ov.w,ov.h],groups:OV_JSON?.groups||null,slides:got.ov.slides}};
     delete out.map.roads;
+    out.map.detailed=true;
+    out.map.roadLabels=roadLabels;
+    if(pageErrors.length) throw new AggregateError(pageErrors,'書き出し中にページ例外');
     // 経度・緯度のままの元の項目は、items・frontLine・pocketLine に直してあるので外す
     out.overview.slides=out.overview.slides.map(({arrows,labels,drops,mapUnits,...x})=>x);
     out.slides=out.slides.map(({front,pocket,ring,...x})=>x);
@@ -406,7 +409,7 @@ fitFront(opSlides,terrainBoard,terrainId);
     if(mi>=0){const {mid,subs,...g}=out.groups[mi],first=subs[0];
       out.midop={duration:1800,groups:[{...g,subs:subs.map(i=>i-first)}],slides:out.slides.slice(first,first+subs.length)};
       out.slides=out.slides.slice(0,first);out.groups=out.groups.filter((_,k)=>k!==mi);}
-    fs.writeFileSync(path.resolve(process.env.WOS_EXPORT),'/* 第二章第2節「オペレーション・メソポタミア」の作戦説明（俯瞰＋作戦＋作戦中の命令 midop）。tools/maps/briefing-sample-baghdad.cjs を WOS_EXPORT つきで動かして作る（見本帳 版49 の B改2）。 */\nwindow.WOS_BRIEFING_DATA=window.WOS_BRIEFING_DATA||{};\nwindow.WOS_BRIEFING_DATA.mesopotamia='+JSON.stringify(out)+';\n');
+    fs.writeFileSync(path.resolve(process.env.WOS_EXPORT),'/* 第二章第2節「オペレーション・メソポタミア」の作戦説明（俯瞰＋作戦＋作戦中の命令 midop）。tools/maps/briefing-sample-baghdad.cjs を WOS_EXPORT つきで動かして作る。 */\nwindow.WOS_BRIEFING_DATA=window.WOS_BRIEFING_DATA||{};\nwindow.WOS_BRIEFING_DATA.mesopotamia='+JSON.stringify(out)+';\n');
     console.log('wrote',process.env.WOS_EXPORT);await browser.close();return;
   }
 

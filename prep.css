@@ -692,6 +692,46 @@ body.inmenu .hud,body.inmenu #labels,body.inmenu #cursorAlt,body.inmenu #talk,bo
   #briefingView .br-foot{flex-wrap:wrap}
 }
 
+/* 見本で承認済みの地名の縁取り。 */
+:is(#briefingView .x-base,#briefingView .br-ov-base,.br-contrast .br-svg) text {
+  paint-order:stroke;stroke:#020710;stroke-linejoin:round;stroke-width:.42em !important;
+}
+:is(#briefingView .x-base,#briefingView .br-ov-base,.br-contrast .br-svg) text[fill="#e9eef3"] { fill:#fff }
+:is(#briefingView .x-base,#briefingView .br-ov-base,.br-contrast .br-svg) text[fill="#5f8fae"] { fill:#98cde9 }
+:is(#briefingView .x-base,#briefingView .br-ov-base,.br-contrast .br-svg) text[fill="#bda57e"], :is(#briefingView .x-base,#briefingView .br-ov-base,.br-contrast .br-svg) text[fill="#c9bc9a"] { fill:#efdab0 }
+:is(#briefingView .x-base,#briefingView .br-ov-base,.br-contrast .br-svg) text[fill="#ff8f7e"] { fill:#ffafa1 }
+:is(#briefingView .x-base,#briefingView .br-ov-base,.br-contrast .br-svg) text[fill="#8bdfff"] { fill:#b2edff }
+:is(#briefingView .x-base,#briefingView .br-ov-base,.br-contrast .br-svg) text[fill="#8fe8c0"] { fill:#affada }
+
+/* 俯瞰・作戦とも、段階は2段、凡例・台詞は2行分の場所を取る。 */
+@media (min-width:821px){
+  #menu .scr[data-s="briefing"]:not([hidden]),#briefingView{grid-template-columns:minmax(0,1fr)}
+  #menu .scr[data-s="briefing"]:not([hidden]){grid-template-rows:50px minmax(0,1fr)}
+  #briefingView{grid-template-rows:21px auto minmax(0,1fr) auto}
+  #briefingView .br-phases{grid-auto-rows:54px;grid-template-columns:repeat(var(--n,6),minmax(0,1fr))}
+  #briefingView .br-ph{padding:4px 8px}
+  #briefingView .br-main{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+  #briefingView .br-mapbox{grid-template-rows:20px minmax(0,1fr) 56px}
+  #briefingView .br-legend{display:flex;flex-wrap:wrap;gap:2px 14px;line-height:1.4;align-content:center}
+  #briefingView .br-legend span{white-space:nowrap}
+  #briefingView .br-count{min-width:68px}
+  #briefingView .br-timeline{overflow:clip;overflow-clip-margin:16px}
+  #briefingView .br-say{height:70px;box-sizing:border-box;align-content:center}
+  #briefingView .br-side{padding:8px 14px;gap:5px;grid-template-columns:minmax(0,1fr)}
+  #briefingView .br-title{gap:6px;margin-top:3px}
+  #briefingView .br-sec p,#briefingView .br-sec li{line-height:1.42;margin-top:3px}
+  #briefingView .x-steps{gap:3px}
+  #briefingView .x-steps li{padding:3px 8px}
+  #briefingView .br-unitrow{padding:1px 0;gap:5px;line-height:1.4}
+  #briefingView .br-unitrow div span{display:inline;margin-left:.6em}
+}
+#briefingView :is(.br-side,.br-say,.br-legend){
+  overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;
+}
+#briefingView :is(.br-side,.br-say,.br-legend)::-webkit-scrollbar{width:5px;height:5px}
+#briefingView :is(.br-side,.br-say,.br-legend)::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+#briefingView :is(.br-side,.br-say,.br-legend)::-webkit-scrollbar-track{background:transparent}
+
 /* 技術ツリー（地上軍）の「地形と移動の倍率」（2026-12-10。前は地上戦の左下の地形タブ） */
 .trhead .tr-terrain-btn{margin-left:auto;align-self:center;border:0;padding:4px 14px;font:12px var(--f-ui);color:var(--ink);background:rgba(127,200,255,.1);cursor:pointer;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}
 .trhead .tr-terrain-btn:hover,.trhead .tr-terrain-btn[aria-expanded="true"]{background:rgba(127,200,255,.24)}
