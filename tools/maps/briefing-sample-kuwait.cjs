@@ -5,7 +5,7 @@
 //     日は A.E.45.09.03 を 0、A.E.45.09.08 を 5 とする。
 //   作戦の JSON（省略時は tools/maps/briefing-data/ch2-s1-operation.json）:
 //     {coords:'km'|'lonlat',slides:[{code,num,title,from,to,aim,units,est,trg,say,force,front,convoy,items}],groups:[...]}
-//     from・to は 06:00 からの分。盤 kuwaitSouth の座標は x=(経度−47.5)×97.55−6, y=(緯度−28.45)×110.9−2。
+//     from・to は 06:00 からの分。経緯度は盤の meta.origin で換算。
 const fs = require('fs');
 const path = require('path');
 
@@ -19,21 +19,10 @@ const OP_PATH = path.resolve(args[3] || path.join(__dirname, 'briefing-data', 'c
 const { chromium } = require(path.join(ROOT, 'node_modules/playwright'));
 fs.mkdirSync(path.join(OUT, 'frames'), { recursive: true });
 
-// prep.js の中の関数を外から呼べる写しと、それを読む index.html の写しを書き出しフォルダに作る
-{
-  let p = fs.readFileSync(path.join(ROOT, 'prep.js'), 'utf8');
-  const i = p.lastIndexOf('})();');
-  p = p.slice(0, i)
-    + "window.__p={OPS,brForceMarkup,open:id=>{sortieOp=id;briefingSlide=0;briefingStage=0;briefingPinned=false;briefingOpId=null;show('briefing');},slide:i=>{briefingSlide=i;updateBriefingSlide();}};\n"
-    + p.slice(i);
-  fs.writeFileSync(path.join(OUT, 'prep-x.js'), p);
-  const h = '<meta charset="utf-8"><base href="file://' + ROOT + '/">'
-    + fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
-      .replace('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', 'node_modules/three/build/three.min.js')
-      .replaceAll('https://cdn.jsdelivr.net/npm/three@0.128.0/', 'node_modules/three/')
-      .replace('<script src="prep.js"></script>', '<script src="file://' + path.join(OUT, 'prep-x.js') + '"></script>');
-  fs.writeFileSync(path.join(OUT, 'index-x.html'), h);
-}
+const {loadBoard,drawBoard,preparePreview,saveAudit}=require('./briefing-board.cjs');
+const {measure,fitFront}=require('./briefing-fit.cjs');
+const terrainId='kuwaitSouth', terrainBoard=loadBoard(terrainId), audit=[];
+preparePreview(OUT,terrainId);
 
 // ---- 俯瞰（エジプト〜イラン、Natural Earth 1:50m）----
 const ov = { lon0: 25, lat0: 14, kx: Math.cos(30 * Math.PI / 180) * 111.32 / 30, ky: 110.57 / 30, w: 118.9, h: 103.2 };
@@ -105,7 +94,8 @@ const OV_GROUPS = OV_JSON.groups;
 const OJ = JSON.parse(fs.readFileSync(OP_PATH, 'utf8'));
 const OP_GROUPS = OJ.groups || null;
 const isKm = OJ.coords === 'km';
-const toKm = ([a, b]) => isKm ? [a, b] : [+((a - 47.5) * 97.55 - 6).toFixed(2), +((b - 28.45) * 110.9 - 2).toFixed(2)];
+const origin=terrainBoard.origin;
+const toKm = ([a, b]) => isKm ? [a, b] : [+((a - origin.lon) * origin.kmPerDegLon).toFixed(2), +((b - origin.lat) * origin.kmPerDegLat).toFixed(2)];
 const toKmL = pts => pts.map(toKm);
 
 // ▲の大きさ（第1節の規模：中隊・大隊・連隊の3段。半径 km）
@@ -244,6 +234,7 @@ const opSlides = OJ.slides.map(s => {
   }
 }
 
+fitFront(opSlides,terrainBoard,terrainId);
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
@@ -268,6 +259,7 @@ const opSlides = OJ.slides.map(s => {
     const board = (w, h) => ({ meta: { widthKm: w, heightKm: h }, display: { board: [[0, 0], [w, 0], [w, h], [0, h]] } });
     window.WOS_TERRAIN.__ov = board(O.w, O.h);
 
+    window.WOS_TERRAIN.__op={...WOS_TERRAIN.kuwaitSouth,objects:{},water:{sea:WOS_TERRAIN.kuwaitSouth.water.sea,coast:WOS_TERRAIN.kuwaitSouth.water.coast}};
     __p.OPS.push({
       id: '__ov',
       name: '中東戦線の推移（ホルムズ撤退・案）',
@@ -288,7 +280,7 @@ const opSlides = OJ.slides.map(s => {
     __p.OPS.push({
       id: '__op',
       name: 'ホルムズ撤退（案）',
-      ground: 'kuwaitSouth',
+      ground: '__op',
       date: 'A.E. 45.09.08',
       start: '06:00',
       briefing: {
@@ -301,13 +293,6 @@ const opSlides = OJ.slides.map(s => {
         duration: 1440,
         map: {
           viewBox: [22, -75, 88, 87],
-          roads: [
-            '40号線', '95号線（サウジ側）', '30号線（ファハヒール高速道路）', '306号線',
-            'ワフラ道路', '309号線', '西部幹線', 'サバ・アル・アハマド南東道路',
-            'シュアイバ港アクセス道路', 'サバ・アル・アハマド東道路',
-            '304号線（ミナー・アハマディ道路）', 'ブルガン油田道路', 'マグワ連絡道路',
-            'ズール連絡路', 'キラン連絡路', '国境道路'
-          ],
           labels: [
             { text: '40号線', at: [66.8, 43.0], color: '#c9bc9a', size: 1.15 },
             { text: '30号線', at: [61.5, 53.6], color: '#c9bc9a', size: 1.15 },
@@ -338,35 +323,7 @@ const opSlides = OJ.slides.map(s => {
     st.textContent = '#briefingView .br-new{animation:none!important}';
     document.head.appendChild(st);
 
-    // 作戦の地図：盤 kuwaitSouth の市街地・工業地区に濃い点線縁取りを追加し、水路を描画。前線は盤内陸地だけにマスク
     window.__addOpBase = () => {
-      const svg = document.querySelector('#briefingView .br-svg');
-      const terrain = window.WOS_TERRAIN.kuwaitSouth;
-      const defs = svg.querySelector('defs');
-      const lines = svg.querySelector('.br-front-lines');
-      // 盤内かつ海の外（陸地）だけ前線を見せるマスク（盤外の閉じ線・海上の延長線を隠す）
-      const mask = el('mask', { id: 'x-land-mask' }, defs);
-      if (terrain.display?.board?.length) el('path', { d: d(terrain.display.board) + 'Z', fill: '#fff' }, mask);
-      if (terrain.water?.sea?.length) el('path', { d: d(terrain.water.sea) + 'Z', fill: '#000' }, mask);
-      if (lines) lines.setAttribute('mask', 'url(#x-land-mask)');
-      const overlay = el('g', { class: 'x-kuwait-detail' });
-      svg.insertBefore(overlay, lines);
-      for (const dist of terrain.objects?.districts || []) {
-        if (dist.polygon?.length) {
-          el('path', {
-            d: d(dist.polygon) + 'Z',
-            fill: 'none',
-            stroke: 'rgba(220,226,232,.55)',
-            'stroke-width': 0.22,
-            'stroke-dasharray': '.7 .5'
-          }, overlay);
-        }
-      }
-      for (const rv of terrain.water?.rivers || []) {
-        if (rv.points?.length) {
-          el('path', { d: d(rv.points), fill: 'none', stroke: '#5fa4c4', 'stroke-width': 0.4, 'stroke-linejoin': 'round' }, overlay);
-        }
-      }
       // 凡例の「大きさ＝規模」を第1節の規模に合わせる
       const lg = document.querySelector('#briefingView .br-legend');
       if (lg) {
@@ -374,64 +331,6 @@ const opSlides = OJ.slides.map(s => {
           '大きさ＝規模（旅団・師団・軍団。一番小さい水色はプレイヤーの大隊）',
           '大きさ＝規模（中隊・大隊・連隊）'
         );
-      }
-    };
-
-    // 海上の撤退船団矢印と沖の通過地点（陸上▲を付けずに金色矢印＋矢頭＋通過点マーカーで描く）
-    window.__drawConvoy = convoy => {
-      const svg = document.querySelector('#briefingView .br-svg');
-      svg.querySelectorAll('.x-convoy').forEach(n => n.remove());
-      if (!convoy) return;
-      const layer = svg.querySelector('.br-layer');
-      const g = el('g', { class: 'x-convoy' }, layer);
-      if (convoy.pts && convoy.pts.length >= 2) {
-        const pts = convoy.pts;
-        const a = pts[pts.length - 2], b = pts[pts.length - 1];
-        const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len;
-        const w = 0.72, hl = 2.2, hw = 1.35;
-        const pathPts = [...pts.slice(0, -1), [b[0] - ux * hl * 0.6, b[1] - uy * hl * 0.6]];
-        el('path', {
-          d: d(pathPts),
-          fill: 'none',
-          stroke: '#ffd27a',
-          'stroke-width': w,
-          'stroke-dasharray': convoy.dashed ? '1.6 1.1' : '',
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          opacity: convoy.dashed ? 0.8 : 1
-        }, g);
-        const base = [b[0] - ux * hl, b[1] - uy * hl];
-        el('path', {
-          d: d([b, [base[0] - uy * hw, base[1] + ux * hw], [base[0] + uy * hw, base[1] - ux * hw]]) + 'Z',
-          fill: '#ffd27a',
-          opacity: convoy.dashed ? 0.85 : 1
-        }, g);
-        if (convoy.label) {
-          const t = el('text', { x: convoy.label.at[0], y: -convoy.label.at[1], fill: '#ffd27a', class: 'br-lbl', 'text-anchor': 'middle' }, g);
-          t.textContent = convoy.label.text;
-        }
-      }
-      if (convoy.checkpoint) {
-        const cp = convoy.checkpoint;
-        const [cx, cy] = cp.at;
-        const col = cp.passed ? '#ffe6a3' : '#ffd27a';
-        el('line', {
-          x1: cx - 7.5, y1: -cy, x2: cx + 7.5, y2: -cy,
-          stroke: col, 'stroke-width': 0.45,
-          'stroke-dasharray': cp.passed ? '' : '1.2 0.8',
-          opacity: cp.passed ? 0.95 : 0.75
-        }, g);
-        el('circle', { cx, cy: -cy, r: 1.55, fill: 'none', stroke: col, 'stroke-width': 0.45 }, g);
-        el('circle', { cx, cy: -cy, r: 0.65, fill: col }, g);
-        if (cp.label) {
-          const t1 = el('text', { x: cx + 2.2, y: -cy - 1.2, fill: col, class: 'br-lbl' }, g);
-          t1.textContent = cp.label;
-        }
-        if (cp.sub) {
-          const t2 = el('text', { x: cx + 2.2, y: -cy + 1.3, fill: col, class: 'br-lbl', opacity: 0.9 }, g);
-          t2.textContent = cp.sub;
-        }
       }
     };
 
@@ -490,6 +389,7 @@ const opSlides = OJ.slides.map(s => {
       __p.open(id);
       if (which === 'op') window.__addOpBase();
     }, { id: opId, which });
+    if(which==='op')await page.evaluate(drawBoard,{board:terrainBoard,id:terrainId});
 
     const GR = which === 'ov' ? OV_GROUPS : OP_GROUPS;
     const frames = GR ? GR.flatMap((g, gi) => g.subs.map((i, k) => ({ i, gi, k }))) : slides.map((s, i) => ({ i }));
@@ -499,14 +399,14 @@ const opSlides = OJ.slides.map(s => {
       const grp = GR ? GR[fr.gi] : null;
 
       if (which === 'op') {
-        await page.evaluate(({ fr, i, n, convoy }) => {
+        await page.evaluate(({ fr, i, n }) => {
           if (!WOS_MENU.showBriefingStage(fr.gi ?? i, fr.k ?? 0)) throw new Error('作戦の撮影段階が見つからない');
-          window.__drawConvoy(convoy);
+
           const root = document.getElementById('briefingView');
           root.querySelector('.br-count').textContent = (window.__ovCount + (fr.gi ?? i) + 1) + ' / ' + (window.__ovCount + window.__opN);
           root.querySelector('#briefPrev').disabled = i === 0;
           root.querySelector('#briefNext').disabled = i === n - 1;
-        }, { fr, i, n: slides.length, convoy: slides[i].convoy || null });
+        }, { fr, i, n: slides.length });
       } else {
         await page.evaluate(({ i, s, slides, grp, fr, groups }) => {
           __p.slide(i);
@@ -617,6 +517,7 @@ const opSlides = OJ.slides.map(s => {
       const name = grp
         ? (grp.subs.length > 1 ? `frames/${prefix}${String(fr.gi + 1).padStart(2, '0')}-${fr.k + 1}.png` : `${prefix}${String(fr.gi + 1).padStart(2, '0')}.png`)
         : `${prefix}${String(i + 1).padStart(2, '0')}.png`;
+      audit.push(await measure(page,{s:slides[i],which,i,name,id:terrainId,board:terrainBoard}));
       await page.screenshot({ path: path.join(OUT, name) });
     }
   };
@@ -624,46 +525,11 @@ const opSlides = OJ.slides.map(s => {
   await shoot('ov', '__ov', ovSlides, 'a-');
   await shoot('op', '__op', opSlides, 'b-');
   await browser.close();
+  saveAudit(OUT,audit);
   if (pageErrors.length) throw new AggregateError(pageErrors, '撮影中にページ例外');
 
   // 動く枚を GIF に（全部の GIF で共通の色の表・ぼかしなし・厳密一致パレット）
-  const PY = [
-    "import glob, sys",
-    "from collections import Counter",
-    "from PIL import Image",
-    "import numpy as np",
-    "out, fr = sys.argv[1], sys.argv[2]",
-    "groups = {}",
-    "for f in sorted(glob.glob(fr + '/[ab]-*-*.png')):",
-    "    groups.setdefault(f.split('/')[-1].rsplit('-', 1)[0], []).append(f)",
-    "rgb = {f: Image.open(f).convert('RGB').resize((1280, 720), Image.LANCZOS) for fs in groups.values() for f in fs}",
-    "cnt = Counter()",
-    "for im in rgb.values(): cnt.update({c: n for n, c in im.getcolors(1 << 24)})",
-    "top = [c for c, n in cnt.most_common(230)]",
-    "sheet = Image.new('RGB', (1280, 720 * len(rgb)))",
-    "for i, im in enumerate(rgb.values()): sheet.paste(im, (0, 720 * i))",
-    "rest = sheet.quantize(colors=25, method=1).getpalette()[:25 * 3]",
-    "pal = [v for c in top for v in c] + rest",
-    "pal += [0] * (768 - len(pal))",
-    "pi = Image.new('P', (1, 1)); pi.putpalette(pal)",
-    "key = lambda a: (a[..., 0].astype(np.int64) << 16) | (a[..., 1].astype(np.int64) << 8) | a[..., 2]",
-    "pk = key(np.array(pal[:768], dtype=np.int64).reshape(-1, 3)[:255])",
-    "def exact(im):",
-    "    q = np.array(im.quantize(palette=pi, dither=0), dtype=np.uint8)",
-    "    k = key(np.array(im))",
-    "    order = np.argsort(pk); pos = np.searchsorted(pk[order], k); pos = np.clip(pos, 0, len(pk) - 1); hit = pk[order][pos] == k",
-    "    q[hit] = order[pos][hit]",
-    "    o = Image.fromarray(q, 'P'); o.putpalette(pal); return o",
-    "for name, fs in groups.items():",
-    "    ims = [exact(rgb[f]) for f in fs]",
-    "    d = [2200] * len(ims); d[-1] = 4000",
-    "    ims[0].save(out + '/' + name + '.gif', save_all=True, append_images=ims[1:], duration=d, loop=0, optimize=False)"
-  ].join('\n');
-
-  if (process.argv.includes('--skip-gif')) {
-    console.log('ok (png only)');
-    return;
-  }
-  require('child_process').execFileSync('python3', ['-c', PY, OUT, path.join(OUT, 'frames')]);
+  if(process.argv.includes('--skip-gif'))return;
+  require('child_process').execFileSync('python3',[path.join(__dirname,'briefing-gif.py'),OUT,JSON.stringify([])]);
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });
