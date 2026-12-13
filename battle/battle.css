@@ -463,11 +463,10 @@ body.noui #legend .lplate,body.noui #legend .lgs{display:none!important}
 #talk button{padding:2px 12px}
 /* Keep long briefings above the altitude controls; their text remains scrollable.
    When both panels are open on a short viewport, cap #goal and scroll it so #brief's first line stays visible. */
-#tl{max-height:calc(100vh - 330px)}
+#tl{max-height:none}
 #tlBtns,#hudTabs,#goal{flex-shrink:0}
-#goal{max-height:calc(100vh - 390px);overflow-x:hidden;overflow-y:auto;scrollbar-width:thin}
-#goal:not(.shut):has(+#brief:not(.shut)){max-height:calc(100vh - 455px)}
-#brief{min-height:0;overflow-y:auto;scrollbar-width:thin}
+/* 左上の欄はスクロールさせず、中身に合わせて枠を伸ばす（ユーザー指示 2026-12-13「スクロールバーではなく枠を拡大して見せて」） */
+#brief{min-height:0;overflow:visible}
 /* Leave the view stick clear when a conversation is open. */
 #talk{bottom:calc(52px + clamp(64px,9.45vh,128px) + env(safe-area-inset-bottom,0px))}
 
@@ -704,7 +703,7 @@ body.noui .ground-range-label,body.noui .ground-road-label,body.nolabels .ground
 #groundCommandBar #groundAirPatrol,#groundCommandBar #groundAirPatrolReturn{font:11px var(--f-ui)}
 
 /* 兵力の欄（見本3、ユーザー承認 2026-12-08）。groundForces のある作戦だけ（body.hasStr） */
-#str{margin:8px 0 0;padding:8px 0 0;border-top:1px solid var(--line);display:none;grid-template-columns:1fr 1fr;font-size:11.5px;max-height:calc(100vh - 420px);overflow-y:auto}
+#str{margin:8px 0 0;padding:8px 0 0;border-top:1px solid var(--line);display:none;grid-template-columns:1fr 1fr;font-size:11.5px;max-height:none;overflow:visible}
 body.hasStr #brief.open #str{display:grid}
 body.hasStr #brief.open #bp,body.hasStr #brief.open #log{display:none!important}
 #str .sd{display:flex;flex-direction:column;gap:6px;padding:0 9px}
@@ -748,6 +747,8 @@ body.inmenu #groundFlash{display:none!important}
 #goal.gmap{width:300px;display:block;border:0;opacity:1;padding:10px 12px;background:rgba(8,14,26,.72);
   clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%)}
 #goal.gmap>:not(#goalMap):not(#training){display:none!important}
+/* 任務のタブでたたむと、地図つきの任務の欄も消す（ユーザー指示 2026-12-13「任務タブを押したらミニマップがある方を折りたたむ」） */
+#goal.gmap.shut{display:none}
 #goalMap[hidden]{display:none}
 #goalMap .gm-top{display:grid;grid-template-columns:1fr auto;align-items:end;gap:8px;border-bottom:1px solid rgba(127,200,255,.18);padding-bottom:7px;cursor:pointer}
 #goalMap .gm-top .eye{color:var(--brass)}
