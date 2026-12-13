@@ -240,7 +240,7 @@ function operation({i,id,sea}){
   }
   const g=svg.querySelector('.br-layer .br-new');
   g.replaceChildren();
-  __p.brDrawFrontItems(g,s,true,s.pocketLine);
+  __p.brDrawFrontItems(g,s,true,s.pocketLine,true);
   for(const tooth of svg.querySelectorAll('.br-front-lines path[fill]:not([fill="none"])')){
     const pts=tooth.getAttribute('d').slice(1,-1).split('L').map(t=>t.split(',').map(Number));
     if(pts.some(p=>!border.isPointInFill(new DOMPoint(...p))))tooth.remove();
