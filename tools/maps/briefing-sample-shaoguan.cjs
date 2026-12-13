@@ -1,5 +1,6 @@
 // 第二章第3節「北江防衛戦（仮）」（韶関）の作戦説明の見本（紙芝居）。ゲームの作戦説明画面に、仮の作戦を2つ（俯瞰・作戦）入れて写す。
 // 使い方: node tools/maps/briefing-sample-shaoguan.cjs <Natural Earth の geojson のフォルダ> <写真を書き出すフォルダ> <俯瞰の JSON> <作戦の JSON> [作戦中の命令の JSON]
+//   作戦図だけ: node tools/maps/briefing-sample-shaoguan.cjs --board-only 出力先 - 作戦JSON [差し込みJSON]
 //   作戦の JSON: {sites:{記号:[名前,x,y]},slides:[{code,num,title,from,to,aim,units,est,trg,say,items:[{type:unit|label|arrow|area|blast|pontoon,…}],lines}]}。from・to は 14:00 からの分
 //   俯瞰の JSON: {slides:[{code,num,title,date,span:[開始日,日数],aim,units,est,trg,say,regions:[[[経度,緯度]…]],line,elines,arrows:[{pts,kind}],labels:[{at,text,team}],drops,mapUnits}],groups:[...]}。日は 09.25 を 0 とする
 //   Natural Earth（public domain）は https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ から
@@ -10,28 +11,16 @@ const ROOT = path.join(__dirname, '..', '..'), NE = path.resolve(process.argv[2]
 const { chromium } = require(path.join(ROOT, 'node_modules/playwright'));
 fs.mkdirSync(path.join(OUT, 'frames'), { recursive: true });
 
-// prep.js の中の関数を外から呼べる写しと、それを読む index.html の写しを書き出しフォルダに作る
-{
-  let p = fs.readFileSync(path.join(ROOT, 'prep.js'), 'utf8');
-  // 見本では矢印の終点を次の枚と共通の▲重心に合わせる。
-  p = p.replace('at[0]-dir[0]*r*.57,at[1]-dir[1]*r*.57', 'at[0],at[1]');
-  const i = p.lastIndexOf('})();');
-  p = p.slice(0, i) + "window.__p={OPS,brForceMarkup,open:id=>{sortieOp=id;briefingSlide=0;briefingStage=0;briefingPinned=false;briefingOpId=null;show('briefing');},slide:i=>{briefingSlide=i;updateBriefingSlide();}};\n" + p.slice(i);
-  fs.writeFileSync(path.join(OUT, 'prep-x.js'), p);
-  const h = '<meta charset="utf-8"><base href="file://' + ROOT + '/">' +
-    fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
-      .replace('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', 'node_modules/three/build/three.min.js')
-      .replaceAll('https://cdn.jsdelivr.net/npm/three@0.128.0/', 'node_modules/three/')
-      .replace('<script src="prep.js"></script>', '<script src="file://' + path.join(OUT, 'prep-x.js') + '"></script>');
-  fs.writeFileSync(path.join(OUT, 'index-x.html'), h);
-}
+const {readBoard,drawBoard,inspectMap,saveAudit,preparePreview}=require('./briefing-board.cjs');
+preparePreview(OUT);
+const boardOnly=process.argv[2]==='--board-only';
 
 // 俯瞰（華南: 経度 104〜122、緯度 20〜33）
 const ovKx = Math.cos(26.5 * Math.PI / 180) * 111.32 / 15.5;
 const ovKy = 110.57 / 15.5;
 const ov = { lon0: 104, lat0: 20, kx: ovKx, ky: ovKy, w: +(18 * ovKx).toFixed(2), h: +(13 * ovKy).toFixed(2) };
 // 作戦（韶関: 盤 80×80 km、原点 113.2208, 24.3956、1 km = 1/101.0 度, 1/111.0 度）
-const { readBoard, drawBoard } = require('./briefing-board.cjs');
+
 const lc = readBoard(path.join(ROOT, 'data/terrain/shaoguan.js'), 'shaoguan');
 const P = (m, lon, lat) => [+((lon - m.lon0) * m.kx).toFixed(2), +((lat - m.lat0) * m.ky).toFixed(2)];
 const PP = (m, pts) => pts.map(([a, b]) => P(m, a, b));
@@ -51,7 +40,7 @@ function grab(f, m, box, names, step = 1) {
 }
 
 const OVBOX = [100, 17, 126, 36];
-const geo = {
+const geo = boardOnly ? {} : {
   ov: {
     land: grab('ne_50m_admin_0_countries', ov, OVBOX),
     lakes: grab('ne_50m_lakes', ov, OVBOX),
@@ -94,7 +83,7 @@ for (const b of [...lc.opBridgeSites, ...lc.fords]) {
 const ovSlides = [], opSlides = [];
 let OV_JSON = null, OP_GROUPS = null;
 
-if (process.argv[4]) {
+if (!boardOnly && process.argv[4]) {
   OV_JSON = JSON.parse(fs.readFileSync(path.resolve(process.argv[4]), 'utf8'));
   for (const s of OV_JSON.slides) {
     const items = [];
@@ -291,77 +280,6 @@ for (const s of opSlides) {
   }
 }
 
-// 描画後の SVG を検査。▲の外接円と余白、現行の移動線と底辺、前線の端・折れを測る。
-function inspectMap(s) {
-  const svg=document.querySelector('#briefingView .br-svg');
-  const [enemy,friend]=svg.querySelectorAll('.br-front-fill path');
-  const pts=p=>p.getAttribute('d').slice(1).replace(/Z$/,'').split('L').map(v=>v.split(',').map(Number));
-  const shapes=[...svg.querySelectorAll('.br-layer .br-new path')];
-  const units=shapes.filter(p=>p.hasAttribute('stroke') && p.getAttribute('fill').startsWith('rgba') && pts(p).length===3);
-  const front=svg.querySelector('.br-front-lines g path');
-  const boundary=pts(front);
-  for (const id of ['B','B2','D']) {
-    if (!svg.querySelector('[data-bridge="'+id+'"]')) throw Error('橋が不足 '+id);
-  }
-  const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-  const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
-  const outside=([x,y])=>x<0||x>80||y>0||y< -80;
-  const report={code:s.code,fronts:svg.querySelectorAll('.br-front-lines > g').length,triangles:units.length,triangleErrors:0,arrows:0,arrowErrors:0,frontErrors:0,maxTurn:0,overlap:[]};
-  const bases=[];
-  for (const u of units) {
-    const [tip,a,b]=pts(u), base=mid(a,b);
-    const c=[(tip[0]+a[0]+b[0])/3,(tip[1]+a[1]+b[1])/3];
-    const side=u.getAttribute('stroke')==='#ff8f7e'?enemy:friend;
-    const r=distance(a,b)/2*1.155+1.2-0.01; // 配置の 0.01 km 丸めを許容
-    bases.push({base,c});
-    if (!side.isPointInFill(new DOMPoint(...c)) || c[0]<r || c[0]>80-r || -c[1]<r || -c[1]>80-r ||
-        boundary.slice(1).some(([x,y],i)=>{
-          const [u,v]=boundary[i], dx=x-u,dy=y-v;
-          const t=Math.min(1,Math.max(0,((c[0]-u)*dx+(c[1]-v)*dy)/(dx*dx+dy*dy)));
-          return distance(c,[u+dx*t,v+dy*t])<r;
-        })) report.triangleErrors++;
-  }
-  const arrows=s.items.filter(it=>it.type==='arrow');
-  const paths=shapes.filter(p=>p.getAttribute('stroke-linecap')==='butt');
-  const expected = new Set(s.items.filter(it=>it.type==='unit'||(it.type==='arrow'&&it.team!=='e')).map(it=>it.name));
-  if (units.length!==expected.size || paths.length!==arrows.length) throw Error('描画数が不一致 '+s.code);
-  for (const [i,path] of paths.entries()) {
-    report.arrows++;
-    const P=pts(path), a=P.at(-2), b=P.at(-1);
-    let bad=P.some(outside);
-    if (arrows[i].team!=='e') {
-      const hit=bases.find(({c})=>distance(c,b)<.01);
-      const straight=Math.min(5.5,distance(P[0],b)*.6);
-      bad ||= distance(a,b)<straight-.01;
-      bad ||= !hit || Math.abs(distance(a,hit.base)+distance(hit.base,b)-distance(a,b))>.0001;
-    } else {
-      const head=pts(path.nextElementSibling);
-      bad ||= head.some(outside) || head.some(q=>!enemy.isPointInFill(new DOMPoint(...q)));
-    }
-    if (bad) report.arrowErrors++;
-  }
-  for (const path of svg.querySelectorAll('.br-front-lines > g > path:first-child')) {
-    const P=pts(path);
-    if (P.some(outside) || (path===front && (P[0][0]!==80 || P.at(-1)[1]!==-80))) report.frontErrors++;
-    for(let i=2;i<P.length;i++) {
-      const [a,b,c]=P.slice(i-2,i+1);
-      const angle=Math.atan2(c[1]-b[1],c[0]-b[0])-Math.atan2(b[1]-a[1],b[0]-a[0]);
-      const turn=Math.acos(Math.cos(angle))*180/Math.PI;
-      report.maxTurn=Math.max(report.maxTurn,turn);
-      if(turn>15) report.frontErrors++;
-    }
-  }
-  const texts=[...svg.querySelectorAll('text')].filter(t=>t.getBoundingClientRect().width);
-  texts.forEach((t,i)=>{
-    const a=t.getBoundingClientRect();
-    for(const other of texts.slice(i+1)){
-      const b=other.getBoundingClientRect();
-      if(a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom) report.overlap.push([t.textContent,other.textContent]);
-    }
-  });
-  return report;
-}
-
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
@@ -520,8 +438,8 @@ function inspectMap(s) {
     }, { id: opId, which });
     if (which === 'op') {
       await page.evaluate(drawBoard, { board:lc, labels:[['京広幹線',20,65],['仁化への道',55,70]],
-        // 盤の settlements が空の間は設計図 §0 の町中心を補う。拠点記号とは別。
-        towns:lc.settlements.length ? [] : [{x:37.5,y:46.4},{x:20.7,y:61.3},{x:60.5,y:63.9}] });
+        towns:require('./site-check.cjs').checkSites(lc,sites.map(([id,name,x,y])=>({id,name,x,y})),require('./shaoguan/places.json'))
+          .filter(r=>['B','D','C'].includes(r.id)).map(r=>r.town) });
       await page.evaluate(()=>window.__geo.el('g',{class:'x-op-extra'},document.querySelector('#briefingView .br-svg')));
     }
     const GR = which === 'ov' ? OV_GROUPS : OP_GROUPS;
@@ -631,7 +549,7 @@ function inspectMap(s) {
         }, { i, s: slides[i], slides, grp, fr, groups: GR });
       }
       await page.waitForTimeout(150);
-      if (which==='op') audit.push(await page.evaluate(inspectMap,slides[i]));
+      if (which==='op') audit.push(await page.evaluate(inspectMap,{slide:slides[i],w:lc.w,h:lc.h,bridges:['B','B2','D'],ends:['east','north']}));
       const name = grp
         ? (grp.subs.length > 1 ? `frames/${prefix}${String(fr.gi + 1).padStart(2, '0')}-${fr.k + 1}.png` : `${prefix}${String(fr.gi + 1).padStart(2, '0')}.png`)
         : `${prefix}${String(i + 1).padStart(2, '0')}.png`;
@@ -639,15 +557,13 @@ function inspectMap(s) {
     }
   };
 
-  await shoot('ov', '__ov', ovSlides, 'a-');
+  if(!boardOnly) await shoot('ov', '__ov', ovSlides, 'a-');
   await shoot('op', '__op', opSlides, 'b-');
   await browser.close();
   if (pageErrors.length) throw new AggregateError(pageErrors, '撮影中にページ例外');
 
-  fs.writeFileSync(path.join(OUT,'audit.json'),JSON.stringify(audit,null,2));
-  console.table(audit);
-  if (audit.some(r=>r.triangleErrors || r.arrowErrors || r.frontErrors || r.overlap.length))
-    throw Error('作戦図の検査に失敗');
+  saveAudit(OUT,audit);
+  if(boardOnly) return;
 
   // 動く枚（俯瞰2、作戦段階1）を GIF に。1段階2.2秒、最後は4秒止める。Python の Pillow で組む
   const PY = `import glob,sys

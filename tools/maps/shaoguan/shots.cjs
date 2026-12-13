@@ -3,41 +3,11 @@
    実行（リポジトリのルートで）: node tools/maps/shaoguan/shots.cjs [--gpu] */
 const fs = require('fs');
 const path = require('path');
-const { openGame, ROOT } = require('../../browser.cjs');
 const OUT = path.join(__dirname, 'out');
 const gpu = process.argv.includes('--gpu');
 
-async function open(ground) {
-  const { browser, page, errors } = await openGame({ width: 1600, height: 900 }, { gpu });
-  if (ground === 'shaoguan') await page.addScriptTag({ path: path.join(ROOT, 'data/terrain/shaoguan.js') });
-  const result = await page.evaluate(ground => {
-    const d = WOS_TERRAIN[ground];
-    // 仮の拠点は写真のためだけ（A は見本の位置。敵の本営は市街の色が橋を隠さないよう北の山へ）。地形のデータには書かない。
-    if (!d.sites.length) d.sites.push(
-      { id: 'A', name: '本営（樟市・見本）', x: 40, y: 17, radiusKm: 3, owner: 'blue', role: '本営' },
-      { id: 'B', name: '敵本営（仮・写真用）', x: 40, y: 75, radiusKm: 3, owner: 'orange', role: '本営' });
-    const [a, b] = d.sites;
-    const unit = (name, kind, at) => ({ name, kind, at, band: 'ground' });
-    WOS_DATA.operations.push({
-      id: 'terrainShot', hidden: true, debug: true, ground, forces: 'fixed', name: '地形の写真（仮）', summary: '', brief: '',
-      date: 'A.E. 45.10.03', start: '14:00', scale: 'S', phase: '地形', view: { targetKm: [40, 40], dist: 260, dir: [0, 1, 1], max: 400 },
-      groundHQ: { 0: a.id, 1: b.id }, groundSites: [{ site: a.id, owner: 0 }, { site: b.id, owner: 1 }],
-      quick: [unit('第1 強化歩兵中隊', 'infantry', [a.x + 1, a.y])], enemies: [unit('仮想敵 歩兵中隊', 'infantry', [b.x + 1, b.y])],
-      win: { type: 'ground', text: '—' }, result: { win: '', lose: '', winLog: ['', ''], loseLog: ['', ''] },
-      // 爆破できる橋（B・B2・D）は作戦データの橋として置く（地形の objects.opBridgeSites から）。
-      groundBridges: (d.objects.opBridgeSites || []).map(s => ({ id: s.id, at: s.at, label: s.name }))
-    });
-    const t0 = performance.now();
-    WOS.start({ op: 'terrainShot' });
-    const startMs = performance.now() - t0;
-    if (typeof talking !== 'undefined' && talking) endTalk();
-    setSpeed(0);
-    if (typeof deploying !== 'undefined' && deploying) endDeploy();
-    select(null);
-    return { startMs: Math.round(startMs) };
-  }, ground);
-  return { browser, page, errors, result };
-}
+const {openBoard}=require('../model-check.cjs');
+const open=ground=>openBoard(ground,{gpu});
 
 async function view(page, file, xKm, yKm, dist, tilt, yaw = 0) {
   const stats = await page.evaluate(({ xKm, yKm, dist, tilt, yaw }) => {

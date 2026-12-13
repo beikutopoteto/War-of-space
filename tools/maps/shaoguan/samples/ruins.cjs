@@ -49,6 +49,7 @@ async function open() {
     st.textContent = 'body *{visibility:hidden !important} #sample-main-canvas{visibility:visible !important}';
     document.head.appendChild(st);
   });
+  await page.evaluate(require('../../model-check.cjs').installSurface);
   await page.addScriptTag({ path: path.join(__dirname, 'ruins-models.js') });
   return { browser, page, errors };
 }

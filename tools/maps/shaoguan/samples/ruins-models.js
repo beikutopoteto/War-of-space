@@ -6,21 +6,7 @@
   const W=()=>d().meta.widthKm,H=()=>d().meta.heightKm;
   const lx=x=>x-W()/2,lz=y=>H()/2-y; // 盤の km → groundBoard の中の座標
   let root=null;
-  const ray=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0);
-  let terrainMeshes=null;
-  // 描画している地面の三角網（groundMesh: renderOrder === -3）に当てて正確な高さを取る（川の水面もこの網の上）
-  function surfY(x,y){
-    if(!terrainMeshes){
-      const gm=groundBoard.children.filter(m=>m.isMesh&&!m.isInstancedMesh&&m.renderOrder===-3);
-      terrainMeshes=gm.length?gm:groundBoard.children.filter(m=>m.isMesh&&!m.isInstancedMesh&&!(m.material&&m.material.isShaderMaterial)&&m.geometry.attributes.position.count>1000);
-    }
-    groundBoard.updateMatrixWorld(true);
-    const p=new THREE.Vector3(lx(x),50,lz(y)).applyMatrix4(groundBoard.matrixWorld);
-    ray.set(p,down);
-    const hit=ray.intersectObjects(terrainMeshes,false)[0];
-    if(!hit)return groundElevation(x,y)/GROUND_SCALE;
-    return groundBoard.worldToLocal(hit.point.clone()).y;
-  }
+  const surfY=window.modelSurface;
   const rnd=seed=>()=>{seed=seed*16807%2147483647;return (seed-1)/2147483646;};
   const col=(hex,k=1)=>{const c=new THREE.Color(hex);return [c.r*k,c.g*k,c.b*k];};
   // 三角形の束（頂点非共有なのでフラットシェーディング）

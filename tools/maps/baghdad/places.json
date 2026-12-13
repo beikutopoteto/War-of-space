@@ -1,0 +1,51 @@
+{
+  "source": "© OpenStreetMap contributors, ODbL https://www.openstreetmap.org/copyright",
+  "sites": {
+    "A": 21034458,
+    "B": 21034458,
+    "C": 2480100629,
+    "D": 4381386254,
+    "E": 9925302419,
+    "F": null,
+    "N": null,
+    "S": null
+  },
+  "elements": [
+    {
+      "id": 21034458,
+      "tags": {
+        "name": "بغداد",
+        "place": "city"
+      },
+      "lon": 44.3872213,
+      "lat": 33.3061701
+    },
+    {
+      "id": 2480100629,
+      "tags": {
+        "name": "التاجي",
+        "place": "village"
+      },
+      "lon": 44.2774643,
+      "lat": 33.5298923
+    },
+    {
+      "id": 4381386254,
+      "tags": {
+        "name": "أبو غريب",
+        "place": "town"
+      },
+      "lon": 44.1681912,
+      "lat": 33.3144864
+    },
+    {
+      "id": 9925302419,
+      "tags": {
+        "name": "المحمودية",
+        "place": "town"
+      },
+      "lon": 44.3649447,
+      "lat": 33.056802
+    }
+  ]
+}
