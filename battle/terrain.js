@@ -1831,6 +1831,7 @@ function groundSetup(id){
       if(o.isInstancedMesh)o.dispose();
       if(o.geometry)geometries.add(o.geometry);
       for(const g of o.userData.geometries||[])geometries.add(g);
+      if(o.userData.fieldRows)textures.add(o.userData.fieldRows);
       if(o.userData.grain)textures.add(o.userData.grain);
       for(const texture of o.userData.airfieldTextures||[])textures.add(texture);
       if(o.material){materials.add(o.material);if(o.material.map)textures.add(o.material.map);}
@@ -2015,17 +2016,42 @@ function featherSurface(ctx,surface,scale){
 // 乱数は盤の seed から決まるので、開くたびに同じ形になる。今ある盤（fieldPlots なし）は前の模様のまま。
 // 畑の縁の明暗。窪んだ畑、影は見本の4割の濃さ。
 const FIELD_PLOT_SHADE='rgba(30,26,12,.12)',FIELD_PLOT_LIGHT='rgba(255,248,215,.22)';
-let fieldPlotLayer=null;
+// 盤内だけに畝の向きと濃さを記録。地表本体（通常でも約42 m/画素）は拡大しない。
+let fieldPlotLayer=null,rowsCtx=null;
+const rowScale=12;
+if(!light&&scenery?.surfaceBlendKm&&scenery.fieldPlots==='random'){
+ const rows=document.createElement('canvas');
+ rows.width=Math.ceil(W*rowScale);rows.height=Math.ceil(H*rowScale);
+ rowsCtx=rows.getContext('2d');
+ rowsCtx.setTransform(rowScale,0,0,rowScale,-margin*rowScale,-margin*rowScale);
+ polyPath(rowsCtx,d.display.board,1);rowsCtx.clip();
+ // 地表と同じ重なり順。用水路・市街などが畑を覆う場所は抜く。
+ for(const s of d.surface.slice().reverse()){
+  if(s.cellPalette)continue;
+  rowsCtx.globalCompositeOperation=s.type==='field'?'source-over':'destination-out';
+  polyPath(rowsCtx,s.polygon,1);rowsCtx.fill();
+ }
+ rowsCtx.globalCompositeOperation='source-atop';
+}
 function drawRandomFieldPlots(ctx,surface,scale){
  if(!fieldPlotLayer){
   fieldPlotLayer=document.createElement('canvas');fieldPlotLayer.width=ctx.canvas.width;fieldPlotLayer.height=ctx.canvas.height;
   const g=fieldPlotLayer.getContext('2d');
+  // 防風林と共通の区画乱数は進めず、作物の帯と刈り跡の濃淡を焼く。
+  const next=townRng(d.meta.seed+31),strength=townRng(d.meta.seed+32);
   groundFieldPlots(d,(bx,by,B,angle)=>{
+   if(rowsCtx){
+    rowsCtx.fillStyle=`rgb(${Math.round(127*Math.cos(angle)+128)},${Math.round(127*Math.sin(angle)+128)},${150+Math.floor(strength()*105)})`;
+    rowsCtx.fillRect(px(bx,1),py(by+B,1),B,B);
+   }
    g.save();g.beginPath();g.rect(px(bx,scale),py(by+B,scale),B*scale,B*scale);g.clip();
    g.translate(px(bx+B/2,scale),py(by+B/2,scale));g.rotate(angle);
   },(u,v,du,dv,color)=>{
    const X=u*scale,Y=v*scale,W2=du*scale+.6,H2=dv*scale+.6,e=Math.max(.7,Math.min(1.3,Math.min(W2,H2)*.18));
    g.fillStyle=FIELD_PLOT_COLORS[color];g.fillRect(X,Y,W2,H2);
+   const band=W2*(.14+next()*.25);
+   g.fillStyle=next()<.5?'rgba(55,48,21,.13)':'rgba(255,240,182,.14)';
+   g.fillRect(X+next()*(W2-band),Y+next()*H2*.2,band,H2*.8);
    g.fillStyle=FIELD_PLOT_SHADE;g.fillRect(X,Y,W2,e);g.fillRect(X,Y,e,H2);
    g.fillStyle=FIELD_PLOT_LIGHT;g.fillRect(X,Y+H2-e,W2,e);g.fillRect(X+W2-e,Y,e,H2);
   },()=>g.restore());
@@ -2063,6 +2089,15 @@ if(blendKm){
   ctx.restore();
  }
  ctx.restore();
+}
+if(rowsCtx){
+ rowsCtx.globalCompositeOperation='destination-out';
+ for(const poly of [...(scenery.vegetation?.lawns??[]),...airfields.map(f=>f.boundary),...d.water.ponds]){
+  polyPath(rowsCtx,poly,1);rowsCtx.fill();
+ }
+ for(const r of d.water.rivers)drawLine(rowsCtx,r.points,Math.max(...r.widths)+.06,'black',1);
+ for(const road of groundRoads)drawLine(rowsCtx,road.points,roadEdgeWidth(road)+.04,'black',1);
+ for(const t of townLayouts.values())for(const r of t.roads)drawLine(rowsCtx,r.drawPoints??r.pts,roadWidth(t,r,false)+.04,'black',1);
 }
 for(const lawn of scenery?.vegetation?.lawns??[]){
  polyPath(ctx,lawn,scale);ctx.fillStyle=GROUND_LAWN_COLOR;ctx.fill();
@@ -2426,6 +2461,34 @@ if(airfields.length){
   shader.fragmentShader=declarations+shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n'+paint);
  };
  groundMesh.material.customProgramCacheKey=()=>atlases.map(a=>a.tiles.length).join(',');
+}
+
+// 近景の作物列。盤内の座標で方向を読み、遠くでは縞を消す。
+if(rowsCtx){
+ const rows=groundMesh.userData.fieldRows=new THREE.CanvasTexture(rowsCtx.canvas);
+ rows.generateMipmaps=false;rows.minFilter=rows.magFilter=THREE.NearestFilter;
+ const mat=groundMesh.material,compile=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+ mat.customProgramCacheKey=()=>key+'-fieldRows';
+ mat.onBeforeCompile=shader=>{
+  compile(shader);
+  shader.uniforms.fieldRows={value:rows};
+  shader.uniforms.fieldSize={value:new THREE.Vector2(W,H)};
+  const decl='varying vec3 fieldView;\n';
+  shader.vertexShader=decl+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>\nfieldView=vec3(position.xz,-mvPosition.z/${GROUND_SCALE.toFixed(1)});`);
+  shader.fragmentShader=decl+'uniform sampler2D fieldRows; uniform vec2 fieldSize;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec2 fieldUV=fieldView.xy/fieldSize;
+   vec4 plot=texture2D(fieldRows,vec2(.5)+fieldUV*vec2(1.,-1.));
+   if(fieldView.z<12. && plot.a>.5 && max(abs(fieldUV.x),abs(fieldUV.y))<.5){
+    vec2 axis=(plot.rg*255.-128.)/127.;
+    float across=dot(fieldView.xy,axis);
+    // 細い列から先に消し、遠景のモアレを抑える。水際では地表色に合わせて弱める。
+    float crop=smoothstep(.015,.12,diffuseColor.g-diffuseColor.b);
+    float fine=(1.-smoothstep(2.,6.5,fieldView.z))*.081*sin(across*490.);
+    float broad=(1.-smoothstep(3.,12.,fieldView.z))*.045*sin(across*131.);
+    diffuseColor.rgb*=1.+crop*plot.a*plot.b*(fine+broad);
+   }`);
+ };
 }
 
 // 近景の砂粒と色むら。地面と道路で同じ座標・同じ小タイルを使い、遠景はミップマップで平均化。

@@ -1,9 +1,16 @@
 // node tools/maps/ground-gfx.cjs before | after
 const fs=require('node:fs');
 const {openBoard,installSurface}=require('./model-check.cjs');
-const phase=process.argv[2],out='.shots/ground-gfx';
+// 第2引数に baghdad / shaoguan を指定すると農地の比較を撮る。
+const phase=process.argv[2],board=process.argv[3],out=board?'.shots/ground-gfx-fields':'.shots/ground-gfx';
+if(board&&!['baghdad','shaoguan'].includes(board))throw Error('unknown board');
 if(!['before','after'].includes(phase))throw Error('before / after');
-const views=[
+const views=board==='baghdad'?[
+ ['near',19.5,28.5,1.65,46],['middle',18,29,5,51],
+ ['far',21,30,17,64],['suburb',47.92,10,7,48]
+]:board==='shaoguan'?[
+ ['paddy',16.5,49.5,3.2,52],['valley',31.5,50.5,8,55]
+]:[
  ['city',46,40,15,65],['arterial',45.45,39.35,3.6,48],
  ['local',44.7,40.6,1.25,49],['low',45.38,39.06,1.6,14],
  ['suburb',47.92,10,7,48]
@@ -12,7 +19,7 @@ const views=[
  fs.mkdirSync(out,{recursive:true});
  const stats={startMs:[],views:[],errors:[]};
  for(let i=0;i<3;i++){
-  const {browser,page,errors,result}=await openBoard('baghdad',{gpu:true});
+  const {browser,page,errors,result}=await openBoard(board??'baghdad',{gpu:true});
   try{
    stats.startMs.push(result.startMs);
    if(!i){
@@ -22,7 +29,7 @@ const views=[
      groundBoard.traverse(o=>{if(o.material?.map===groundFog.texture)o.visible=false;});
     });
     for(const view of views){
-     const {png,calls,triangles}=await page.evaluate(async ([,x,y,width,angle])=>{
+     const {png,calls,triangles}=await page.evaluate(async ({view:[,x,y,width,angle],fields})=>{
       const target=groundPoint(x,y),cam=camera.clone(),a=angle*Math.PI/180;
       target.y=modelSurface(x,y)*GROUND_SCALE;
       const dist=width*GROUND_SCALE/(2*cam.aspect*Math.tan(cam.getEffectiveFOV()*Math.PI/360));
@@ -32,11 +39,12 @@ const views=[
       const film=groundTerritory?.mesh,visible=film?.visible;
       try{
        if(film)film.visible=false;
-       renderer.render(scene,cam);
+       // 農地の比較では撮影カメラに合わせて背景模型の精細度も揃える。
+       if(fields)groundLodRender(scene,cam);else renderer.render(scene,cam);
        const {calls,triangles}=renderer.info.render;
        return {png:renderer.domElement.toDataURL(),calls,triangles};
       }finally{if(film)film.visible=visible;}
-     },view);
+     },{view,fields:!!board});
      fs.writeFileSync(out+'/'+phase+'-'+view[0]+'.png',Buffer.from(png.split(',')[1],'base64'));
      if(phase==='after'){
       const before=fs.readFileSync(out+'/before-'+view[0]+'.png','base64');
@@ -61,5 +69,5 @@ const views=[
   }finally{await browser.close();}
  }
  console.log(JSON.stringify(stats));
- fs.writeFileSync(out+'/'+phase+'.json',JSON.stringify(stats,null,2));
+ fs.writeFileSync(out+'/'+phase+(board?'-'+board:'')+'.json',JSON.stringify(stats,null,2));
 })();
