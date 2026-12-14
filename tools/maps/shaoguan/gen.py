@@ -517,7 +517,7 @@ def emit(data, cells):
         runs.append(f'{kind}{count if count > 1 else ""}')
     grid = data['height']['grid']
     heights = grid.pop('m')
-    header = """/* 第二章 第3節「北江防衛戦（仮）」地形（作業票1・2・3: 高さ・川・地面の種類・遮蔽の森・主な道路と橋）。設計図は docs/terrain/shaoguan.md。
+    header = """/* 第二章 第3節「北江防衛戦（仮）」地形（作業票1〜4: 高さ・川・地面の種類・遮蔽の森・主な道路と橋・都市）。設計図は docs/terrain/shaoguan.md。
    tools/maps/shaoguan/gen.py で生成。水・土地利用・道路 © OpenStreetMap contributors (ODbL)。標高 AWS Terrain Tiles。 */
 (function(){
  let cached;
@@ -535,6 +535,8 @@ def emit(data, cells):
   for(const [,kind,count] of cellsRle.matchAll(/([PDSM])(\d*)/g)){{
    for(let i=0,n=Number(count||1);i<n;i++)cells.push(kinds[kind]);
   }}
+  const districts=new Map(objects.districts.map(d=>[d.id,d.polygon]));
+  for(const s of objects.settlements)Object.defineProperty(s,'clip',{{value:districts.get(s.district)}});
   return {{meta,height,water,display,scenery,surface,objects,sites,terrain:{{cols,rows,cells}}}};
  }}
 }})();
@@ -598,7 +600,7 @@ def main():
                      flood=dict(factor=FLOOD_FACTOR, addKm=FLOOD_ADD_KM,
                                 rule='川幅 = 平水の幅 × 1.15 + 0.015 km（仮）。谷底の水田は川面から 6 m までを浸水とみなす。'),
                      elevationExaggeration=ELEVATION_EXAGGERATION, seed=30301, seaLevelM=0,
-                     townPattern='（作業票4で決める）',
+                     townPattern='合流点の半島旧市街と両岸の市街、谷沿いの町、馬壩北東の製鉄所',
                      sources=['© OpenStreetMap contributors (ODbL): Geofabrik Guangdong ' +
                               datasets['channels']['osm3s']['timestamp_osm_base'],
                               'AWS Terrain Tiles Terrarium z12', 'Esri World Imagery z12']),
@@ -627,6 +629,8 @@ def main():
             ruins=ruins),
         'sites': [],
     }
+    from towns import build_towns
+    build_towns(data, datasets['places']['elements'], covers)
     size = emit(data, kinds)
     report = dict(
         bytes=size,

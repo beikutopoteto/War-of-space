@@ -1832,6 +1832,46 @@ const GROUND_SHAPES={
     tone(barG([-.43,.53,0],[.40,.77,0],.1,.084),.72),
     at(box(.18,.28,.13),.42,.66,0,-.24), tone(barG([.46,.62,0],[.46,.05,0],.018,.018),.45),
     tone(obx(.21,.22,.26,-.41,.05,0),.81)],
+  /* 韶関・風采楼（明代重檐翠瓦の城門楼。石造アーチ基壇・朱柱・三重飛檐の翡翠瓦屋根・中央小ドーム） */
+  obFengcai:()=>{
+    const jade=[.16,.48,.38], verm=[.68,.22,.18], stone=[.82,.80,.75];
+    const eave=(w,y,h)=>tone(at(new THREE.CylinderGeometry(w*.52,w*.78,h,4),0,y+h/2,0,0,Math.PI/4),jade);
+    const cols=(w,y,h)=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([sx,sz])=>tone(obx(.055,h,.055,sx*w*.44,y,sz*w*.44),verm));
+    return [
+      /* 石造基壇と四面アーチ通路 */
+      tone(obx(.96,.30,.96,0,0,0),stone),
+      tone(obx(.32,.22,1.0,0,0,0),DK), tone(obx(1.0,.22,.32,0,0,0),DK),
+      tone(obx(1.02,.04,1.02,0,.30,0),.86),
+      /* 一重目（朱柱・欄干・翡翠瓦の反り屋根） */
+      tone(obx(.72,.26,.72,0,.34,0),verm), ...cols(.84,.34,.26), eave(1.16,.58,.14),
+      /* 二重目 */
+      tone(obx(.56,.22,.56,0,.70,0),verm), ...cols(.66,.70,.22), eave(.96,.90,.13),
+      /* 三重目（飛檐＋中央宝頂） */
+      tone(obx(.40,.18,.40,0,1.02,0),verm), eave(.76,1.18,.15),
+      tone(at(obDomeG(.14,.14),0,1.32,0),jade),
+      tone(at(new THREE.CylinderGeometry(.012,.024,.14,6),0,1.49,0),obBronze),
+    ];
+  },
+  /* 韶関・韶陽楼（蓮花山頂の五層唐宋楼閣。石段基壇・五重の朱柱と暗緑瓦屋根・金銅相輪） */
+  obShaoyang:()=>{
+    const roof=[.20,.34,.30], verm=[.64,.22,.17], plaster=[.88,.85,.79], stone=[.74,.72,.67];
+    const parts=[
+      tone(obx(1.04,.16,1.04,0,0,0),stone),
+      tone(obx(.88,.12,.88,0,.16,0),.82),
+    ];
+    let y=.28;
+    for(let i=0;i<5;i++){
+      const w=.74-i*.10, h=.24-i*.015, ew=w*1.44;
+      parts.push(tone(obx(w,h,w,0,y,0),plaster));
+      for(const [sx,sz] of [[-1,-1],[1,-1],[1,1],[-1,1]])
+        parts.push(tone(obx(.045,h,.045,sx*w*.48,y,sz*w*.48),verm));
+      parts.push(tone(at(new THREE.CylinderGeometry(w*.58,ew*.68,.11,4),0,y+h+.04,0,0,Math.PI/4),roof));
+      y+=h+.10;
+    }
+    parts.push(tone(at(new THREE.ConeGeometry(.24,.22,4),0,y+.10,0,0,Math.PI/4),roof));
+    parts.push(tone(at(new THREE.CylinderGeometry(.014,.032,.26,6),0,y+.32,0),obBronze));
+    return parts;
+  },
   /* 中東: 丸屋根の建物と細い塔（町の目印）。八角基壇のドーム・二段バルコニーのミナレット・前庭柱 */
   obDome:()=>[
     obx(.74,.34,.74,-.10,0,0), tone(obx(.78,.04,.78,-.10,.34,0),.82),

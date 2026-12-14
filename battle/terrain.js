@@ -1166,7 +1166,11 @@ function districtPlan(o){
  // 道の辺を升に入れ、建物が道にかからないようにする
  const roadBins=new Map();
  for(const r of [...roads,...extensions])for(let i=0;i<r.pts.length-1;i++){const A=r.pts[i],B=r.pts[i+1];for(let bx=Math.floor((Math.min(A[0],B[0])-.3)/BIN);bx<=Math.floor((Math.max(A[0],B[0])+.3)/BIN);bx++)for(let by=Math.floor((Math.min(A[1],B[1])-.3)/BIN);by<=Math.floor((Math.max(A[1],B[1])+.3)/BIN);by++)addBin(roadBins,bx*65536+by,[A,B,W(r)]);}
- const roadClear=(x,y,m)=>{for(const [A,B,w] of roadBins.get(Math.floor(x/BIN)*65536+Math.floor(y/BIN))||[])if(townSegDist(x,y,A,B)<w/2+m)return false;return mapDist(x,y)>=TOWN_W.art/2+m;};
+ const useCore=!o.industrial&&(o.core||o.rules?.coreDistrict&&T>=2);
+ const cf=useCore?townPolygonFrame(poly,a):null;
+ const narrowCore=!!(useCore&&(layout==='roadside'||Math.min(cf.rx,cf.ry)<1.1));
+ const artClearW=narrowCore?TOWN_ART_PAVEMENT*.72:TOWN_W.art;
+ const roadClear=(x,y,m)=>{for(const [A,B,w] of roadBins.get(Math.floor(x/BIN)*65536+Math.floor(y/BIN))||[])if(townSegDist(x,y,A,B)<(narrowCore?w*.72:w)/2+m)return false;return mapDist(x,y)>=artClearW/2+m;};
  // 小公園（住宅地区・trees 有効時のみ。建物を置く前に区画を確保する）
  const blocks=[],parks=[];
  const inPark=(x,y,m=0)=>blocks.some(b=>{const dx=x-b.x,dy=y-b.y,bu=dx*b.u[0]+dy*b.u[1],bv=-dx*b.u[1]+dy*b.u[0];return Math.abs(bu)<b.hu+m&&Math.abs(bv)<b.hv+m;});
@@ -1211,10 +1215,10 @@ function districtPlan(o){
  if(!detail||layout!=='grid'||parts.length){
   const frontage=layout==='roadside'||compact&&parts.length&&!linkedParts?[...roads,...arteries]:roads;
   for(const r of frontage){
-   const width=r.map?TOWN_W.art:W(r),front=compact&&(linkedParts||layout==='roadside'||r.narrow||r.map);
-   const setbacks=linkedParts?[.037,.049,.062,.076,.090]:front?
+   const width=r.map?artClearW:(narrowCore?W(r)*.72:W(r)),front=compact&&(linkedParts||layout==='roadside'||r.narrow||r.map);
+   const setbacks=narrowCore?[.026,.048,.072,.098]:linkedParts?[.037,.049,.062,.076,.090]:front?
     (layout==='organic'?[.055,.075]:[.045,.062]):modern?[.10,.23]:r.cls==='loc'?[.1,.29]:[.1];
-   const sites=townAlong(r.pts,front?.045:modern?.055:.06,linkedParts?.041:front?.061:modern?.075:.1);
+   const sites=townAlong(r.pts,narrowCore?.025:front?.045:modern?.055:.06,narrowCore?.038:linkedParts?.041:front?.061:modern?.075:.1);
    if(r.openEnd||r.frontage)sites.push(...townAlong(r.pts,townLen(r.pts)-.026,1));
    for(const p of sites){
     if(r.map&&wet(p.x,p.y))continue;
@@ -1242,6 +1246,21 @@ function districtPlan(o){
    if(partAt(x,y)===part&&!wet(x,y)&&roadClear(x,y,.012))cand.push({x,y,ang,part,compact:true,k:1+rnd()});
   }
  }
+ // 中心区画ルール（基本密度はそのまま維持し、主要市街の中心区画だけ高密度・高層化。狭小地では道を細くして建物を詰める）
+ let coreX=0,coreY=0,coreR=0;
+ if(useCore){
+  coreX=o.core?.at?.[0]??cf.cx; coreY=o.core?.at?.[1]??cf.cy;
+  coreR=o.core?.radius??(narrowCore?Math.max(1.2,Math.min(2.6,Math.hypot(cf.rx,cf.ry)*.78)):Math.max(.65,Math.min(1.6,Math.hypot(cf.rx,cf.ry)*.45)));
+  const cu=Math.cos(a),cv=Math.sin(a),step=narrowCore?.056:.072;
+  for(const q of cand)if(Math.hypot(q.x-coreX,q.y-coreY)<=coreR){q.core=true;q.k*=.6;}
+  for(let i=-coreR;i<=coreR;i+=step)for(let j=-coreR;j<=coreR;j+=step){
+   if(i*i+j*j>coreR*coreR)continue;
+   const x=coreX+i*cu-j*cv,y=coreY+i*cv+j*cu,part=partAt(x,y);
+   if(!wet(x,y)&&roadClear(x,y,narrowCore?.004:.008)&&(!blocks.length||!inPark(x,y,.012)))cand.push({x,y,ang:a,part,core:true,k:.15+rnd()*.6});
+  }
+  const boost=Math.round(o.target*((o.core?.densityMult??(narrowCore?2.4:1.55))-1));
+  if(boost>0)counts[0]+=boost;
+ }
  if(o.focus)for(const q of cand){
   const distance=Math.min(...o.focus.map(([x,y,r])=>Math.hypot(x-q.x,y-q.y)/r));
   q.k+=.8*Math.min(distance*distance,2);
@@ -1260,13 +1279,14 @@ function districtPlan(o){
  const overlap=(p,q,m)=>{for(const ax of [p.u,p.v,q.u,q.v]){const dist=Math.abs((q.x-p.x)*ax[0]+(q.y-p.y)*ax[1]);const rp=(p.hw+m)*Math.abs(p.u[0]*ax[0]+p.u[1]*ax[1])+(p.hd+m)*Math.abs(p.v[0]*ax[0]+p.v[1]*ax[1]);const rq=(q.hw+m)*Math.abs(q.u[0]*ax[0]+q.u[1]*ax[1])+(q.hd+m)*Math.abs(q.v[0]*ax[0]+q.v[1]*ax[1]);if(dist>rp+rq)return false;}return true;};
  const placed=[],placedBins=new Map(),ZONE=2.4;
  const fronts=new Map();
+ const eastAsia=o.rules?.buildingStyle==='eastAsia';
  function placeBuilding(q,key,scale,vertical,h,tint,stretch=1){
-  const b=box(q.x,q.y,q.ang,foot[key][0]*scale*stretch,foot[key][1]*scale),margin=detail&&!o.industrial?.006:.012;
-  const bMargin=detail&&!o.industrial?.006:T>=2&&!o.industrial?.007:margin;
+  const b=box(q.x,q.y,q.ang,foot[key][0]*scale*stretch,foot[key][1]*scale),margin=detail&&!o.industrial?.005:.012;
+  const bMargin=q.core?.0016:eastAsia&&!o.industrial?.0035:detail&&!o.industrial?.006:T>=2&&!o.industrial?.007:margin;
   const bucket=divider?streetSide(q.x,q.y):q.part+1;
   if(placedCounts[bucket]>=counts[bucket])return false;
   if(o.waterHits?.(b)||modern&&(corners(b).some(p=>acute(...p)||inGridWedge(...p))||streetIndex(b.x,b.y).some(s=>townSegmentHitsBox(
-   b,s,(s.road.map?TOWN_W.art:W(s.road))/2+margin))))return false;
+   b,s,(s.road.map?artClearW:(narrowCore?W(s.road)*.72:W(s.road)))/2+margin))))return false;
   if(!corners(b).every(([x,y])=>!wet(x,y)&&(!parts.length||partAt(x,y)===q.part)&&roadClear(x,y,margin)&&(!blocks.length||!inPark(x,y,margin))))return false;
   const bk=Math.floor(b.x/BIN)*65536+Math.floor(b.y/BIN);let hit=false;
   for(let dx=-1;dx<=1&&!hit;dx++)for(let dy=-1;dy<=1&&!hit;dy++)for(const p of placedBins.get(bk+dx*65536+dy)||[])if(overlap(p.b,b,bMargin)){hit=true;break;}
@@ -1275,11 +1295,26 @@ function districtPlan(o){
   if(preserveFronts&&q.road?.narrow)addBin(fronts,q.road,q.along);
   const p={key,b,s:scale,vertical,h,damage:0,zone,tint,stretch};placed.push(p);placedCounts[bucket]++;addBin(placedBins,bk,p);return true;
  }
+ const effTarget=counts.reduce((a,b)=>a+b,0);
  if(detail&&!o.industrial){
-  const landmarks=[['obDome',.145,1,0xe5caaa],['obSchool',.18,1,0xc7bca4],['obWaterTower',.10,1.55,0xd0d8ce]];
+  if(Array.isArray(o.landmarks)&&o.landmarks.length){
+   for(const lm of o.landmarks){
+    const key=lm.key, sc=lm.scale??.16, vert=lm.vertical??1, tint=lm.tint??0xffffff;
+    const tx=lm.at?.[0]??(useCore?coreX:o.x), ty=lm.at?.[1]??(useCore?coreY:o.y);
+    let ok=placeBuilding({x:tx,y:ty,ang:lm.ang??a,part:partAt(tx,ty),core:true},key,sc,vert,heights[key]*sc*vert,tint);
+    if(!ok){
+     const near=[...cand].sort((A,B)=>Math.hypot(A.x-tx,A.y-ty)-Math.hypot(B.x-tx,B.y-ty));
+     for(const q of near){ if(placeBuilding(q,key,sc,vert,heights[key]*sc*vert,tint)){ ok=true; break; } }
+    }
+   }
+  }
+  const landmarks=eastAsia
+   ?[['obTowerTwin',.12,1.15,0xd0d6dc],['obOffice',.15,1.15,0xcfd6dc],['obSchool',.18,1,0xd4d0c8],['obWaterTower',.10,1.55,0xc8d0d6]]
+   :[['obDome',.145,1,0xe5caaa],['obSchool',.18,1,0xc7bca4],['obWaterTower',.10,1.55,0xd0d8ce]];
+  const maxLm=(Array.isArray(o.landmarks)?o.landmarks.length:0)+(detail.landmarks??0);
   for(const q of cand){
-   if(placed.length>=Math.min(detail.landmarks??0,o.target))break;
-   if(placed.some(p=>Math.hypot(p.b.x-q.x,p.b.y-q.y)<1.25))continue;
+   if(placed.length>=Math.min(maxLm,effTarget))break;
+   if(placed.some(p=>Math.hypot(p.b.x-q.x,p.b.y-q.y)<1.1))continue;
    const [key,scale,vertical,tint]=landmarks[placed.length%landmarks.length];
    placeBuilding(q,key,scale,vertical,heights[key]*scale*vertical,tint);
   }
@@ -1293,7 +1328,7 @@ function districtPlan(o){
   ['obPipeRack','obFactory','obPipeRack','obTanks'],
   ['obFactory','obWarehouse','obTanks','obPipeRack']
  ];
- const stucco=[0xe1c9aa,0xd3b99a,0xcbb89b,0xdad0be,0xe8d7b7,0xbca992];
+ const stucco=eastAsia?[0xd8dad6,0xc9cfd3,0xdcd6cb,0xc1c8cd,0xcec8bf,0xbdc4c8]:[0xe1c9aa,0xd3b99a,0xcbb89b,0xdad0be,0xe8d7b7,0xbca992];
  if(corridors&&preserveFronts&&detail){
   const index=townStreetIndex([...roads,...arteries],.04);
   // 道沿いの町では、枝道の奥と集落の通りの両端にも家を配る。
@@ -1302,15 +1337,25 @@ function districtPlan(o){
       placed.some(({b})=>Math.hypot(b.x-end[0],b.y-end[1])<.145))continue;
    for(const q of cand){
     if(q.road!==r||Math.hypot(q.x-end[0],q.y-end[1])>=.12)continue;
-    const key='obCourtyardHouse',scale=.066;
+    const key=eastAsia?'obHouseFlat':'obCourtyardHouse',scale=eastAsia?.105:.066;
     if(placeBuilding(q,key,scale,1,heights[key]*scale,stucco[0]))break;
    }
   }
  }
  for(const q of cand){
-  if(placed.length>=o.target)break;
+  if(placed.length>=effTarget)break;
   if(detail){
    const r=shapeRnd(),small=q.front&&layout!=='organic';
+   if(eastAsia&&!o.industrial){
+    const key=q.core?(r<.28?'obBlockFlat':r<.56?'obOffice':r<.78?'obTower':r<.94?'obTowerME':'obTowerTwin')
+     :T>=2?(r<.44?'obBlockFlat':r<.72?'obOffice':r<.86?'obTowerME':'obHouseFlat')
+     :(r<.58?'obHouseFlat':'obBlockFlat');
+    const scale=(narrowCore&&q.core?.064:q.core?.080:T>=2?.086:.076)+r*(narrowCore?.018:.022);
+    const vertical=q.core?(['obTower','obTowerME','obTowerTwin'].includes(key)?1.28+r*.38:1.10+r*.32):(key==='obTowerME'?1.12+r*.32:1.0+r*.32);
+    const tint=stucco[Math.floor(shapeRnd()*stucco.length)];
+    placeBuilding(q,key,scale,vertical,heights[key]*scale*vertical,tint);
+    continue;
+   }
    const scale=o.industrial?.12+r*.028:(linkedParts&&q.part>=0?.054:small?.059:q.compact?.062:.077)+r*.025;
    const key=indBlocks?indSets[(q.block+q.band*3)%indSets.length][q.row%4]:o.industrial?works[(q.block+q.band*3)%works.length][q.row]:r<.52?'obCourtyardHouse':'obCourtyardVilla';
    const tint=o.industrial?(key==='obTanks'?0xc4c6b7:key==='obPipeRack'?0xc7ac84:0xc2b9a7):stucco[Math.floor(shapeRnd()*stucco.length)];
@@ -1410,7 +1455,8 @@ function districtPlan(o){
  }
  const xs=poly.map(p=>p[0]),ys=poly.map(p=>p[1]),c=[(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2],Redge=Math.max(...poly.map(p=>Math.hypot(p[0]-c[0],p[1]-c[1])));
  const tee=roads.filter(r=>r.cls==='loc').length;
- return {c,R0:Redge/1.24,Redge,grow:1,arms:[],roads:[...roads,...extensions],blocks,plaza:null,compound:null,parks,fences,trees,facilities:[],buildings:placed,tee,dead:0,W:{art:TOWN_W.art,col:Wc,loc:Wl}};
+ if(narrowCore)for(const r of roads)r.widthKm=(r.widthKm??townRoadWidth(r,Wc,Wl))*.72;
+ return {c,R0:Redge/1.24,Redge,grow:1,arms:[],roads:[...roads,...extensions],blocks,plaza:null,compound:null,parks,fences,trees,facilities:[],buildings:placed,tee,dead:0,W:{art:artClearW,col:narrowCore?Wc*.72:Wc,loc:narrowCore?Wl*.72:Wl}};
 }
 
 function townPlan(o){
@@ -1644,7 +1690,7 @@ function groundPlanTowns(d,buildingFoot,buildingHeights){
    // 地区（spec.clip）は1つの町として地区全体に街路網を張る（districtPlan）。
    if(spec.clip){const xs=spec.clip.map(p=>p[0]),ys=spec.clip.map(p=>p[1]),cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2,ext=Math.max(Math.max(...xs)-cx,Math.max(...ys)-cy)+.5,water=townWater(cx,cy,ext,!spec.industrial);
     const landWater=canalSetback&&!spec.industrial?townWater(cx,cy,ext):water;
-    const t=districtPlan({id,clip:spec.clip,layout:spec.layout==='district'?'grid':spec.layout,minRoad:spec.industrial?null:townRules?.minRoad,parts:spec.parts,focus:spec.focus,frontage:spec.frontage,frontages:spec.frontages,splitRoad:spec.splitRoad,streetCorridors:spec.streetCorridors,wet:(x,y)=>water(x,y)||!groundInside(x,y,spec.clip),water,landWater,canalAt,canalEdges,boardW:W,boardH:H,rules:townRules,edgeLinks:spec.edgeLinks,mapRoadSpecs:mapRoads,angle:spec.angle,tier,target,industrial:!!spec.industrial,waterHits:spec.industrial?null:waterHits,detail:spec.detail,mapRoads:mapRoads.map(r=>r.pts),seed,foot:buildingFoot,heights:buildingHeights});
+    const t=districtPlan({id,clip:spec.clip,layout:spec.layout==='district'?'grid':spec.layout,minRoad:spec.industrial?null:townRules?.minRoad,parts:spec.parts,focus:spec.focus,frontage:spec.frontage,frontages:spec.frontages,splitRoad:spec.splitRoad,streetCorridors:spec.streetCorridors,wet:(x,y)=>water(x,y)||!groundInside(x,y,spec.clip),water,landWater,canalAt,canalEdges,boardW:W,boardH:H,rules:townRules,edgeLinks:spec.edgeLinks,mapRoadSpecs:mapRoads,angle:spec.angle,tier,target,industrial:!!spec.industrial,waterHits:spec.industrial?null:waterHits,detail:spec.detail,landmarks:spec.landmarks,x:spec.x,y:spec.y,mapRoads:mapRoads.map(r=>r.pts),seed,foot:buildingFoot,heights:buildingHeights});
     t.R=t.Redge;townLayouts.set(spec,t);continue;}
    const nearest=groundNearestRoadPoint(d,site.x,site.y),center=Math.hypot(nearest.x-site.x,nearest.y-site.y)<.6?[nearest.x,nearest.y]:[site.x,site.y],redge=Math.sqrt(target*.19*.17/(.42*Math.PI))*1.24;
    const water=townWater(...center,redge*1.9+1.2,spec.layout!=='roadside');
@@ -1889,7 +1935,7 @@ function groundSetup(id){
   }
 
   // 同じ形を町ごとにまとめる。底面と高さは見本と同じく実際の頂点から測る。
-  const buildingKeys=['obHouseFlat','obBlockFlat','obDome','obOffice','obTowerME','obHQ','obWarehouse','obHangar','obTanks','obRadar','obDepot','obContainers'],buildingGeos={},buildingHeights={},buildingFoot={};
+  const buildingKeys=['obHouseFlat','obBlockFlat','obDome','obOffice','obTowerME','obTower','obTowerTwin','obSuper','obFengcai','obShaoyang','obHQ','obWarehouse','obHangar','obTanks','obRadar','obDepot','obContainers'],buildingGeos={},buildingHeights={},buildingFoot={};
   if(d.objects.settlements.some(s=>s.detail)||d.scenery?.districts?.some(s=>s.detail)){
    buildingKeys.push('obCourtyardHouse','obCourtyardVilla','obSchool','obWaterTower','obFactory','obPipeRack');
   }
@@ -3460,11 +3506,11 @@ world.userData.makeBridge=b=>{
 const buildingBase=(x,y,hw,hd,ang)=>{
  const cs=Math.cos(ang),sn=Math.sin(ang);
  let base=surfY(x,y);
- for(const [sx,sz] of [[-hw,-hd],[hw,-hd],[hw,hd],[-hw,hd]]){
+ for(const [sx,sz] of [[-hw,-hd],[hw,-hd],[hw,hd],[-hw,hd],[0,-hd],[0,hd],[-hw,0],[hw,0]]){
   const h=surfY(x+cs*sx+sn*sz,y+sn*sx-cs*sz);
   if(h<base)base=h;
  }
- return base;
+ return base-.0002;
 };
 const buildingMaterial=new THREE.MeshLambertMaterial({color:0xb6bab4,vertexColors:true});
 if(airfields.length)
@@ -3484,6 +3530,19 @@ for(const [spec,t] of townLayouts){const id=spec.site||spec.id;
     if(!spec.sceneryOnly)groundBuildings.push({minX:(toX(x)-ex)*GROUND_SCALE,maxX:(toX(x)+ex)*GROUND_SCALE,minZ:(toZ(y)-ez)*GROUND_SCALE,maxZ:(toZ(y)+ez)*GROUND_SCALE,bottom:base*GROUND_SCALE,top:(base+h)*GROUND_SCALE,x:toX(x)*GROUND_SCALE,z:toZ(y)*GROUND_SCALE,ang,w:hw*2*GROUND_SCALE,d:hd*2*GROUND_SCALE,key,settlement:p.zone??id,damage:0});
    });mesh.count=di;mesh.userData={groundObject:kind,settlement:id};mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);
   }
+ }
+}
+// 単独ランドマーク（山頂楼閣など地区外の象徴建築。d.objects.landmarks）
+if(Array.isArray(d.objects.landmarks)&&d.objects.landmarks.length){
+ for(const lm of d.objects.landmarks){
+  const geo=buildingGeos[lm.key]; if(!geo)continue;
+  const sc=lm.scale??.16, vert=lm.vertical??1, ang=lm.angle??0;
+  const hw=(buildingFoot[lm.key]?.[0]??1)*sc/2, hd=(buildingFoot[lm.key]?.[1]??1)*sc/2;
+  const base=buildingBase(lm.x,lm.y,hw,hd,ang);
+  const mesh=new THREE.InstancedMesh(geo,buildingMaterial,1), dummy=new THREE.Object3D();
+  dummy.position.set(toX(lm.x),base,toZ(lm.y)); dummy.rotation.set(0,ang,0); dummy.scale.set(sc,sc*vert,sc); dummy.updateMatrix();
+  mesh.setMatrixAt(0,dummy.matrix); mesh.setColorAt(0,new THREE.Color(lm.tint??0xffffff));
+  mesh.userData={groundObject:'buildings',settlement:lm.id||'landmark'}; mesh.castShadow=mesh.receiveShadow=true; world.add(mesh);
  }
 }
 // 廃墟（objects.ruins: 落ちた橋=案 A の V 字折れ、山崩れ=案 B2 の岩多め）。objects.ruins がない盤では何もしない。
@@ -3860,7 +3919,7 @@ if(typeof groundWithVisualRandom==='function'&&typeof GFX!=='undefined')groundWi
 // Far scenery is drawn with simple shapes (battle/ground-lod.js).
 if(typeof groundLodScenery==='function')groundLodScenery(world);
 // Shape geometries not used by this map have no mesh to dispose them on the next setup.
-for(const [key,g] of Object.entries(buildingGeos))if(![...townLayouts.values()].some(t=>t.buildings.some(b=>b.key===key)||t.facilities.some(b=>b.key===key)))g.dispose();
+for(const [key,g] of Object.entries(buildingGeos))if(![...townLayouts.values()].some(t=>t.buildings.some(b=>b.key===key)||t.facilities.some(b=>b.key===key))&&!(d.objects.landmarks||[]).some(lm=>lm.key===key))g.dispose();
 
 }
 function groundBoundScenery(world,splitTownTrees){

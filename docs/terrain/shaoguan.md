@@ -1,6 +1,6 @@
 # 韶関・北江の Y 字合流（shaoguan）
 
-第二章第3節「北江防衛戦（仮）」の 80×80 km の盤。今は作業票1（高さ・川と水）・作業票2（地面の種類と遮蔽の森）・作業票3（主な道路と橋・山崩れ）を `data/terrain/shaoguan.js` に収める。町・細かい植生・拠点・作戦領域はあとの票。生成手順は [tools/maps/shaoguan/README.md](../../tools/maps/shaoguan/README.md)。数値はすべて仮。
+第二章第3節「北江防衛戦（仮）」の 80×80 km の盤。作業票1（高さ・川と水）・作業票2（地面の種類と遮蔽の森）・作業票3（主な道路と橋・山崩れ）・作業票4（都市：町・地区・街路・建物・製鉄所）を `data/terrain/shaoguan.js` に収める。細かい植生（票5）・拠点確定・作戦領域はあとの票。生成手順は [tools/maps/shaoguan/README.md](../../tools/maps/shaoguan/README.md)。数値はすべて仮。
 
 ## 0. 資料と座標
 
@@ -212,6 +212,17 @@ y00  ^^^^^^^^  | 北江（広州へ）  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 - 作業票3の写真: `out/shaoguan-roads-overlay.png`（衛星写真に OSM の道・選んだ道路・橋・落ちた橋・山崩れを重ねた図）、`game-bridge-b.png`（合流点 B の組）、`game-bridge-d.png`（桂頭 D）、`game-landslide-s246.png`（S246 の山崩れ）。写真の仮作戦は爆破できる橋を `op.groundBridges` で置く。
 
 - 廃墟の立体模型（`objects.ruins`、2026-12-13 組み込み）: 落ちた橋 11 か所（4,456 三角形）＋山崩れ 3 か所（4,962 三角形）＝合計 **9,418 三角形**（17 メッシュ、全体比約 0.8%）。写真: `out/game-ruins-bridge-hw.png`・`game-ruins-bridge-road.png`・`game-ruins-landslide.png`・`game-ruins-whole.png`。バグダッドでは `ruinsMeshes: 0`。
+
+## 7.5 都市（作業票4、2026-12-14）
+
+`tools/maps/shaoguan/towns.py` で OSM 地名点・衛星写真（Esri z12）から 15 地区を生成し、`scenery.townRules.buildingStyle = 'eastAsia'` および `coreDistrict = true`（`docs/town-roads.md` 9節「中心区画ルール」）により、中国・広東省向けの市街ビル・集合住宅・現代住宅および工業施設（韶関製鉄所）を配置した。
+
+- **対象 15 地区（計 2,330 棟）**: 韶関・半島旧市街 (`old` 193)、東河 (`donghe` 228)、西河 (`xihe` 422)、西聯 (`xilian` 583)、馬壩 (`maba` 242)、韶関製鉄所 (`steel` 42・工業)、乳源 (`ruyuan` 308)、仁化 (`renhua` 170)、大塘 (`datang` 32)、周田 (`zhoutian` 32)、桂頭 (`guitou` 30)、大橋 (`daqiao` 18)、犁市 (`lishi` 12)、樟市 (`zhangshi` 11)、水江 (`shuijiang` 7)。
+- **接続・街路検査（`node tools/maps/shaoguan/check-towns.cjs`）**: 全 15 地区で `stubs: 0`、`gaps: 0`、`short: 0`。`check.cjs` は全項目合格（道路上 18,248 点通行可、川・落橋・山崩れの通行判定正常）。
+- **ランドマーク（票3.5、2026-12-14）**: 実在資料に基づき半島旧市街に **風采楼（`obFengcai`）**、蓮花山頂に **韶陽楼（`obShaoyang`、`objects.landmarks`）**、西河・東河・馬壩に高層ランドマーク（`obSuper` / `obTowerTwin`）を配置。
+- **接地検査（`shots-towns.cjs` / `out/models.json`）**: 2,328 棟＋単独ランドマーク（4,658 メッシュ判定）で浮き **0 件**（`maxGapM: -0.19 m`）。
+- **ファイルサイズ**: `data/terrain/shaoguan.js` 589 KB（バグダッド 963 KB より軽量）。
+- **写真**: `out/B/{near,low,far}.png`、`out/F/near.png`、`out/C/near.png`、`out/A/near.png`、`out/steel/near.png`。
 
 ## 8. 決めていないこと
 
