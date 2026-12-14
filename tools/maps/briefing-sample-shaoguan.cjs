@@ -342,6 +342,7 @@ for (const s of opSlides) {
     out.map.detailed=true;
     out.map.roadLabels=[['京広幹線',20,65],['仁化への道',55,70]];
     out.map.hideSites=['N1','N2'];
+    out.map.friendlyClose=[[-22,100],[-22,-20],[100,-20],[100,65]];
     const group=out.groups.find(g=>g.mid);
     if(!group)throw Error('差し込み命令の JSON が必要です');
     const {mid,subs,...info}=group;

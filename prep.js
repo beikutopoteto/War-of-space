@@ -2060,7 +2060,7 @@ function brSegmentDistance(q,a,dx,dy,len2){
   return Math.hypot(a[0]+dx*t-q[0],a[1]+dy*t-q[1]);
 }
 
-function brDrawFront(root,s){
+function brDrawFront(root,s,friendlyClose){
   const fill=root.querySelector('.br-front-fill'), lines=root.querySelector('.br-front-lines');
   fill.replaceChildren();
   lines.replaceChildren();
@@ -2069,10 +2069,11 @@ function brDrawFront(root,s){
   const ring=brPocketRing(pocket);
   const [x,y,w,h]=root.querySelector('.br-svg').getAttribute('viewBox').split(' ').map(Number);
   const outer=[[x-20,-y-h-20],[x+w+20,-y-h-20],[x+w+20,-y+20],[x-20,-y+20]];
-  const friendly=front?.length>1?brPath([...front,
+  const close=friendlyClose||[
     [Math.max(x+w+20,brEnd(front)[0]+60),brEnd(front)[1]-30],
     [Math.max(x+w+20,front[0][0]+60),front[0][1]+30]
-  ])+'Z':brPath(outer)+'Z';
+  ];
+  const friendly=front?.length>1?brPath([...front,...close])+'Z':brPath(outer)+'Z';
   const hole=ring?brPath(ring)+'Z':'';
   brEl('path',{d:brPath(outer)+'Z'+friendly+hole,'fill-rule':'evenodd',fill:'rgba(255,100,80,.24)'},fill);
   brEl('path',{d:friendly+hole,'fill-rule':'evenodd',fill:'rgba(80,165,255,.22)'},fill);
@@ -2417,7 +2418,7 @@ function updateBriefingSlide(){
   const layer=root.querySelector('.br-layer');
   if(layer){
     layer.innerHTML='';
-    const ring=front?brDrawFront(root,s):null;
+    const ring=front?brDrawFront(root,s,B.map?.friendlyClose):null;
     const frames=group?group.subs.slice(0,briefingStage+1).map(i=>slides[i]):slides.slice(0,idx+1);
     frames.forEach((frame,k)=>{
       const current=k===frames.length-1;
