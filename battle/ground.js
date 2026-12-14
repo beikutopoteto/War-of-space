@@ -2735,8 +2735,9 @@ function groundInitUnit(f,approaching=false){
   const spec=bodySpec;
   model.userData.groundShape=!!spec;
   if(spec){
-    const team=TEAM_COL[f.ally?2:f.team],base=new THREE.MeshStandardMaterial({color:team.clone().multiplyScalar(.5),emissive:team,emissiveIntensity:.22,metalness:.35,roughness:.5,vertexColors:true});
-    const mat=base.clone(); base.dispose(); mat.transparent=true; mat.userData.baseOpacity=1;
+    const team=TEAM_COL[f.ally?2:f.team];
+    const mat=WAS_PAINTED_KEYS.has(spec.key)?wasMaterial():new THREE.MeshStandardMaterial({color:team.clone().multiplyScalar(.5),emissive:team,emissiveIntensity:.22,metalness:.35,roughness:.5,vertexColors:true});
+    mat.transparent=true; mat.userData.baseOpacity=1;
     const special=groundVisualSpecialKeys(spec.key),geos=new Map([spec.key,...spec.move,...special].map(key=>[key,null]));
     // y: the table's lift of the shape before scaling (the sea assault carriers' waterline, docs/models.md 15.25)
     for(const key of geos.keys()){
@@ -2775,7 +2776,8 @@ function groundInitUnit(f,approaching=false){
   else if(['fighter','attack','supportAircraft'].includes(f.groundKind)) groundAircraft(model,TEAM_COL[f.ally?2:f.team]);
   else {
     const colTeam=f.ally?2:f.team,src=f.groundKind==='was'?craftMeshes[colTeam].was:shipMeshes[colTeam][f.groundKind==='sea'?(groundNavalModel(f)||f.type):'cv'];
-    const mat=src.material.clone(); mat.transparent=true; mat.userData.baseOpacity=1;
+    const mat=f.groundKind==='was'&&src.material.vertexColors?wasMaterial(colTeam!==1):src.material.clone();
+    mat.transparent=true; mat.userData.baseOpacity=1;
     const geo=f.groundKind==='was'?src.geometry.clone():shapeGeo(f.groundKind==='sea'?(groundNavalModel(f)||f.type):'cv');
     if(mat.vertexColors&&!geo.attributes.color)geo.setAttribute('color',new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count*3).fill(1),3));
     const mesh=new THREE.Mesh(geo,mat); mesh.scale.setScalar(f.groundKind==='was'?1:SHIP_SIZE[f.groundKind==='sea'?(groundNavalModel(f)||f.type):f.type]||f.scale); model.add(mesh);

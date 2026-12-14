@@ -113,8 +113,9 @@ const wasSpaceGeos=(()=>{
 })();
 const craftMeshes=[0,1,2,3].map(t=>{ const c=TEAM_COL[t].clone().lerp(new THREE.Color(1,1,1),.35);
   const mat=new THREE.MeshStandardMaterial({color:c.clone().multiplyScalar(.55),emissive:c,emissiveIntensity:.35,metalness:.2,roughness:.5});
-  const result=Object.fromEntries(Object.keys(CRAFT_SHAPES).map(k=>[k,instanced(craftGeo(k),mat,CRAFT_MAX)]));
-  const wasMat=mat.clone(); wasMat.vertexColors=true;
+  const wasMat=wasMaterial(t===0||t===2);
+  const result=Object.fromEntries(Object.keys(CRAFT_SHAPES).map(k=>[k,k==='was'
+    ?instanced(wasSpaceGeos.wasFly,wasMat,CRAFT_MAX):instanced(craftGeo(k),mat,CRAFT_MAX)]));
   for(const [k,g] of Object.entries(wasSpaceGeos)) result[k]=instanced(g,wasMat,CRAFT_MAX);
   return result; });
 

@@ -5,7 +5,7 @@
    A part may carry a tone: tone(g, k) darkens (k < 1) that part against the team colour, so tracks, wheels and glass read apart.
    All models here are flat shaded (one normal per face), unlike the space ships. */
 const tone=(g,k)=>{ g.userData.tone=k; return g; };
-/* join parts into one flat-shaded geometry with a grey vertex colour per part (multiplies the material's team colour) */
+/* Join parts into one flat-shaded geometry with a grey multiplier or an RGB vertex colour per part. */
 function groundJoin(parts,mono=false){
   parts=parts.filter(g=>{ if(g.userData.rig?.part==='frame'){ g.dispose(); return false; } return true; });
   parts=parts.map(g=>{ if(!g.index) return g; const n=g.toNonIndexed(); n.userData.tone=g.userData.tone; return n; });
@@ -195,10 +195,10 @@ const WAS_KIT=(()=>{ const dk=g=>tone(g,DK), J=(x,y,z,r,w=.08)=>tone(discG(x,y,z
       const bul=(u,z)=>{ const v=Math.max(-1,Math.min(1,z/hw(u))), uu=(u-(R[0]+R[1])/2)/((R[1]-R[0])/2); return -(ca*(1-v*v)+cl*(1-uu*uu)); };
       /* a small slab lying on the outer face at u, z */
       const on=(u,z,g,th,k)=>{ const e=.01, X=new THREE.Vector3(1,(bul(u+e,z)-bul(u-e,z))/(2*e),0).normalize(), Z=new THREE.Vector3(0,(bul(u,z+e)-bul(u,z-e))/(2*e),1).normalize(); g=g.index?g.toNonIndexed():g;
-        g.applyMatrix4(new THREE.Matrix4().makeBasis(X,new THREE.Vector3().crossVectors(Z,X),Z).setPosition(u,bul(u,z)-t/2-th/2+.003,z)); return tone(SH(g),k); };
+        g.applyMatrix4(new THREE.Matrix4().makeBasis(X,new THREE.Vector3().crossVectors(Z,X),Z).setPosition(u,bul(u,z)-t/2-th/2+.008,z)); return tone(SH(g),k); };
       /* reactive tiles: three-sided, set point to base in rows like a honeycomb of triangles (user 2026-11-13), over the middle of the slab */
-      const r=.044, tile=(u0,k,i)=>{ const up=(k+i)%2===0, g=new THREE.CylinderGeometry(r,r,.012,3); g.rotateY(up?Math.PI/2:-Math.PI/2); return on(u0+(up?r/2:r),k*.046,g,.012,.66); };
-      return [SH(curvedSlab(body,ca,cl,t,4,R)), tone(SH(curvedSlab(tip,ca,cl,t,4,R)),.42), on(-.37,0,box(.17,.012,.022),.012,GL),
+      const r=.044, tile=(u0,k,i)=>{ const up=(k+i)%2===0, g=new THREE.CylinderGeometry(r,r,.012,3); g.rotateY(up?Math.PI/2:-Math.PI/2); return on(u0+(up?r/2:r),k*.046,g,.012,i===3&&Math.abs(k)===1?WAS_REPUBLIC.stripe:(up?.92:.72)); };
+      return [tone(SH(curvedSlab(body,ca,cl,t,4,R)),WAS_REPUBLIC.shield), tone(SH(curvedSlab(tip,ca,cl,t,4,R)),.42), on(-.37,0,box(.17,.012,.022),.012,GL),
         ...[-.155,-.08,-.005,.07,.145].flatMap((u0,i)=>[-3,-2,-1,0,1,2,3].filter(k=>Math.abs(k)*.046+.04<hw(u0+r*.75)*.85).map(k=>tile(u0,k,i))),
         ...grips.map(g=>{ const l=new THREE.Vector3(...g).applyMatrix4(Mi), u=Math.max(-.25,Math.min(.36,l.x)), z=Math.max(-.6,Math.min(.6,l.z/hw(u)))*hw(u); return tone(barG(g,new THREE.Vector3(u,bul(u,z)+t/2,z).applyMatrix4(Ms).toArray(),.07,.05),.45); })]; },
     subArms:(y,r)=>[tone(at(new THREE.CylinderGeometry(r,r,.04,8),0,y,0),.6), tone(at(new THREE.CylinderGeometry(r*.9,r*.9,.03,8),0,y+.04,0),.6),
@@ -213,8 +213,6 @@ function curvedSlab(st,ca,cl,t,m=4,rng){ const U0=rng?rng[0]:st[0][0], U1=rng?rn
   const rim=(a,b)=>{ const A=pt(...a,1), B=pt(...b,1), C=pt(...b,-1), D=pt(...a,-1), o=V((A.x+B.x)/2-(U0+U1)/2,0,(A.z+B.z)/2); tri(A,B,C,o); tri(A,C,D,o); };
   for(let i=0;i<st.length-1;i++){ rim([i,0],[i+1,0]); rim([i,m],[i+1,m]); } for(let j=0;j<m;j++){ rim([0,j],[0,j+1]); rim([st.length-1,j],[st.length-1,j+1]); }
   const g=new THREE.BufferGeometry(); g.setFromPoints(P); g.computeVertexNormals(); return g; }
-/* the section of the W.A.S. shoulder armour, a stub wing: x along the chord (-1 the leading edge), thickest a third of the way back */
-const WAS_WING=[[-1,0],[-.35,1],[.45,.7],[1,0],[.45,-.45],[-.35,-.55]];
 /* 案1 骨組み型: the factory frame shows. The pilot sits in a small dark pod inside a roll cage; the limbs are bare struts with
    pistons and dark joints, the legs bend back at a hock and end in three toes; a high truss carries the arms; ammunition drums
    and belts on the back */
@@ -261,6 +259,120 @@ function wasSharp(){ const K=WAS_KIT, p=[];
     segG([-.5,.88,.03],[-.47,.8,.3],.07,.1,4), segG([.5,.88,.03],[.52,.64,.22],.07,.1,4),
     ...K.guns(-.47,.8,.46,[-.1,1.05,-.3]), ...K.shield(.64,.72,.17,-.5), ...K.cannon(.32,1.54,0,[.16,1.28,-.14]), ...K.subArms(.89,.12));
   return p; }
+/* 試作塗装。色は groundJoin の RGB。レンズと噴口の芯だけを発光域に置く。 */
+const WAS_METAL={joint:[.073,.078,.083],steel:[.285,.292,.295],gun:[.137,.143,.151],rubber:[.036,.04,.045],
+  rim:[.215,.22,.23],hot:[.53,.205,.096]};
+const WAS_UNION={armor:[.20,.25,.28],trim:[.096,.132,.164],stripe:[.075,.18,.26],light:[.075,.43,.57],shield:[.086,.107,.133]};
+const WAS_REPUBLIC={armor:[.161,.162,.17],trim:[.098,.102,.11],stripe:[.273,.087,.069],light:[.615,.155,.074],shield:[.118,.119,.128]};
+function wasPaint(parts,paint,group){
+  for(const g of parts){
+    const k=g.userData.tone??1;
+    if(Array.isArray(k))continue;
+    const part=group||g.userData.wasPart;
+    if(k===GL)tone(g,paint.light);
+    else if(k<=.38)tone(g,WAS_METAL.joint);
+    else if(part==='gun'||part==='shoulderL'||part==='shoulderR'||part==='shield')
+      tone(g,WAS_METAL.gun.map(c=>c*(.42+k)));
+    else if(k<.65)tone(g,paint.trim.map(c=>c*k*1.45));
+    else tone(g,paint.armor.map(c=>c*k));
+  }
+  return parts;
+}
+function wasMaterial(unionSpace=false){
+  const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.68,metalness:.16});
+  // 宇宙は全陣営で同じ頂点バッファ。連合色は頂点処理で装甲と識別色だけを切り替える。
+  if(unionSpace)mat.defines.WAS_UNION_SPACE=1;
+  mat.onBeforeCompile=shader=>{
+    shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`
+      #include <color_vertex>
+      #ifdef WAS_UNION_SPACE
+        if(color.r>color.b && color.g<.19) vColor=color.r>.5?vec3(.075,.43,.57):vec3(.075,.18,.26);
+        else if(color.r>.09 && color.b>color.r && color.g<color.r*1.03) vColor*=vec3(1.21,1.49,1.58);
+      #endif`);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      float lit=step(.5,max(vColor.r,vColor.b));
+      totalEmissiveRadiance+=vColor*(.095+lit*.82);`);
+  };
+  return mat;
+}
+/* 局所座標で組み、関節・翼・盾と同じ変換を一度だけ掛ける。 */
+function wasMount(parts,x,y,z,rx=0,ry=0,rz=0){
+  return parts.map(g=>at(g,x,y,z,rx,ry,rz));
+}
+const WAS_FLAT=[[.77,1],[1,.66],[1,-.66],[.77,-1],[-.77,-1],[-1,-.66],[-1,.66],[-.77,1]];
+function wasPanel(w,h,d,c,x,y,z,rx=0,ry=0,rz=0){
+  const a=w/2,b=h/2,t=d/2,e=Math.min(a*.2,b*.2,t*.58);
+  return tone(at(loft([[-t,a,b],[t-e,a,b],[t,a-e,b-e]],WAS_FLAT),x,y,z,rx,ry,rz),c);
+}
+function wasLens(x,y,z,r,color){
+  const m=WAS_METAL;
+  return [tone(at(tube(r,.028,12),x,y,z),m.joint),
+    tone(at(taper(r*.96,r*.88,.009,12),x,y,z+.014),m.rim),
+    tone(at(tube(r*.74,.006,12),x,y,z+.018),m.rubber),
+    tone(at(tube(r*.51,.005,12),x,y,z+.021),color),
+    tone(at(tube(r*.18,.003,6),x-r*.16,y+r*.18,z+.024),m.steel)];
+}
+function wasGrille(w,h,n,x,y,z,ry=0){
+  const m=WAS_METAL;
+  return wasMount([wasPanel(w,h,.023,m.rubber,0,0,0),
+    ...Array.from({length:n},(_,i)=>tone(at(box(w*.82,h/n*.38,.014),0,h*.79*((i+.5)/n-.5),.013,-.39),m.rim))
+  ],x,y,z,0,ry);
+}
+function wasRam(a,b,r){
+  const m=WAS_METAL,pt=t=>a.map((v,i)=>v+(b[i]-v)*t);
+  return [tone(segG(a,pt(.59),r,r,8),m.joint),tone(segG(pt(.49),pt(.61),r*1.16,r*1.16,8),m.rim),
+    tone(segG(pt(.58),b,r*.58,r*.58,8),m.steel),tone(segG(pt(.86),b,r*.85,r,8),m.gun)];
+}
+function wasJoint(x,y,z,s,r){
+  const m=WAS_METAL;
+  return [tone(discG(x,y,z,r,.051),m.rubber),tone(discG(x+s*.026,y,z,r*.82,.014),m.rim),
+    tone(discG(x+s*.035,y,z,r*.59,.012),m.gun),tone(discG(x+s*.04,y,z,r*.28,.01),m.steel)];
+}
+// レンズを一段奥に置いた低い旋回観測台。連合は偏心式、共和国は横長の窓を庇で覆う。
+function wasOptics(paint){
+  const e=paint===WAS_UNION,m=WAS_METAL,w=e?.182:.216;
+  return [tone(at(new THREE.CylinderGeometry(.08,.09,.055,12),0,0,0),m.joint),
+    tone(at(new THREE.CylinderGeometry(.083,.084,.013,12),0,.023,0),m.rim),
+    wasPanel(w,.096,.176,paint.trim,0,.067,.013),
+    wasPanel(w*.89,.069,.048,m.rubber,0,.066,.096),
+    ...wasLens(e?-.028:-.044,.065,.117,e?.031:.022,paint.light),
+    ...wasLens(.032,.07,.117,.017,m.steel),
+    ...wasLens(.061,.061,.116,.009,paint.light),
+    tone(at(loft([[-.102,w*.38,.019],[-.025,w*.59,.028],[.112,w*.52,.015,-.007],[.154,w*.42,.007,-.015]],FACET),0,.118,0),paint.armor),
+    ...[-1,1].flatMap(s=>[wasPanel(.034,.073,.115,m.gun,s*w*.495,.067,-.009,.12),
+      ...wasJoint(s*w*.51,.066,.012,s,.027)]),
+    wasPanel(.061,.039,.093,paint.trim,-.024,.149,-.011),
+    ...wasLens(-.024,.148,.035,.012,paint.light),
+    tone(segG([.067,.074,-.047],[.067,.153,-.066],.013,.01,8),m.gun),
+    tone(segG([.067,.15,-.065],[.067,e?.277:.21,e?-.094:-.08],.005,.003,6),m.steel)];
+}
+function wasExhaust(x,y,z,rx,ry){
+  const m=WAS_METAL;
+  return wasMount([tone(at(taper(.045,.058,.07,12),0,0,0),m.gun),
+    tone(at(tube(.06,.014,12),0,0,.031),m.rim),
+    tone(at(tube(.052,.014,12),0,0,.039),m.rubber),
+    tone(at(tube(.035,.009,10),0,0,.045),m.joint),
+    tone(at(tube(.021,.007,10),0,0,.049),m.hot),
+    ...[-1,1].flatMap(s=>[tone(at(taper(.015,.021,.058,8),s*.057,0,-.012),m.rim),
+      tone(at(tube(.016,.009,8),s*.057,0,.017),m.rubber)])
+  ],x,y,z,rx,ry);
+}
+// 肩上の装備の外装。前端と姿勢は各機の既存アンカーに合わせる。
+function wasJacket(paint,length){
+  const m=WAS_METAL;
+  return [wasPanel(.159,.145,.279,m.gun,0,0,-.011),
+    ...[-1,1].flatMap(s=>[wasPanel(.022,.094,.208,paint.trim,s*.081,0,-.016),
+      ...wasGrille(.114,.055,4,s*.094,.005,-.011,s*Math.PI/2)]),
+    wasPanel(.083,.049,.154,m.joint,-.018,.084,-.043),
+    ...wasLens(-.018,.083,.034,.017,paint.light),
+    tone(at(taper(.055,.044,.232,10),0,0,.31),m.gun),
+    ...[.226,.267,.41,length-.176].map((z,i)=>tone(at(tube(i<3?.056:.04,.023,10),0,0,z),i===1?m.joint:m.rim)),
+    ...[-1,1].flatMap(s=>[tone(at(box(.015,.035,.184),s*.042,0,.337),m.joint),
+      ...[-.082,-.043,-.004].map(t=>tone(at(box(.013,.036,.017),s*.048,0,length+t-.02),m.rubber))]),
+    tone(at(tube(.035,.024,10),0,0,length-.012),m.rim),
+    tone(at(tube(.023,.011,10),0,0,length-.004),m.rubber)];
+}
 /* 案1+3 (user decision 2026-11-12): the sharp body carried on the bare frame. From the sharp one: every limb four-sided and
    widening to its end, an angular chest, pointed pods on the shoulders, a small head with a fin, flared lower legs with vanes
    and pointed feet. From the frame: pistons along the legs, a truss out to the shoulders, the pilot's dark pod showing in a cage
@@ -292,7 +404,7 @@ function wasSharp(){ const K=WAS_KIT, p=[];
    ank: ankles [x,y,z] of the left (+X) and the right leg (the knee is found from them), foot: how far each foot's toes point down,
    elR/wrR/elL/wrL: elbow from shoulder, wrist from elbow, shield: [where from the forearm's middle, tilt, turn]. The nozzles of
    the pose (back and calves: p, d: where the exhaust goes, k: size) are left on the returned list as .nozzles */
-function wasMix(P={}){ const K=WAS_KIT, p=[], U=[], NZ=[], th=(a,b,r=.028)=>segG(a,b,r,r*.9,5), add=(a,d)=>a.map((v,i)=>v+d[i]), mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+function wasMix(P={}){ const K=WAS_KIT, R=WAS_REPUBLIC, p=[], U=[], NZ=[], th=(a,b,r=.028)=>segG(a,b,r,r*.9,5), add=(a,d)=>a.map((v,i)=>v+d[i]), mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
   const HY=.69+(P.hy||0), HZ=-.02, lean=a=>new THREE.Matrix4().makeTranslation(0,HY,HZ).multiply(new THREE.Matrix4().makeRotationX(a)).multiply(new THREE.Matrix4().makeTranslation(0,-.84,0)), M=lean(P.lean??.3), M0=lean(P.lean0??.12), SX=.28, W=v=>new THREE.Vector3(...v).applyMatrix4(M).toArray();
   /* a frame along a forearm: the elbow at the origin, +Z toward the wrist */
   const along=(el,wr)=>new THREE.Matrix4().compose(new THREE.Vector3(...el),new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),new THREE.Vector3(...wr).sub(new THREE.Vector3(...el)).normalize()),new THREE.Vector3(1,1,1));
@@ -301,16 +413,29 @@ function wasMix(P={}){ const K=WAS_KIT, p=[], U=[], NZ=[], th=(a,b,r=.028)=>segG
   for(const sx of [1,-1]){ const hip=[sx*.13,HY,HZ], ank=P.ank?P.ank[sx>0?0:1]:[sx*.23,.13,0], pitch=P.foot?P.foot[sx>0?0:1]:0,
       knee=P.ank||P.hy?(()=>{ const T=.3217, L=.3548, h=new THREE.Vector3(...hip), d=new THREE.Vector3(...ank).sub(h), dd=Math.min(d.length(),T+L-.004), dn=d.clone().normalize(), a=(T*T-L*L+dd*dd)/(2*dd),
         f=new THREE.Vector3(sx*.13,0,1); f.addScaledVector(dn,-f.dot(dn)).normalize(); return h.addScaledVector(dn,a).addScaledVector(f,Math.sqrt(Math.max(0,T*T-a*a))).toArray(); })():[sx*.2,.44,.17], S=along(ank,knee), SL=new THREE.Vector3(...knee).distanceTo(new THREE.Vector3(...ank));
-    p.push(tone(segG(hip,knee,.042,.042,4),.6), barG(add(mix(hip,knee,.06),[sx*.07,0,0]),add(mix(hip,knee,.8),[sx*.08,0,0]),.022,.075), K.J(...hip,.075,.1), K.J(...knee,.065,.1),
-      ...[1,-1].flatMap(f=>{ const o=[0,f*.039,f*.052], a=add(mix(hip,knee,.08),o), b=add(mix(hip,knee,.92),o), m=mix(a,b,.56); return [tone(segG(a,m,.03,.03,6),.35), tone(segG(mix(a,b,.5),m,.037,.037,6),.6), segG(m,b,.014,.014,5)]; }),
-      segG(knee,ank,.058,.08,4), K.dk(segG(add(mix(knee,ank,.5),[0,-.02,.06]),add(ank,[0,.05,.08]),.013,.013,4)),
+    p.push(tone(segG(hip,knee,.042,.042,4),.6),K.dk(barG(hip,add(hip,[sx*.103,0,0]),.043,.055)), barG(add(mix(hip,knee,.06),[sx*.07,0,0]),add(mix(hip,knee,.8),[sx*.08,0,0]),.022,.075), K.J(...hip,.075,.1), K.J(...knee,.065,.1),
+      ...[1,-1].flatMap(f=>{ const o=[0,f*.039,f*.052], a=add(mix(hip,knee,.08),o), b=add(mix(hip,knee,.92),o), m=mix(a,b,.56); return [tone(segG(a,m,.03,.03,6),.35), tone(segG(mix(a,b,.5),m,.037,.037,6),.6), tone(segG(m,b,.014,.014,5),WAS_METAL.steel)]; }),
+      tone(segG(knee,ank,.058,.067,4),R.trim), K.dk(segG(add(mix(knee,ank,.5),[0,-.02,.06]),add(ank,[0,.05,.08]),.013,.013,4)),
       /* in the shin's own frame (the ankle at the origin, +Z up to the knee, +y behind): the knee guard, thick but drawn out to
          a point above and below; behind the calf a thruster pod faired into the shin, its nozzle below and a fin on its back */
-      ...[at(loft([[-.19,.022,.016],[-.06,.066,.05],[.05,.074,.06],[.21,.016,.012,.01]],HEX),0,-.062,SL), at(loft([[-.15,.036,.036],[-.04,.052,.05],[.16,.014,.014,-.02]],HEX),0,.068,SL*.5),
-        K.dk(at(taper(.05,.03,.08,6),0,.07,SL*.5-.18)), tone(at(box(.014,.075,.2),0,.13,SL*.5-.02),.75)].map(g=>{ g.applyMatrix4(S); return g; }),
-      ...[at(box(.15,.08,.15),ank[0],.075,ank[2]-.01), at(loft([[-.19,.01,.013,-.03],[0,.038,.04]],SLAB),ank[0],.05,ank[2]-.07),
+      ...[at(loft([[-.19,.022,.016],[-.06,.066,.05],[.05,.078,.06],[.21,.009,.009,.01]],HEX),0,-.062,SL),
+        tone(at(loft([[-.10,.01,.008],[.02,.033,.02],[.14,.004,.004,.025]],HEX),0,-.111,SL),R.trim),
+        tone(at(loft([[-.04,.013,.006],[0,.022,.011],[.036,.006,.006]],HEX),sx*.059,-.089,SL),R.stripe),
+        at(loft([[.012,.036,.02],[.094,.054,.035],[.21,.043,.017]],HEX),0,-.047,0),
+        at(loft([[-.15,.036,.036],[-.04,.052,.05],[.16,.014,.014,-.02]],HEX),0,.068,SL*.5),
+        K.dk(at(taper(.05,.03,.08,6),0,.07,SL*.5-.18)),
+        tone(at(tube(.021,.012,6),0,.07,SL*.5-.22),WAS_METAL.hot),
+        tone(at(plate([[-.03,.1],[.085,-.19],[-.016,-.106]],.02),0,.128,SL*.5,0,0,Math.PI/2),.78)].map(g=>{ g.applyMatrix4(S); return g; }),
+      ...[tone(at(loft([[-.104,.045,.034],[-.02,.078,.057],[.07,.068,.028,-.012]],FACET),ank[0],.075,ank[2]),R.trim),
+      tone(at(loft([[-.09,.038,.01],[.04,.069,.01]],SLAB),ank[0],.01,ank[2]),WAS_METAL.rubber), at(loft([[-.19,.01,.013,-.03],[0,.038,.04]],SLAB),ank[0],.05,ank[2]-.07),
       ...[1,-1].flatMap(f=>[at(loft([[-.02,.042,.046],[.13,.038,.045,.028],[.24,.03,.034,.012]],SLAB),ank[0]+f*.046,.05,ank[2]+.04,0,f*.26,0), tone(at(loft([[.24,.03,.034,.012],[.33,.022,.025,-.004],[.42,.005,.009,-.036]],SLAB),ank[0]+f*.046,.05,ank[2]+.04,0,f*.26,0),.45)])]
         .map(g=>{ if(ank[1]!==.13||pitch){ g.translate(-ank[0],-.13,-ank[2]); if(pitch) g.rotateX(pitch); g.translate(...ank); } return g; }));
+    p.push(...wasJoint(knee[0]+sx*.059,knee[1],knee[2],sx,.059),
+      ...wasJoint(ank[0]+sx*.06,ank[1],ank[2],sx,.047),
+      ...wasRam(add(ank,[sx*.052,0,0]),add(knee,[sx*.072,0,0]),.022),
+      ...wasRam(add(hip,[sx*.04,0,-.025]),add(knee,[sx*.048,0,-.029]),.022),
+      ...[.23,.45,.67].map((t,i)=>tone(barG(add(mix(hip,knee,t-.105),[sx*.076,0,0]),
+        add(mix(hip,knee,t+.088),[sx*.076,0,0]),.043,.092),i===0?R.stripe:R.armor)));
     NZ.push({p:new THREE.Vector3(0,.07,SL*.5-.23).applyMatrix4(S).toArray(), d:new THREE.Vector3(0,0,-1).transformDirection(S).toArray(), k:.7, calfSide:sx});
     if(sx<0) p.push(K.dk(barG(add(mix(hip,knee,.14),[-.1,0,0]),add(mix(hip,knee,.78),[-.11,0,0]),.03,.06)), tone(barG(add(mix(hip,knee,.04),[-.1,0,0]),add(mix(hip,knee,.16),[-.1,0,0]),.025,.035),.6)); }
   /* the pelvis and the hip skirts (lower body, M0); then the upper body, upright: spine, shoulder beam, the body of two plates, the pilot's pod and its glass in a cage,
@@ -319,30 +444,54 @@ function wasMix(P={}){ const K=WAS_KIT, p=[], U=[], NZ=[], th=(a,b,r=.028)=>segG
   /* the body (user 2026-11-13, fifth note): two plates standing on edge, meeting in a sharp upright edge at the front and
      opening to the rear like a ship's bow — from the front it is one upright line; a dark deck sunk between them, the pilot's
      dark pod and its cage below. blade(a): one plate, its outline [y, z back from the edge], turned by a about the edge */
-  const ZF=.42, TA=.242, blade=a=>{ let g=plate([[1.2,0],[1.04,-.05],[1,-.36],[1.08,-.6],[1.3,-.56],[1.31,-.3]],.03); g=g.index?g.toNonIndexed():g; const e=tone(box(.012,.02,.1).toNonIndexed(),GL); g.rotateZ(Math.PI/2); e.translate(-Math.sign(a)*.018,1.17,-.12);
-    return [g,e].map(q=>{ q.rotateY(a); q.translate(0,0,ZF); return q; }); };
+  const ZF=.42, TA=.242, blade=a=>{
+    const s=-Math.sign(a);
+    return [
+      at(plate([[1.2,0],[1.04,-.05],[1,-.36],[1.08,-.6],[1.3,-.56],[1.31,-.3]],.03),0,0,0,0,0,Math.PI/2),
+      tone(at(plate([[1.2,-.025],[1.14,-.055],[1.16,-.28],[1.295,-.38],[1.286,-.25]],.018),s*.019,0,0,0,0,Math.PI/2),.8),
+      tone(at(box(.012,.018,.087),s*.029,1.19,-.126,.12),R.stripe),
+      ...wasGrille(.092,.085,5,s*.024,1.183,-.247,s*Math.PI/2),
+      ...[.133,.176,.219].map(z=>tone(discG(s*.031,1.084,-z,.009,.015),WAS_METAL.rim)),
+      tone(at(plate([[1.05,-.09],[1.02,-.32],[1.13,-.42],[1.12,-.21]],.022),s*.021,0,0,0,0,Math.PI/2),R.trim)
+    ].map(q=>{ q.rotateY(a); q.translate(0,0,ZF); return q; }); };
   U.push(th([0,.86,-.1],[0,1.25,-.1],.035), at(box(2*SX+.02,.045,.08),0,1.25,-.07), ...blade(Math.atan(TA)), ...blade(-Math.atan(TA)),
     tone(at(plate([[0,ZF-.03],[.135,-.16],[-.135,-.16]],.03),0,1.262,0),.35),
     /* the back of the body closed by a bulkhead between the plates' rear edges (user 2026-11-13: the back was open), raked
        forward a little like the edges, with two dark vents */
-    at(box(.31,.32,.03),0,1.15,-.15,.13), ...pair(tone(at(box(.07,.05,.02),.065,1.21,-.168,.13),DK)),
-    tone(at(loft([[-.1,.06,.08],[.02,.07,.105],[.17,.062,.09],[.27,.03,.04,-.02]],HEX),0,1,.02),.35), tone(at(loft([[.11,.068,.055],[.21,.052,.04,-.012]],HEX),0,1.05,.02),GL),
+    at(box(.31,.32,.03),0,1.15,-.15,.13), ...pair(tone(at(box(.07,.05,.032),.065,1.21,-.168,.13),DK)),
+    tone(at(loft([[-.1,.06,.08],[.02,.07,.105],[.17,.062,.09],[.27,.03,.04,-.02]],HEX),0,1,.02),.35), tone(at(loft([[.11,.068,.055],[.21,.052,.04,-.012]],HEX),0,1.05,.02),WAS_METAL.rubber),
     ...pair(th([.075,.88,.09],[.075,1.07,.15],.02)), ...pair(th([.085,.88,-.07],[.12,1.1,-.1],.02)),
-    /* the head (user 2026-11-13: bigger, after a concept sheet of a long low helmet — looked at, not copied): a low wedge
-       pointing forward on a dark neck ring; a chin piece below, a dark sensor slit set back between chin and shell, the shell in
-       three plates that overlap and sweep back — a ridged middle one and one each side splaying out to a point behind —
-       a box with a dark vent on each cheek, an aerial on the right. Built at one size and then scaled from the neck: 1.25 at first, then .7 of that (user 2026-11-13) */
-    ...[tone(at(new THREE.CylinderGeometry(.05,.055,.045,6),0,1.285,-.03),.35), tone(at(loft([[-.09,.06,.02],[.05,.055,.02],[.16,.028,.012,-.006]],SLAB),0,1.312,0),.6),
-    tone(at(box(.1,.026,.2),0,1.338,.015),GL), at(loft([[-.15,.034,.018,.014],[-.03,.052,.03],[.1,.042,.022,-.008],[.22,.012,.008,-.03]],FACET),0,1.372,0),
-    ...[1,-1].map(f=>at(loft([[-.19,.012,.008,.024],[-.1,.034,.018,.012],[.02,.04,.022],[.15,.014,.01,-.022]],FACET),f*.062,1.36,-.01,0,-f*.2,-f*.18)),
-    ...pair(tone(at(box(.05,.05,.1),.088,1.33,-.05),.8)), ...pair(tone(at(box(.03,.026,.035),.102,1.332,-.02),DK)), tone(at(box(.012,.14,.012),-.088,1.42,-.09,-.2),DK)].map(g=>{ g.translate(0,-1.275,.03); g.scale(.875,.875,.875); g.translate(0,1.275,-.03); return g; }),
+    ...wasMount(wasOptics(R),0,1.297,-.012,-.14),
     ...[.1,-.1].map(x=>{ const g=new THREE.CylinderGeometry(.085,.085,.17,8); g.rotateZ(Math.PI/2); return tone(at(g,x,1.02,-.215),.6); }),
-    ...[...pair(at(loft([[-.32,.03,.03],[-.1,.07,.07],[.1,.05,.05]],HEX),.17,1.1,-.27,-.5)), ...pair(K.dk(at(new THREE.CylinderGeometry(.04,.065,.1,6),.17,.94,-.55,1.1)))].map(g=>{ g.applyMatrix4(THR); return g; }),
+    // 背面の跳躍ユニットと後退翼は噴射口と同じ軸で旋回する。
+    ...[...pair(at(loft([[-.32,.047,.047],[-.1,.083,.082],[.1,.05,.05]],HEX),.17,1.1,-.27,-.5)),
+      ...pair(tone(at(plate([[.16,-.19],[.398,-.365],[.493,-.735],[.308,-.595],[.192,-.43]],.046),.012,1.395,0,-.82,0,-.43),R.trim)),
+      ...pair(at(plate([[.19,-.235],[.372,-.397],[.459,-.663],[.235,-.442]],.024),.023,1.415,-.018,-.82,0,-.43)),
+      ...[1,-1].flatMap(s=>[
+        ...wasExhaust(s*.17,.94,-.55,Math.PI-.47,0),
+        tone(at(tube(.052,.29,10),s*.218,1.06,-.36,-.5),WAS_METAL.gun),
+        ...[-.08,.08].map(t=>tone(at(tube(.055,.019,10),s*.218,1.06+.48*t,-.36+.88*t,-.5),WAS_METAL.rim)),
+        ...wasGrille(.105,.092,6,s*.261,1.053,-.36,s*Math.PI/2)])
+    ].map(g=>{ g.applyMatrix4(THR); return g; }),
     ...K.subArms(.9,.115));
-  const wing=()=>{ const g=loft([[0,.22,.06],[.1,.19,.056,-.004],[.24,.1,.028,-.026],[.34,.04,.01,-.05],[.41,.006,.003,-.066]],WAS_WING); g.rotateY(Math.PI/2); g.applyMatrix4(new THREE.Matrix4().set(1,0,0,0, 0,1,0,0, -.62,0,1,0, 0,0,0,1)); return g; };
-  const guard=()=>{ let g=plate([[.085,.11],[.085,-.09],[-.02,-.075],[-.15,.01],[-.02,.085]],.028); g=g.index?g.toNonIndexed():g; g.rotateZ(Math.PI/2); return g; };
-  for(const sx of [1,-1]){ const w=at(sx>0?wing():mirror(wing()),sx*(SX-.08),1.31,-.02);
-    U.push(K.J(sx*SX,1.22,-.02,.08,.1), w, at(guard(),sx*(SX+.085),1.2,-.02,0,0,-sx*.15),
+  // 軌道降下用の肩は、前縁を分割した耐熱板と後ろへ抜ける放熱器。
+  for(const s of [1,-1]){
+    U.push(...wasMount([
+      tone(loft([[-.36,.059,.035,.022],[-.158,.141,.089],[.08,.154,.08],[.221,.081,.041,-.023]],CREASE),R.trim),
+      tone(loft([[-.344,.049,.018,.086],[-.109,.139,.051,.07],[.103,.135,.036,.058],[.226,.073,.016,.023]],FACET),R.armor),
+      wasPanel(.167,.076,.092,WAS_METAL.joint,0,-.013,.169),
+      ...wasGrille(.127,.058,4,0,-.012,.217),
+      ...[-1,1].map(f=>wasPanel(.048,.071,.241,f===s?R.stripe:R.armor,f*.124,.011,.039,.08,-f*.16)),
+      ...[-.196,-.122,-.048,.026].map((z,i)=>wasPanel(.12,.062,.021,i===0?R.trim:R.armor,s*.072,.103,z,-1.42,0,-s*.13)),
+      ...wasGrille(.17,.071,5,s*.15,-.008,-.093,s*Math.PI/2),
+      ...[-1,1].map(f=>tone(segG([s*.081,-.044,-.177],[s*.126,f*.02,-.363],.014,.01,6),WAS_METAL.rim)),
+      wasPanel(.064,.042,.226,R.trim,s*.132,.037,-.263,.11,-s*.15),
+      ...wasLens(-s*.068,.023,.193,.012,R.light)
+    ],s*.367,1.292,-.047,.11,-s*.46,s*.248));
+  }
+  for(const sx of [1,-1]){
+    U.push(K.J(sx*SX,1.22,-.02,.08,.1),
+      at(plate([[.10,.11],[.10,-.13],[-.02,-.105],[-.179,.01],[-.02,.085]],.041),sx*(SX+.101),1.2,-.02,0,0,Math.PI/2-sx*.24),
       th([sx*.085,1.13,.12],[sx*(SX-.04),1.21,.02],.024), th([sx*.14,1.13,-.15],[sx*(SX-.04),1.21,-.06],.024), K.J(sx*.095,1.13,.12,.035,.05), K.J(sx*.15,1.13,-.15,.035,.05)); }
   for(const g of U) g.applyMatrix4(M);
   p.push(...U);
@@ -350,16 +499,27 @@ function wasMix(P={}){ const K=WAS_KIT, p=[], U=[], NZ=[], th=(a,b,r=.028)=>segG
   const shR=W([-SX,1.22,-.02]), elR=add(shR,P.elR||[-.025,-.13,-.02]), wrR=add(elR,P.wrR||[0,0,.36]), shL=W([SX,1.22,-.02]), elL=add(shL,P.elL||[.025,-.13,-.02]), wrL=add(elL,P.wrL||[.03,-.2,.27]), SH=P.shield||WAS_SHIELD_REST;
   for(const x of [.17,-.17]) NZ.push({p:new THREE.Vector3(x,.9,-.63).applyMatrix4(THR).applyMatrix4(M).toArray(), d:new THREE.Vector3(0,-.45,-.89).transformDirection(THR).transformDirection(M).toArray(), k:1});
   for(const [sh,el,wr] of [[shR,elR,wrR],[shL,elL,wrL]]){ const A=along(el,wr), hand=box(.09,.09,.1).toNonIndexed(); hand.translate(0,0,new THREE.Vector3(...wr).distanceTo(new THREE.Vector3(...el))+.035); hand.applyMatrix4(A);
-    p.push(segG(sh,el,.07,.08,4), K.J(...el,.06,.11), segG(el,wr,.06,.085,4), hand); }
+    const length=new THREE.Vector3(...wr).distanceTo(new THREE.Vector3(...el));
+    const side=Math.sign(sh[0]);
+    p.push(...wasJoint(el[0]+side*.051,el[1],el[2],side,.049),
+      ...wasRam(add(el,[0,-.043,0]),add(wr,[0,-.052,0]),.016),
+      ...[.26,.49,.72].map(t=>wasPanel(.095,.022,length*.21,R.trim,0,.069,t*length).applyMatrix4(A)),
+      tone(segG(sh,el,.07,.08,4),R.trim),K.J(...el,.06,.11),K.dk(segG(el,wr,.06,.07,4)),K.dk(hand),
+      loft([[-.025,.045,.048],[.08,.082,.078],[length-.043,.068,.066],[length,.044,.043]],FACET).applyMatrix4(A)); }
   /* right forearm: the guns, parallel to it; the belt sags from the receiver to the drum on the back */
   const AR=along(elR,wrR), b0=new THREE.Vector3(-.125,-.06,-.19).applyMatrix4(AR).toArray(), b3=W([-.1,.99,-.29]), b1=add(b0,[.03,-.15,-.07]), b2=[(b0[0]+b3[0])/2+.04,Math.min(b0[1],b3[1])-.17,(b0[2]+b3[2])/2-.05];
-  p.push(...K.guns2(-1).map(g=>{ g.applyMatrix4(AR); return g; }), K.dk(segG(b0,b1,.02,.02,5)), K.dk(segG(b1,b2,.02,.02,5)), K.dk(segG(b2,b3,.02,.02,5)));
+  p.push(...wasPaint([...K.guns2(-1),K.dk(at(box(.054,.157,.077),-.164,0,-.035))],R,'gun').map(g=>{ g.applyMatrix4(AR); return g; }), K.dk(segG(b0,b1,.02,.02,5)), K.dk(segG(b1,b2,.02,.02,5)), K.dk(segG(b2,b3,.02,.02,5)));
   /* left forearm: the shield, held by two brackets; over the left shoulder the cannon on its arm, with a brace from the drum */
   const mid=mix(elL,wrL,.5), C=W([SX+.02,1.58,0]);
-  p.push(...K.shield2(add(mid,SH[0]),SH[1],[mix(elL,wrL,.2),mix(elL,wrL,.85)],SH[2],SH[3]), ...K.cannon(...C,W([SX-.1,1.25,-.07])), K.dk(segG(W([.12,1.08,-.27]),[C[0],C[1]-.075,C[2]-.42],.022,.022,5)));
+  p.push(...K.shield2(add(mid,SH[0]),SH[1],[mix(elL,wrL,.2),mix(elL,wrL,.85)],SH[2],SH[3]));
+  p.push(...wasPaint([...K.cannon(...C,W([SX-.1,1.25,-.07])),at(tube(.047,.092,6),C[0],C[1],C[2]+.205)],R,'gun'), K.dk(segG(W([.12,1.08,-.27]),[C[0],C[1]-.075,C[2]-.42],.022,.022,5)));
+  p.push(...wasMount(wasJacket(R,1.42),...C));
+  for(const [a,b] of [[b0,b1],[b1,b2],[b2,b3]]){
+    for(let i=0;i<6;i++)p.push(tone(barG(mix(a,b,i/6),mix(a,b,(i+.76)/6),.047,.052),WAS_METAL.rim));
+  }
   p.nozzles=NZ; p.muzzle=[C[0],C[1],C[2]+1.42]; p.guns=[.062,-.062].map(y=>new THREE.Vector3(-.125,y,1.06).applyMatrix4(AR).toArray());
   p.gunAxis=new THREE.Vector3(0,0,1).transformDirection(AR).toArray();
-  return p; }
+  return wasPaint(p,R); }
 /* poses of the W.A.S. (wasMix). Walk: four steps — left foot ahead, passing, right foot ahead, passing; the arms move a little
    against the legs. Fire: braced, the shield turned to the front and held before the body while the cannon on the back fires.
    Fly…: the legs trail with the toes down; hover upright, move leaning far forward, up stretched, down with the legs drawn up ahead */
@@ -389,7 +549,7 @@ function wasEarthPart(target,part,...pieces){
 }
 /* Earth W.A.S. (approved model F, docs/models.md 18), built around the same pose data as wasMix. */
 function wasEarth(P={}){
-  const {dk,J}=WAS_KIT, parts=[], NZ=[];
+  const {dk,J}=WAS_KIT, parts=[], NZ=[], E=WAS_UNION;
   const add=(a,d)=>[a[0]+d[0],a[1]+d[1],a[2]+d[2]];
   const ni=g=>{ if(!g.index) return g; const n=g.toNonIndexed(); n.userData=g.userData; return n; };
   const put=(parts,M)=>parts.map(g=>{ g=ni(g); g.applyMatrix4(M); return g; });
@@ -463,7 +623,7 @@ function wasEarth(P={}){
       /* substantial layered front tank hip skirt flaps + dark hinge mounts + bolted ERA reactive tiles */
       dk(at(box(.064,.028,.034),s*.100,HY+.050,HZ+.120,0,s*.16,0)),
       tone(at(loft([[-.018,.062,.018],[.085,.068,.022],[.190,.050,.015,-.008]],TRAP),s*.104,HY+.040,HZ+.140,1.02,s*.18,0),.86),
-      tone(at(box(.078,.056,.020),s*.108,HY-.014,HZ+.170,-.48,s*.18,0),.72),
+      tone(at(box(.078,.056,.020),s*.108,HY-.014,HZ+.170,-.48,s*.18,0),E.trim),
       /* heavy layered tank side hip skirts + inner structural frame + bolted reserve armor packs */
       tone(at(loft([[-.132,.024,.090],[.01,.028,.102],[.132,.022,.080,-.010]],TRAP),s*.216,HY+.012,HZ+.008,0,0,-s*.24),.86),
       dk(at(box(.020,.078,.150),s*.194,HY+.022,HZ+.008,0,0,-s*.24)),
@@ -501,16 +661,17 @@ function wasEarth(P={}){
       ...[-1,1].flatMap(f=>[
         tone(segG([f*.054,-.054,.03],[f*.054,-.054,len*.58],.024,.024,6),.32),
         tone(segG([f*.054,-.054,len*.51],[f*.054,-.054,len*.60],.030,.030,6),.62),
-        tone(segG([f*.054,-.054,len*.58],[f*.054,-.054,len-.03],.014,.014,5),.88)
+        tone(segG([f*.054,-.054,len*.58],[f*.054,-.054,len-.03],.014,.014,5),WAS_METAL.steel)
       ]),
       tone(at(loft([[-.02,.078,.062],[.07,.090,.072],[len-.07,.076,.060],[len+.01,.050,.040]],FACET),s*.010,.016,0),.74),
-      at(loft([[.02,.066,.025],[.1,.080,.033],[len-.06,.062,.024],[len+.005,.040,.017]],TRAP),s*.020,.076,0),
-      tone(at(box(.022,.070,len*.46),s*.094,.014,len*.46),.66)
+      tone(at(loft([[.02,.066,.025],[.1,.080,.033],[len-.06,.062,.024],[len+.005,.040,.017]],TRAP),s*.020,.076,0),.91),
+      tone(at(box(.022,.070,len*.46),s*.094,.014,len*.46),E.trim)
     ]);
 
     /* forward angular wedge knee guard */
     wasEarthPart(parts,'legs',
-      at(loft([[-.06,.056,.031],[.025,.082,.056],[.095,.070,.048,-.012],[.15,.033,.021,-.029]],TRAP),knee[0],knee[1]+.026,knee[2]+.070,.35,s*.1,0),
+      tone(at(loft([[-.06,.056,.031],[.025,.082,.056],[.095,.070,.048,-.012],[.15,.033,.021,-.029]],FACET),knee[0],knee[1]+.026,knee[2]+.070,.35,s*.1,0),E.trim),
+      tone(at(box(.082,.017,.018),knee[0],knee[1]+.061,knee[2]+.113,.35,s*.1,0),E.stripe),
       dk(at(box(.118,.050,.060),knee[0],knee[1]+.005,knee[2]+.050))
     );
 
@@ -523,12 +684,25 @@ function wasEarth(P={}){
       tone(segG([s*.062,-.054,SL*.48],[s*.056,-.046,SL*.88],.012,.012,5),.8),
       tone(loft([[-.015,.116,.090],[.08,.118,.092],[SL-.08,.088,.070],[SL+.015,.064,.050]],FACET),.74),
       at(loft([[.01,.088,.027],[.09,.092,.033],[SL-.05,.072,.027],[SL+.015,.048,.017]],TRAP),0,.084,0),
-      tone(at(loft([[-.01,.026,.064],[.1,.030,.072],[.21,.017,.044]],TRAP),s*.114,-.005,0,0,0,-s*.16),.88),
+      tone(at(loft([[-.01,.026,.064],[.1,.030,.072],[.21,.017,.044]],FACET),s*.114,-.005,0,0,0,-s*.16),.88),
+      tone(at(box(.014,.087,.036),s*.14,-.008,.094,0,0,-s*.16),E.stripe),
+      tone(at(loft([[.065,.061,.009],[.089,.062,.01],[.197,.043,.007]],TRAP),0,.113,0,.05),E.trim),
       tone(at(loft([[.06,.046,.039],[.15,.058,.050],[SL-.08,.042,.033]],FACET),0,-.094,0),.52),
-      dk(at(taper(.031,.045,.076,6),0,-.112,.042,.48))
+      dk(at(taper(.031,.045,.076,6),0,-.112,.042,.48)),
+      tone(at(tube(.015,.012,6),0,-.130,.008,.48),WAS_METAL.hot)
     ],SF));
     NZ.push({p:new THREE.Vector3(0,-.130,.015).applyMatrix4(SF).toArray(), d:new THREE.Vector3(0,-.46,-.89).transformDirection(SF).toArray(), k:.65, calfSide:s});
-    wasEarthPart(parts,'legs',...foot);
+    wasEarthPart(parts,'legs',...foot,
+      ...wasJoint(knee[0]+s*.082,knee[1],knee[2],s,.066),
+      ...wasJoint(ank[0]+s*.108,ank[1],ank[2],s,.055),
+      ...wasRam(add(knee,[s*.097,0,-.016]),add(ank,[s*.13,0,-.029]),.021),
+      ...wasRam(add(hip,[s*.052,0,-.026]),add(knee,[s*.087,0,-.031]),.018),
+      ...put([
+        wasPanel(.132,.089,.021,E.trim,0,.111,.158,-1.48),
+        ...[-1,1].flatMap(f=>[wasPanel(.054,.068,.023,E.armor,f*.032,.124,.154,-1.48),
+          tone(at(tube(.007,.012,6),f*.032,.136,.148,-Math.PI/2),WAS_METAL.steel)]),
+        ...wasGrille(.082,.052,4,0,-.137,.146,Math.PI)
+      ],SF));
   }
 
   /* ---- 2. Armored waist belt, Earth-style heavy-equipment waist sub-arms ('torso'), & V-taper Upper Body ---- */
@@ -584,7 +758,8 @@ function wasEarth(P={}){
     /* armored lower abdominal bridge into waist armor */
     tone(at(loft([[.02,.082,.024],[.095,.090,.028],[.15,.068,.020,-.008]],TRAP),0,.908,.024),.76),
     /* hero thick, broad MBT-turret wedge upper chest prow */
-    at(loft([[-.165,.176,.042],[.02,.224,.060],[.175,.196,.046,-.016],[.315,.098,.020,-.056]],TRAP),0,1.102,.01),
+    at(loft([[-.165,.176,.042],[.02,.224,.060],[.175,.196,.046,-.016],[.298,.102,.029,-.05]],FACET),0,1.102,.01),
+    tone(at(loft([[.09,.058,.021],[.18,.069,.03,-.01],[.308,.046,.018,-.065]],FACET),0,1.131,.01),E.trim),
     tone(at(loft([[-.11,.078,.018],[.05,.102,.024],[.21,.064,.014,-.022]],TRAP),0,1.150,.01),.84),
     dk(at(box(.148,.018,.145),0,1.158,-.065)),
     /* sharp angled lower-chest breastplate + 3 compact MBT ERA reactive bricks */
@@ -592,7 +767,9 @@ function wasEarth(P={}){
     ...[-.066,0,.066].map(x=>tone(at(box(.056,.040,.024),x,.99,.246,-.40),.82)),
     /* chest front armored visor brow & recessed optical periscope strip */
     dk(at(box(.208,.028,.044),0,1.046,.272)),
-    tone(at(box(.152,.018,.024),0,1.044,.288),GL),
+    ...wasGrille(.132,.036,2,0,1.044,.301),
+    ...[-1,1].flatMap(s=>[wasPanel(.085,.063,.053,E.armor,s*.112,1.047,.221,.36,-s*.31),
+      ...wasLens(s*.073,1.046,.293,.012,E.light)]),
     /* high-set V-tapered chest flank cheeks & smoke dischargers */
     ...[-1,1].flatMap(s=>[
       dk(at(box(.036,.072,.135),s*.198,1.058,.005,0,0,-s*.24)),
@@ -606,17 +783,7 @@ function wasEarth(P={}){
     ...[-1,1].map(s=>tone(at(loft([[-.115,.024,.04],[.02,.028,.044],[.115,.018,.028,-.012]],TRAP),s*.124,1.208,-.008,0,s*.14,-s*.2),.82))
   );
 
-  /* Head (C): low-profile optical sensor turret-head + offset tank CITV sight + whip aerial (crown ~1.30 world, matching was4) */
-  wasEarthPart(U,'head',
-    dk(at(new THREE.CylinderGeometry(.05,.06,.05,6),0,1.186,.018)),
-    tone(at(loft([[-.084,.058,.025],[.04,.074,.031],[.112,.052,.021]],SLAB),0,1.216,.03),.56),
-    tone(at(loft([[.032,.064,.018],[.096,.068,.018],[.128,.052,.012]],SKIRT),0,1.242,.03),GL),
-    tone(at(loft([[-.112,.052,.024],[-.01,.082,.036],[.07,.076,.032],[.132,.05,.015,-.014]],FACET),0,1.272,.026),.96),
-    ...[-1,1].map(s=>tone(at(box(.022,.038,.08),s*.078,1.236,.004),.48)),
-    tone(at(box(.04,.032,.052),.056,1.312,-.005),.62),
-    tone(at(box(.03,.02,.014),.056,1.312,.022),GL),
-    dk(at(box(.01,.095,.012),-.074,1.32,-.06,-.32))
-  );
+  wasEarthPart(U,'head',...wasMount(wasOptics(E),0,1.194,.014,-.085));
 
   /* Backpack (D): twin hover thrusters + large conformal armored fuel tanks + lower drum, seated flush into C's rear bulkhead */
   const pyD=.008, pzD=-.020;
@@ -625,7 +792,11 @@ function wasEarth(P={}){
     tone(at(loft([[-.11,.146,.106],[-.035,.166,.12],[.08,.166,.118],[.115,.14,.098]],FACET),0,1.036+pyD,-.238+pzD),.82),
     tone(at(loft([[-.09,.146,.024],[.06,.16,.03]],TRAP),0,1.158+pyD,-.232+pzD,.1,0,0),.74),
     dk(at(box(.128,.144,.028),0,1.036+pyD,-.352+pzD)),
-    ...[-.044,0,.044].map(dy=>tone(at(box(.138,.015,.036),0,1.036+pyD+dy,-.356+pzD),.58)),
+    ...wasGrille(.132,.134,8,0,1.044,-.387,Math.PI),
+    ...[-1,1].flatMap(s=>[
+      tone(at(new THREE.CylinderGeometry(.049,.049,.198,10),s*.127,1.055,-.37),WAS_METAL.gun),
+      ...[-.073,.073].map(d=>tone(at(new THREE.CylinderGeometry(.054,.054,.016,10),s*.127,1.055+d,-.37),WAS_METAL.rim)),
+      wasPanel(.064,.048,.065,E.trim,s*.127,1.165,-.37)]),
     tone(at(tube(.058,.24,8),0,.885+pyD,-.248+pzD,0,Math.PI/2,0),.52),
     dk(at(box(.22,.022,.064),0,.834+pyD,-.25+pzD)),
     ...[-1,1].flatMap(s=>[
@@ -641,7 +812,7 @@ function wasEarth(P={}){
     wasEarthPart(U,'pack',...put([
       tone(at(loft([[-.095,.054,.08],[.01,.064,.088],[.085,.048,.07]],FACET),s*.198,.964+pyD,-.314+pzD,-.24,s*.16,0),.72),
       tone(at(box(.08,.024,.108),s*.21,.92+pyD,-.368+pzD,.36,s*.16,0),.86),
-      dk(at(taper(.036,.054,.088,8),s*.208,.872+pyD,-.348+pzD,.44,s*.16,0))
+      ...wasExhaust(s*.206,.88+pyD,-.352+pzD,Math.PI-.64,s*.08)
     ],THR));
     NZ.push({
       p:new THREE.Vector3(s*.214,.836+pyD,-.374+pzD).applyMatrix4(THR).applyMatrix4(M).toArray(),
@@ -664,10 +835,21 @@ function wasEarth(P={}){
   for(const sx of [1,-1]){
     wasEarthPart(U,sx<0?'armR':'armL',
       J(sx*SX,SY,SZ,.076,.104),
-      at(loft([[-.148,.088,.086],[0,.104,.098],[.148,.084,.078,-.008]],TRAP),sx*(SX+.026),SY+.016,SZ+.004,0,0,sx*.1),
-      tone(at(loft([[-.118,.022,.072],[.02,.026,.082],[.118,.02,.064]],SLAB),sx*(SX+.128),SY-.002,SZ+.004,0,0,sx*.24),.84),
-      dk(at(box(.022,.044,.165),sx*(SX+.102),SY+.028,SZ+.004)),
-      tone(at(box(.144,.024,.215),sx*(SX+.008),SY+.110,SZ-.004),.5)
+      // 地上機の肩は芯材を露出させ、天板と側面を独立した交換式装甲で覆う。
+      ...wasMount([
+        wasPanel(.246,.185,.304,E.trim,0,0,0),
+        wasPanel(.206,.108,.061,E.armor,0,.017,.145,.27),
+        ...wasGrille(.112,.065,4,sx*.03,.019,.181),
+        ...wasLens(-sx*.062,.012,.175,.016,E.light),
+        ...[-1,1].map(f=>wasPanel(.119,.064,.32,f===sx?E.armor:E.trim,f*.065,.098,-.012,.069,0,-f*.09)),
+        ...[-.091,.008,.107].map((z,i)=>wasPanel(.058,.175,.091,i===1?E.stripe:E.armor,sx*.136,-.01,z,0,0,sx*.17)),
+        ...[-.091,.008,.107].flatMap(z=>[-1,1].map(d=>tone(discG(sx*(.163-d*.009),-.009+d*.054,z,.009,.016),WAS_METAL.rim))),
+        ...wasGrille(.161,.109,6,0,0,-.156,Math.PI),
+        ...[-1,0,1].flatMap(i=>[
+          tone(at(tube(.015,.082,8),sx*.14,.078,-.07+i*.037,-.29,sx*1.26),WAS_METAL.gun),
+          tone(at(tube(.012,.011,8),sx*.178,.082,-.058+i*.037,-.29,sx*1.26),WAS_METAL.rubber)])
+      ],sx*.398,SY+.006,SZ,.04,0,-sx*.055),
+      tone(at(box(.144,.024,.215),sx*(SX+.008),SY+.124,SZ-.004),WAS_METAL.joint)
     );
   }
   parts.push(...put(U,M));
@@ -677,15 +859,16 @@ function wasEarth(P={}){
   const deckL=W([SX+.008,SY+.122,SZ-.004]), packL=W([.166,1.135+pyD,-.215+pzD]);
   const cPiv=[deckL[0]-.010,deckL[1]+.072,deckL[2]-.046], C=[cPiv[0],cPiv[1]+.068,cPiv[2]+.030];
   wasEarthPart(parts,'shoulderL',
+    ...wasMount(wasJacket(E,1.05),...C),
     tone(at(loft([[-.11,.068,.062],[.02,.076,.068],[.09,.064,.055]],TRAP),C[0],C[1]-.095,C[2]-.03),.52),
     J(...cPiv,.052,.145),
     tone(segG(packL,[C[0]-.035,C[1]-.068,C[2]-.065],.036,.032,6),.46),
     ...[-1,1].map(s=>tone(at(box(.028,.105,.13),C[0]+s*.074,C[1]-.035,C[2]-.03),.78)),
     at(loft([[-.33,.056,.054],[-.22,.076,.072],[.07,.078,.072],[.17,.062,.058,-.005]],TRAP),...C),
     dk(at(box(.105,.085,.072),C[0],C[1]-.004,C[2]-.34)),
-    tone(at(box(.078,.02,.32),C[0],C[1]+.078,C[2]-.07),.72),
+    tone(at(box(.078,.02,.32),C[0],C[1]+.078,C[2]-.07),WAS_METAL.steel),
     tone(at(box(.054,.052,.13),C[0]-.076,C[1]+.068,C[2]+.06),.58),
-    tone(at(box(.04,.034,.016),C[0]-.076,C[1]+.068,C[2]+.126),GL),
+    tone(at(box(.028,.018,.016),C[0]-.076,C[1]+.068,C[2]+.126),GL),
     tone(at(brl(.046,.15,.36,8),...C),.48),
     dk(at(brl(.032,.35,.92,8),...C)),
     tone(at(brl(.045,.5,.66,8),...C),.58),
@@ -708,7 +891,7 @@ function wasEarth(P={}){
   const makePod=()=>[
     dk(at(box(.044,.040,.084),0,-.046,-.024)),
     at(loft([[-.218,.032,.048],[-.175,.037,.055],[.175,.037,.055],[.218,.034,.051]],FACET),0,0,0),
-    tone(at(box(.044,.015,.366),0,.059,-.004),.90),
+    tone(at(box(.044,.015,.366),0,.059,-.004),E.trim),
     ...[-.105,.095].map(z=>dk(at(box(.080,.116,.026),0,0,z))),
     dk(at(box(.060,.094,.018),0,0,.212)),
     dk(at(box(.058,.088,.024),0,0,-.224)),
@@ -738,7 +921,7 @@ function wasEarth(P={}){
     /* Arm 2: short rear link to the bracket on the forward face of the upright pod. */
     J(...hub2,.024,.044),
     tone(segG(hub2,pPiv2,.020,.018,6),.54),
-    J(...pPiv2,.026,.052),
+    J(...pPiv2,.035,.052),
     ...put(makePod(),RM1),
     ...put(makePod(),RM2)
   );
@@ -778,6 +961,8 @@ function wasEarth(P={}){
     const FL=new THREE.Vector3(...wr).distanceTo(new THREE.Vector3(...el));
     const UF=frame(sh,el,[0,0,1]);
     wasEarthPart(parts,part,
+      ...wasJoint(el[0]+Math.sign(sh[0])*.063,el[1],el[2],Math.sign(sh[0]),.052),
+      ...wasRam(add(sh,[0,0,-.046]),add(el,[0,0,-.045]),.022),
       tone(segG(sh,el,.05,.046,6),.42), J(...el,.058,.102), tone(segG(el,wr,.048,.042,6),.42),
       ...put([
         tone(loft([[.04,.072,.066],[.12,.076,.072],[UL-.03,.066,.062]],FACET),.9),
@@ -786,7 +971,7 @@ function wasEarth(P={}){
       ...put([
         loft([[.02,.066,.06],[.11,.076,.068],[FL-.04,.066,.058],[FL,.054,.048]],SLAB),
         tone(at(box(.092,.072,.062),0,-.044,-.02),.82),
-        tone(at(box(.088,.084,.098),0,0,FL+.042),.46)
+        dk(at(loft([[FL-.015,.042,.04],[FL+.045,.052,.048],[FL+.089,.04,.032]],FACET),0,0,0))
       ],FF)
     );
   }
@@ -794,11 +979,14 @@ function wasEarth(P={}){
   /* Right forearm (-X): B's level heavy single autocannon with ribbed cooling jacket, angled box magazine & flared muzzle brake */
   const gx=-.114, gy=-.018, gz=.010;
   wasEarthPart(parts,'gun',...put([
+    ...wasGrille(.187,.077,4,gx-.055,gy,.139,-Math.PI/2),
+    ...[.412,.463,.514,.565].map(z=>tone(at(tube(.048,.016,8),gx,gy,z),WAS_METAL.rim)),
+    ...[.111,.148,.185,.222].map(z=>tone(at(box(.103,.084,.012),gx+.02,gy-.121,z,0,0,.18),WAS_METAL.joint)),
     ...[.06+gz,.23+gz].map(z=>tone(at(box(.160,.114,.038),gx*.46,gy*.4,z),.46)),
     tone(at(loft([[-.06+gz,.044,.05],[.03+gz,.058,.066],[.30+gz,.056,.062],[.36+gz,.042,.046]],FACET),gx,gy,0),.6),
     dk(at(box(.022,.04,.095),gx-.052,gy+.01,.16+gz)),
     tone(at(box(.038,.026,.26),gx,gy+.072,.15+gz),.46),
-    tone(at(box(.092,.135,.15),gx+.02,gy-.112,.155+gz,0,0,.18),.38),
+    tone(at(box(.092,.135,.15),gx+.02,gy-.112,.155+gz,0,0,.18),WAS_METAL.gun),
     tone(at(loft([[.35+gz,.046,.046],[.59+gz,.044,.044],[.63+gz,.036,.036]],FACET),gx,gy,0),.5),
     ...[.42+gz,.49+gz,.56+gz].map(z=>dk(at(box(.096,.024,.022),gx,gy,z))),
     dk(at(brl(.026,.35+gz,.90+gz),gx,gy,0)),
@@ -826,13 +1014,23 @@ function wasEarth(P={}){
   ];
   wasEarthPart(parts,'shield',...put([
     ...mounts,
-    tone(curvedShield(shMain,.128,.034),.56),
-    tone(curvedShield(shFace,.145,.016),.96),
+    tone(curvedShield(shMain,.128,.034),WAS_METAL.steel),
+    tone(curvedShield(shFace,.145,.016),E.shield),
+    // 盾の折り返しの内側だけに増加装甲を重ねる。
+    tone(at(plate([[-.104,.17],[.104,.17],[.118,.43],[.087,.525],[-.08,.397]],.012),.158,0,0,0,0,-Math.PI/2),E.armor),
+    ...[.209,.293,.377].map((z,i)=>wasPanel(.078,.176,.022,i===0?E.stripe:E.trim,.169,0,z,0,Math.PI/2)),
+    ...[-1,1].map(f=>wasPanel(.014,.024,.082,E.trim,.157,f*.088,.02)),
     tone(curvedShield([[-.165,-.126,.126],[-.146,-.114,.114]],.156,.025),.78),
     dk(at(box(.018,.184,.065),.151,0,-.104)),
-    tone(at(box(.015,.150,.036),.156,0,-.104),GL),
+    tone(at(box(.015,.150,.036),.156,0,-.104),WAS_METAL.rubber),
+    ...[-1,1].flatMap(s=>[
+      wasPanel(.034,.029,.502,WAS_METAL.gun,.106,s*.092,.159),
+      ...[-.173,.038,.268,.365].map(z=>tone(discG(.154,s*.108,z,.009,.019),WAS_METAL.steel)),
+      ...[-.03,.07,.21,.33].map(z=>tone(discG(.089,s*.092,z,.011,.015),WAS_METAL.rim))]),
+    ...[.017,.278,.374].map(z=>wasPanel(.034,.206,.032,WAS_METAL.gun,.108,0,z)),
+    ...wasGrille(.061,.132,6,.156,0,.022,Math.PI/2),
     tone(curvedShield([[.101,-.176,.175],[.146,-.168,.168]],.154,.025),.68),
-    tone(curvedShield([[.110,-.149,.148],[.132,-.145,.145]],.168,.012),.88)
+    tone(curvedShield([[.110,-.149,.148],[.132,-.145,.145]],.168,.012),WAS_METAL.gun)
   ],shieldFrame));
 
   /* The existing pile assembly mounts behind the face, beneath the forearm. */
@@ -861,6 +1059,7 @@ function wasEarth(P={}){
       tone(at(brl(.007,.330,.488,5),px+dx,py+dy,0),.92)
     ]),
     tone(at(box(.064,.068,.030),px+.004,py,.488),.54),
+    ...[.114,.262,.402].map(z=>tone(at(tube(.034,.021,10),px,py,z),WAS_METAL.rim)),
     /* The spike protrudes slightly beyond the diagonal toe. */
     tone(at(brl(.019,.450,.635,6),px,py,0),.92),
     tone(at(taper(.019,.009,.052,6),px,py,.661),.98)
@@ -874,11 +1073,12 @@ function wasEarth(P={}){
   parts.gunAxis=new THREE.Vector3(0,0,1).transformDirection(FFR).toArray();
   parts.rocketAxis=new THREE.Vector3(0,0,1).transformDirection(RM1).toArray();
   parts.wasEarth=true;
-  return parts;
+  return wasPaint(parts,E);
 }
 
 /* The game can keep using the Republic's pose names when the Earth standing key is selected. */
 const WAS_EARTH_KEYS={was4:'wasE',...Object.fromEntries(Object.keys(WAS_POSE).map(key=>[key,'wasE'+key.slice(3)]))};
+const WAS_PAINTED_KEYS=new Set([...Object.keys(WAS_EARTH_KEYS),...Object.values(WAS_EARTH_KEYS)]);
 /* the assault machine: step 1 or -1 says which foot is ahead */
 function mechParts(step,pitch=0){ const p=[], T=.4;
   for(const sx of [1,-1]){ const hip=[sx*.13,.82,-.05], ank=[sx*.13,.1,sx*step>0?.2:-.16], dy=ank[1]-hip[1], dz=ank[2]-hip[2], dd=Math.hypot(dy,dz), k=Math.sqrt(Math.max(0,T*T-dd*dd/4));

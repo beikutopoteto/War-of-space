@@ -5,7 +5,7 @@ const ROOT=path.resolve(__dirname,'..'),CDN='https://cdnjs.cloudflare.com/ajax/l
 function fxPage(){
   const TEAM=[0x4aa3ff,0xff5a4a], V=(x,y,z)=>new THREE.Vector3(x,y,z), still=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const unitMat=t=>{ const c=new THREE.Color(TEAM[t]); return new THREE.MeshStandardMaterial({color:c.clone().multiplyScalar(.5),emissive:c,emissiveIntensity:.22,metalness:.35,roughness:.5,vertexColors:true}); };
-  const mats=[unitMat(0),unitMat(1)], geos={}, geo=k=>geos[k]||(geos[k]=groundShapeGeo(k));
+  const mats=[unitMat(0),unitMat(1)], paint=wasMaterial(), geos={}, geo=k=>geos[k]||(geos[k]=groundShapeGeo(k));
   function stage(canvas,{dist=6,target=[0,.8,0],yaw=.9,pitch=.32}={}){
     const renderer=new THREE.WebGLRenderer({canvas,antialias:true}); renderer.setPixelRatio(Math.min(2,devicePixelRatio||1)); renderer.toneMapping=THREE.ACESFilmicToneMapping;
     const scene=new THREE.Scene(); scene.background=new THREE.Color(0x8fa3b0); scene.fog=new THREE.Fog(0x8fa3b0,60,220);
@@ -33,7 +33,7 @@ function fxPage(){
   /* ---- A: W.A.S. の動き ---- */
   (()=>{ const S=stage(document.getElementById('wasCanvas'),{dist:5.2,target:[0,.95,0],yaw:2.3,pitch:.22}), F=fxList(S.scene), note=document.getElementById('wasNote');
     window.FXV=S.view; const keys=['was4','wasWalk1','wasWalk2','wasWalk3','wasWalk4','wasFire','wasFly','wasFlyFire','wasFlyMove','wasFlyUp','wasFlyDown'], body=new THREE.Group(), meshes={}, data={}; S.scene.add(body);
-    for(const k of keys){ const parts=GROUND_SHAPES[k](); data[k]={nozzles:parts.nozzles,muzzle:parts.muzzle,guns:parts.guns}; for(const g of parts) g.dispose(); meshes[k]=new THREE.Mesh(geo(k),mats[0]); meshes[k].visible=false; body.add(meshes[k]); }
+    for(const k of keys){ const parts=GROUND_SHAPES[k](); data[k]={nozzles:parts.nozzles,muzzle:parts.muzzle,guns:parts.guns}; for(const g of parts) g.dispose(); meshes[k]=new THREE.Mesh(geo(k),paint); meshes[k].visible=false; body.add(meshes[k]); }
     const plumes=[0,1,2,3].map(()=>{ const p=GFX.plume(.16); body.add(p.group); return p; });
     const modes=[
       {label:'歩行',text:'4こまの歩き。盾を前に構えたまま、足に合わせて腕が少し前後します。',key:t=>'wasWalk'+(1+Math.floor(t/.24)%4),y:t=>.012*Math.sin(t/.24*Math.PI),scroll:1.1,power:0},
@@ -124,7 +124,7 @@ function fxPage(){
     const spec=(kind,side)=>groundModelFor(kind,side), rnd=(a=1)=>(Math.random()-.5)*2*a;
     /* 隊を置く: 体ごとの位置と砲口（箱の前の上寄り）を返す */
     function place(kind,team,z,face,y=0){ const s=spec(kind,team?'mars':'earth'), g=geo(s.key); g.computeBoundingBox(); const b=g.boundingBox, form=GROUND_FORMS[s.form]||[[0,0]];
-      return form.map(([fx,fz])=>{ const m=new THREE.Mesh(g,mats[team]); m.scale.setScalar(s.size); m.position.set(fx*s.size*1.6,y,z+fz*s.size*1.6*face); m.rotation.y=face>0?0:Math.PI; units.add(m);
+      return form.map(([fx,fz])=>{ const m=new THREE.Mesh(g,kind==='was'?paint:mats[team]); m.scale.setScalar(s.size); m.position.set(fx*s.size*1.6,y,z+fz*s.size*1.6*face); m.rotation.y=face>0?0:Math.PI; units.add(m);
         return {m,pos:m.position,muzzle:(h=.78)=>V(m.position.x,y+b.max.y*s.size*h,m.position.z+face*b.max.z*s.size*.95),top:b.max.y*s.size}; }); }
     const arc=(a,b,h)=>u=>V(a.x+(b.x-a.x)*u,a.y+(b.y-a.y)*u+h*4*u*(1-u),a.z+(b.z-a.z)*u);
     const line=(a,b)=>u=>a.clone().lerp(b,u);
