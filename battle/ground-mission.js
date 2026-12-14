@@ -50,10 +50,38 @@ function groundMissionUpdate(){
   }
   document.getElementById('gmBrief').hidden=!op.briefing||!window.WOS_MENU?.showBattleBriefing;
 }
-// 地図の上の拠点（四角に文字、色は陣営）と、引いた線
+// 地図の上の拠点（四角に文字、色は陣営）と前線指揮所マーカー、引いた線
 function groundMissionMapDraw(ctx,toX,toY,dpr){
+  const fhqBySite=new Map();
+  if(typeof groundForceStatus==='function'){
+    for(const r of groundForceStatus()){
+      if(!r.forwardHqKnownSiteId||r.hasSurrendered)continue;
+      if(r.team===1&&!r.seen)continue;
+      let list=fhqBySite.get(r.forwardHqKnownSiteId);
+      if(!list){list=[];fhqBySite.set(r.forwardHqKnownSiteId,list);}
+      list.push(r);
+    }
+  }
   for(const s of groundSites){
     const x=toX(s.x),y=toY(s.y),r=5.5*dpr;
+    const hqs=fhqBySite.get(s.id);
+    if(hqs?.length){
+      const anyPocket=hqs.some(h=>h.inPocketKnown);
+      const col=anyPocket?'#f2b84b':(s.owner===0?'#8fe8c0':'#ff6a45');
+      ctx.save();
+      ctx.strokeStyle=col;ctx.lineWidth=1.8*dpr;
+      if(anyPocket)ctx.setLineDash([3*dpr,2*dpr]);
+      ctx.strokeRect(x-r-2.5*dpr,y-r-2.5*dpr,2*(r+2.5*dpr),2*(r+2.5*dpr));
+      ctx.restore();
+      // 前線指揮所の旗印と軍団ラベル
+      ctx.fillStyle=col;
+      ctx.beginPath();ctx.moveTo(x+r+1*dpr,y-r-2*dpr);ctx.lineTo(x+r+6*dpr,y-r+.5*dpr);ctx.lineTo(x+r+1*dpr,y-r+3*dpr);ctx.closePath();ctx.fill();
+      if(typeof groundMapOutlinedText==='function'){
+        const ech=typeof GROUND_FORCE_ECH!=='undefined'?(GROUND_FORCE_ECH[hqs[0].echelon]||''):'';
+        const short=hqs.length>1?`${ech||'HQ'}×${hqs.length}`:`${ech?ech+' ':''}${hqs[0].name.slice(0,5)}`;
+        groundMapOutlinedText(ctx,short,x,y+r+6.5*dpr,7.2*dpr,col);
+      }
+    }
     ctx.fillStyle=s.owner===0?'#7fc8ff':s.owner===1?'#ff6a45':'#aab4c0';ctx.strokeStyle='#07141c';ctx.lineWidth=1.5*dpr;
     ctx.fillRect(x-r,y-r,2*r,2*r);ctx.strokeRect(x-r,y-r,2*r,2*r);
     ctx.fillStyle='#07141c';ctx.font=`bold ${8.5*dpr}px sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(s.id,x,y+.5);

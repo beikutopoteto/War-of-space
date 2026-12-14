@@ -651,6 +651,83 @@ test('maxOnBoardAt は時刻ごとに上限を切り替え、超過は groundFor
   assert.throws(()=>h.ctx.groundForceCheck(),/onBoard exceeds maxOnBoard/);
 });
 
+// 13. ハイブリッド前線指揮所: 非包囲時は地上部隊の最寄り拠点へ移転、包囲下では外へワープしない
+test('前線指揮所は非包囲なら最寄り拠点へ移転し、包囲下では外へワープしない',()=>{
+  const h=makeHarness({
+    hq:{0:'A',1:'E1'},
+    forces:[{id:'corp1',team:1,name:'第1軍団',echelon:'corps',troops:2000,respawnDelaySec:10}],
+    sites:[
+      {id:'A',x:75,y:40,owner:0},
+      {id:'E1',x:15,y:40,owner:1},
+      {id:'E2',x:45,y:40,owner:1}
+    ],
+    edges:[
+      {a:'E1',bNode:{id:'edgeW',x:0,y:40},owner:1},
+      {a:'E1',b:'E2',owner:1},
+      {a:'E2',b:'A',owner:0},
+      {a:'A',bNode:{id:'edgeE',x:80,y:40},owner:0}
+    ],
+    units:[
+      {team:1,force:'corp1',kind:'infantry',at:[16,40],name:'歩1'},
+      {team:1,force:'corp1',kind:'fighter',at:[46,40],name:'戦1'} // 航空機は指揮所選定から除外される
+    ]
+  });
+  h.ctx.groundForceStep(true);
+  // 航空機が E2 にいても地上部隊がいる E1 に置かれる
+  assert.equal(h.ctx.groundForceStatus()[0].forwardHqSiteId,'E1');
+  // 地上部隊を E2 へ移すと、補給線が繋がっているので E2 へ移転する
+  h.ctx.fleets[0].pos=h.ctx.groundSites.find(s=>s.id==='E2').pos.clone();
+  h.ctx.gameSec=5;h.ctx.groundForceStep(false);
+  assert.equal(h.ctx.groundForceStatus()[0].forwardHqSiteId,'E2');
+  // E1-E2 間の道路を切って E2 を包囲下にする → 地上部隊を外側へ逃がしても E1 へワープしない
+  h.setEdge(1,{owner:0});
+  h.ctx.fleets[0].pos=h.ctx.groundSites.find(s=>s.id==='E1').pos.clone();
+  h.ctx.gameSec=10;h.ctx.groundForceStep(false);
+  const st=h.ctx.groundForceStatus()[0];
+  assert.equal(st.inPocket,true);
+  assert.equal(st.forwardHqSiteId,'E2','包囲下では外へワープせず E2 に固定');
+});
+
+// 14. 敵前線指揮所の偵察と奪取クリア、および航空機の seenInPocket 除外
+test('敵前線指揮所は偵察で判明し、奪取で消え、航空機は包囲視認に含まれない',()=>{
+  let visibleAt=null;
+  const h=makeHarness({
+    hq:{0:'A',1:'E1'},
+    forces:[{id:'corp1',team:1,name:'第1軍団',echelon:'corps',troops:2000,respawnDelaySec:10}],
+    sites:[
+      {id:'A',x:75,y:40,owner:0},
+      {id:'E1',x:45,y:40,owner:1}
+    ],
+    edges:[
+      {a:'E1',b:'A',owner:0},
+      {a:'A',bNode:{id:'edgeE',x:80,y:40},owner:0}
+    ],
+    units:[
+      {team:1,force:'corp1',kind:'infantry',at:[45,40],name:'歩1'},
+      {team:1,force:'corp1',kind:'fighter',at:[45,40],name:'戦1'}
+    ]
+  });
+  h.ctx.groundVisible=(team,wx,wz)=>!!visibleAt&&Math.hypot(wx-visibleAt.x,wz-visibleAt.z)<1;
+  // 航空機だけ視認済みでも seenInPocket にならない
+  h.ctx.fleets[1].everSeen=true;
+  h.ctx.fleets[1].lastSeenPos=h.ctx.fleets[1].pos;
+  h.ctx.groundForceStep(true);
+  let st=h.ctx.groundForceStatus()[0];
+  assert.equal(st.inPocket,true);
+  assert.equal(st.inPocketKnown,false,'航空機の視認だけでは包囲判明にならない');
+  assert.equal(st.forwardHqKnownSiteId,null,'未偵察では前線指揮所は不明');
+  // E1 を偵察すると forwardHqKnownSiteId と inPocketKnown が判明する
+  visibleAt=h.ctx.groundSites.find(s=>s.id==='E1').pos;
+  st=h.ctx.groundForceStatus()[0];
+  assert.equal(st.forwardHqKnownSiteId,'E1');
+  assert.equal(st.inPocketKnown,true);
+  // 視界が外れても既知は維持されるが、味方が E1 を奪取すると消える
+  visibleAt=null;
+  assert.equal(h.ctx.groundForceStatus()[0].forwardHqKnownSiteId,'E1');
+  h.setSite('E1',{owner:0});
+  assert.equal(h.ctx.groundForceStatus()[0].forwardHqKnownSiteId,null);
+});
+
 const failed=results.filter(r=>!r.ok);
 for(const r of results){
   console.log(`${r.ok?'PASS':'FAIL'} | ${r.name}${r.ok?'':`\n  ${r.error}`}`);
