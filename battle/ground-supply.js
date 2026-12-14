@@ -29,7 +29,8 @@ function groundCircleAt(x,y){
 function groundSupplyBuild(){
   const d=WOS_TERRAIN[op.ground],roads=[],segments=[],nodes=[],edges=[],byPoint=new Map();
   const node=(x,y)=>{const key=x.toFixed(6)+','+y.toFixed(6);if(!byPoint.has(key)){byPoint.set(key,nodes.length);nodes.push({x,y,edges:[],rates:[0,0]});}return byPoint.get(key);};
-  for(const data of d.objects.roads){
+  // 作戦橋の取り付け区間と拠点への補給路。橋が落ちれば通常の開通判定で遮断される。
+  for(const data of [...d.objects.roads,...(op.groundSupplyLinks||[])]){
     const road={points:data.points,lengths:[0],cuts:[0]};roads.push(road);
     for(let i=1;i<road.points.length;i++){
       const a=road.points[i-1],b=road.points[i],length=Math.hypot(b[0]-a[0],b[1]-a[1]),along=road.lengths[i-1];

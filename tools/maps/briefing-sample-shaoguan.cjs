@@ -335,6 +335,24 @@ for (const s of opSlides) {
     lcSize: { w: lc.w, h: lc.h }
   });
 
+  // WOS_EXPORT=data/briefing-beijiang.js と --board-only で作戦図と P-05 を出力。
+  if(process.env.WOS_EXPORT){
+    const out=await page.evaluate(()=>__p.OPS.find(o=>o.id==='__op').briefing);
+    delete out.map.roads;
+    out.map.detailed=true;
+    out.map.roadLabels=[['京広幹線',20,65],['仁化への道',55,70]];
+    out.map.hideSites=['N1','N2'];
+    const group=out.groups.find(g=>g.mid);
+    if(!group)throw Error('差し込み命令の JSON が必要です');
+    const {mid,subs,...info}=group;
+    out.midop={duration:1440,groups:[{...info,subs:subs.map((_,i)=>i)}],slides:out.slides.splice(subs[0])};
+    out.groups=out.groups.filter(g=>!g.mid);
+    if(pageErrors.length)throw new AggregateError(pageErrors);
+    fs.writeFileSync(path.resolve(process.env.WOS_EXPORT),'/* tools/maps/briefing-sample-shaoguan.cjs WOS_EXPORT */\nwindow.WOS_BRIEFING_DATA=window.WOS_BRIEFING_DATA||{};\nwindow.WOS_BRIEFING_DATA.beijiang='+JSON.stringify(out)+';\n');
+    await browser.close();
+    return;
+  }
+
   await page.evaluate(() => {
     const { geo, cities, mountains, seas, el, d } = window.__geo;
     const st = document.createElement('style');

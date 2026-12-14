@@ -2379,3 +2379,156 @@ WOS_DATA.operations.push((()=>{
     }
   };
 })());
+
+// 第二章 第3節。配置・小隊数・控えは仮。
+WOS_DATA.operations.push((()=>{
+  const nwApproach={path:[[14.3,81],[14.285,79.935]]};
+  const neApproach={path:[[54.3,81],[54.277,79.641]]};
+  const southApproach={path:[[31.6,-1],[31.91,.944],[30.6,16.9],[37.7,31.6],[46,52]]};
+  const battalions=[
+    [['infantry',4],['infantry',4],['heavyInfantry',4],['heavyInfantry',4]],
+    [['vehicle',4],['vehicle',4],['apc',4],['scout',2]],
+    [['supply',2],['artillery',4],['mobileAA',2],['engineer',2]],
+    [['attack',1]]
+  ];
+  const names={infantry:'強化歩兵',heavyInfantry:'重強化歩兵',vehicle:'主力戦車',apc:'装甲兵員輸送車',
+    scout:'斥候',supply:'補給',artillery:'自走砲',mobileAA:'自走対空砲',engineer:'工兵',attack:'攻撃機',
+    fighter:'戦闘機',was:'陸戦型 W.A.S.',mechanicalAssault:'機械化突撃兵'};
+  function units(force,label,kinds,points,platoons=3){
+    return kinds.map((kind,i)=>{
+      const air=kind==='fighter'||kind==='attack';
+      return {name:label+' 第'+(i+1)+' '+names[kind]+(air?'隊':'中隊'),kind,force,
+        groundHoldSite:force==='hnDiv'?'BBBBDDFFBB'[i]:force==='arty'?'B':undefined,
+        at:points[i],platoons:air?1:platoons,stance:force?'engage':'evade',band:air?'low':'ground',groundAirborneAtStart:air};
+    });
+  }
+  const quick=units(null,'新兵',battalions.flat().map(r=>r[0]),
+    [[37.7,31.6],[37.37,31.9],[37.76,30.97],[38.17,32.22],[36.81,31.44],[38.55,31.06],[37.41,32.66],
+     [37.15,30.54],[38.9,32.04],[36.45,32.11],[38.3,30.31],[38.15,33.02],[36.35,30.82]]);
+  battalions.flat().forEach(([,n],i)=>quick[i].platoons=n);
+  const owned=site=>({site,owner:0}),missing=site=>({not:owned(site)});
+  const unmet=site=>({all:[{not:{flag:'met'+site}},missing(site)]});
+  const deadline=(at,condition,text)=>({when:{all:[{at},condition]},label:text,text});
+  const checkLine=(at,text)=>deadline(at,{all:[{not:{flag:'checked'+at}},{any:['C','E'].map(missing)}]},text);
+  const goal=(objective,until,label)=>({objective,goalShort:objective,deadline:{until,label}});
+  const intent=(team,force,type,zones,via)=>({intent:{team,force,type,zones,via}});
+  const push=(force,zones,via)=>intent(1,force,'seize',zones,via);
+  const spawn=(units,approach,ally=false)=>({spawn:{team:ally?0:1,ally,via:'edge',units,approach}});
+  const event=(id,at,...actions)=>({id,when:typeof at==='number'?{at}:at,do:actions});
+  const march=(force,at,until,kinds,via)=>({march:{force,at,until,kinds,via}});
+  const mark=(label,at,sec)=>({mark:{label,at,sec}});
+  const C=[62.178,64.702],E=[58.6,60.2],B=[37.99,44.814],H=[51.3,57],bridge=[51.219,57.319];
+  return {
+    id:'beijiang',chapter:'第二章 第3節',chapterTitle:'重力',requires:'mesopotamia',
+    stage:0.25,ground:'shaoguan',groundScale:'division',
+    name:'北江防衛戦（仮）',briefing:(typeof window!=='undefined'&&window.WOS_BRIEFING_DATA?.beijiang)||null,place:{body:'地球'},
+    date:'A.E. 45.10.03',start:'14:00',scale:'M',phase:'河川防衛',reward:750,
+    summary:'広州前面の防衛線が整うまで、韶関で共和国軍の南下を24時間阻止する。',
+    threat:'北西の京広幹線に敵先遣隊。東の湞江上流にも偵察反応あり。',
+    brief:'17:30 までに周田の浅瀬 C と大橋丘陵 E を確保せよ。前哨収容後の主橋爆破は任意。翌14:00まで本営 A を守れ。',
+    groundBridges:[{id:'B',at:B,label:'主橋 B（解放路橋）'},{id:'B2',at:[37.133,45.311],label:'武江橋'},
+      {id:'D',at:[20.202,61.552],label:'桂頭橋 D'}],
+    groundSupplyLinks:[{points:[[37.732,45.057],B,[38.176,44.534]]}],
+    groundHQ:{0:'A',1:'N1'},groundHQs:{0:['A','F'],1:['N1','N2']},groundSupportSites:['A','F'],
+    groundSortie:{site:'F',radiusKm:5,supplyBase:110,bannedKinds:['was']},
+    testForces:{name:'試遊旅団（第3節）',stage:0.25,note:'第二章 第3節の時点の想定　研究約1/4・W.A.S. なし',battalions},
+    groundSites:[...['A','B','D','F','G'].map(owned),...['C','E','H'].map(site=>({site,owner:null})),
+      {site:'N1',owner:1},{site:'N2',owner:1}],
+    groundForces:[
+      {id:'hnDiv',team:0,name:'粤北守備師団',echelon:'division',troops:15000,respawnDelaySec:30},
+      {id:'picket',team:0,name:'犁市前哨',echelon:'brigade',troops:400,respawn:false},
+      {id:'arty',team:0,name:'極東戦線砲兵群',echelon:'brigade',troops:3000,respawnDelaySec:30},
+      {id:'armorBde',team:0,name:'広州第1機甲旅団',echelon:'brigade',troops:5000,respawnDelaySec:30,approach:southApproach},
+      {id:'van',team:1,name:'先遣隊',echelon:'brigade',troops:4000,respawnDelaySec:15,maxOnBoard:6,approach:nwApproach},
+      {id:'mainBody',team:1,name:'敵主力',echelon:'division',troops:15000,respawnDelaySec:15,maxOnBoardAt:[[300,6],[480,11],[930,13]],approach:nwApproach},
+      {id:'crossing',team:1,name:'渡河隊',echelon:'brigade',troops:6000,respawnDelaySec:120,maxOnBoardAt:[[420,10]],approach:neApproach},
+      {id:'second',team:1,name:'第2梯団',echelon:'division',troops:10000,respawnDelaySec:120,maxOnBoard:8,approach:nwApproach}
+    ],
+    view:{targetKm:[42,45],dist:245,dir:[0,1,.75],max:650},
+    npc:{0:{side:'ally',doctrine:'earth',level:'standard',fixedHold:true,intent:{type:'hold',zones:['B','D','F']}},
+      1:{doctrine:'mars',level:'hard',intent:{type:'seize',zones:['G']}}},
+    quick,
+    groundAllies:[
+      ...units('hnDiv','粤北守備',['infantry','heavyInfantry','vehicle','mobileAA','infantry','vehicle','infantry','vehicle','fighter','fighter'],
+        [[38.3,44.6],[38.36,43.97],[38.77,45.22],[39.15,44.06],[20.07,61.16],[20.06,60.67],[36.81,31.44],[38.55,31.06],[37.75,43.54],[39.5,45.04]]),
+      ...units('picket','犁市前哨',['scout','apc'],[[30.8,56],[30.47,56.3]]),
+      ...units('arty','極東戦線',['artillery','artillery'],[[39.28,31.25],[37.76,30.97]])
+    ],
+    enemies:units('van','先遣隊',['heavyInfantry','heavyInfantry','vehicle'],[[29,60],[28.67,60.3],[29.06,59.37]],2),
+    groundScript:{
+      ...goal('周田の浅瀬 C と大橋丘陵 E を確保せよ',210,'17:30'),
+      loseText:'本営 A 喪失・自軍全滅・段階任務の期限切れで敗北',
+      win:{all:[{hold:{site:'A',team:0,until:1440}},...['C','E','H'].map(owned)]},
+      lose:[
+        {when:{lost:'A',team:0},text:'本営 A が陥落した。',label:'本営 A 喪失'},
+        {when:{playerWiped:true},text:'新兵大隊が全滅した。',label:'自軍全滅'},
+        deadline(210,{any:['C','E'].map(unmet)},'浅瀬と丘陵に布陣できなかった'),
+        checkLine(660,'東の線を破られた'),checkLine(930,'夜明け前に東の線が崩れた'),
+        deadline(1200,unmet('H'),'橋頭堡を押し返せなかった'),
+        deadline(1440,{any:['C','E','H'].map(missing)},'北江の防衛線を保持できなかった')
+      ],
+      events:[
+        ...['C','E','H'].map(site=>event('met'+site,owned(site),{flag:'met'+site})),
+        event('hold',0,intent(0,'hnDiv','hold',['B','D','F']),intent(0,'arty','hold',['B']),
+          intent(0,'picket','hold',['G']),push('van',['G']),march('van',null,120)),
+        event('contact',120,march('van',[30.8,58.3],345),spawn(units('van','東翼偵察',['scout','infantry','apc'],[[61,68],[60.67,68.3],[61.06,67.37]])),
+          push('van',['G','C','H','D']),march('van',C,480,['scout','infantry','apc']),{say:["犁市前哨", "北西の幹線より敵先遣隊が接近！ 砲撃を受けている、交戦に入る！"]},{say:["リコ軍曹", "北岸の前哨 G が交戦に入りました。東の周田の浅瀬 C 付近にも敵の偵察反応があります。17時30分までに、C と E の確保を済ませてください。"]}),
+        event('line',210,goal('浅瀬 C・丘陵 E を保持せよ',660,'01:00')),
+        event('withdraw',290,intent(0,'picket','withdraw',['B'],[B]),march('picket',[38.3,44.6],1440,null,[B]),{say:["犁市前哨", "前哨 G の維持は限界だ！ これより主橋 B へ向けて撤退する！"]},{say:["リコ軍曹", "前哨が主橋へ下がり始めました。全員が南岸へ渡り切るまで、橋は落とさないでください。"]}),
+        event('clear',320,mark('主橋 B 爆破可能（任意）',B,70),{say:["リコ軍曹", "確認しました。前哨、主橋 B を渡り切りました！ 敵の奪取班が追ってきています。主橋の位置、作戦図に出しました。……地点攻撃で落とせるなら、今のうちです。"]}),
+        event('demolition',330,{bridgeDown:'D'},{say:["北江工兵大隊", "後退部隊の通過を確認、桂頭橋 D を爆破する！ ……よし、落ちた！"]},{say:["リコ軍曹", "桂頭橋 D の落橋を確認しました。……日が完全に落ちます。夜間は視界が狭まりますので、ご注意ください。"]}),
+        event('rush',345,push('van',['B'],[B]),march('van',[38.3,44.6],420,['vehicle','heavyInfantry']),mark('敵奪取班',B,30)),
+        event('feint',360,spawn(units('mainBody','主力',['vehicle','vehicle','apc','artillery','fighter','attack'],
+          [[38,49],[37.67,49.3],[38.06,48.37],[38.47,49.62],[37.11,48.84],[38.85,48.46]])),push('mainBody',['B']),march('mainBody',[38.3,44.6],570,['vehicle','apc']),{say:["粤北守備師団", "主橋 B の正面に敵主力！ 戦車と自走砲が押し寄せている、新兵大隊、手の空いた隊があれば支援を頼む！"]},{say:["リコ軍曹", "武江の正面、敵の反応が急に増えました。……ただ、少し動きが大げさな気もします。東の湞江側から目を離さないでください。"]}),
+        event('heat',420,spawn(units('crossing','渡河隊',['was','was','mechanicalAssault','mechanicalAssault','mechanicalAssault',
+          'infantry','infantry','infantry','engineer','apc'],[[52.01,61.93],[51.57,62.28],[52.06,61.37],[52.47,62.62],[51.11,61.84],
+          [52.85,61.46],[51.71,63.06],[51.45,60.94],[53.2,62.44],[50.75,62.51]],2)),
+          march('crossing',[51.5,59.5],480),mark('北岸に熱源反応',[52,62],60),{say:["リコ軍曹", "少佐、北岸の東で大きな熱源反応！ 解析します……陸戦型 W.A.S. を含む渡河部隊みたいです。橋のない水江の渡し H へ向かっています。位置、作戦図に出しました。"]}),
+        event('ford',480,push('crossing',['H'],[[51.5,58]]),march('crossing',H,810,['was','mechanicalAssault','infantry']),
+          march('crossing',[51.17,58.3],660,['engineer','apc'])),
+        event('bridge',570,{bridge:{team:1,id:'hBridge',at:bridge,buildSec:60,builder:'crossing'}},
+          mark('敵仮橋 架橋中',bridge,60),push('mainBody',['H','E','C']),{say:["リコ軍曹", "水江の渡し H に敵の工兵！ 仮橋を架け始めています、完成までおよそ60秒の見込みです！ 架かってしまうと敵の戦車が南岸へ渡ってきます。工兵を直接叩くか、地点攻撃で止めてください。"]}),
+        event('expand',650,march('crossing',E,810,['mechanicalAssault','infantry'])),
+        // 両渡河点が空けば、浅瀬を抜けた主力の別働隊が百旺大橋を渡って本営へ南下する。
+        event('breakthrough',{all:[{at:480},{not:{at:570}},{site:'C',owner:1},{site:'H',owner:1}]},
+          spawn(units('mainBody','浅瀬突破',['vehicle','vehicle','vehicle','vehicle','apc'],
+            [[61.3,64.1],[61.5,64.2],[61.9,63.9],[61,64.1],[62.4,64.1]],4)),
+          march('mainBody',[30.6,16.9],1440,['vehicle','apc'],[E,[40,38],[35.087,38.969],[32,36]]),
+          march('crossing',[30.6,16.9],660,['mechanicalAssault'],[[43,42],[32,36]])),
+        event('night',660,{flag:'checked660'},goal('夜明けまで C・E を保持せよ',930,'05:30')),
+        event('infiltrate',810,push('crossing',['F'],[[46,52],[42,39]]),march('crossing',[37.7,31.6],1440,['was'],[[46,52],[42,39]]),{say:["リコ軍曹", "大橋丘陵 E の西を敵反応がすり抜けました！ 識別、出ました……陸戦型 W.A.S. です。南の補給拠点 F を狙っているみたいです。朝に着く増援の道もそこを通ります。"]},{say:["粤北守備師団", "補給拠点 F の予備隊、迎撃に出る！ 持ち場からは離れん、新兵大隊も挟んでくれ！"]}),
+        event('dawn',930,{flag:'checked930'},spawn(units('armorBde','広州第1機甲',['vehicle','vehicle','vehicle','apc','infantry'],[]),southApproach,true),
+          intent(0,'armorBde','hold',['B'],[[30.6,16.9],[37.7,31.6],[46,52]]),
+          goal('橋頭堡 H を押し返せ',1200,'10:00'),{flash:{pre:["広州第1機甲旅団", "広州第1機甲旅団、南の幹線より到着した！ これより B の南東へ展開し、敵橋頭堡の側面を押さえる！"],from:'華南戦区司令部',to:'中央アジア新兵大隊',
+          text:"緊急命令を下す。夜間の渡河で水江の渡し H に橋頭堡を許した。第1機甲旅団が西の側面を蓋する間に、新兵大隊は10時00分までに渡し H を奪還し、敵の仮橋を断て！",orders:'midop',post:["リコ軍曹", "緊急命令、作戦図に反映されました。夜が明けて視界が戻ります。少佐、H の橋頭堡を押し返しましょう。"]}}),
+        event('counter',{all:[{at:930},{inside:{team:0,player:true,land:true,at:H,radiusKm:5}}]},
+          spawn(units('mainBody','北岸反撃',['vehicle','heavyInfantry'],[[51.5,58],[51.17,58.3]],2)),push('mainBody',['H']),march('mainBody',H,1100,['heavyInfantry'])),
+        event('second',{any:[{at:1200},{after:{event:'metH',sec:30}}]},
+          spawn(units('second','第2梯団',['vehicle','vehicle','vehicle','heavyInfantry','was','apc','infantry','infantry'],
+            [[38,49],[37.67,49.3],[38.06,48.37],[38.47,49.62],[37.11,48.84],[61,68],[60.67,68.3],[61.06,67.37]],2)),
+          push('second',['B','C']),march('second',C,1440,['infantry','apc']),
+          march('second',[38.3,44.6],1440,['was','vehicle','heavyInfantry']),push('mainBody',['B','C']),{say:["リコ軍曹", "北から新たな敵集団！ 識別、出ました……第2梯団と W.A.S. の補充みたいです。主橋 B と周田の浅瀬 C の両面へ来ます。"]}),
+        event('final',1200,goal('本営 A・浅瀬 C・丘陵 E・渡し H を保持せよ',1440,'14:00')),
+        event('slow',1380,{stopReinforcements:1},{say:["リコ軍曹", "……少佐、少し変ですね。敵の追加投入が急に止まりました。あれだけの数がいながら、深追いしてこないみたいです。……とにかく、予定時刻の14時00分まであと少しです。"]})
+      ]
+    },
+    result:{winLog:['作戦成功','北江の防衛線を保持した。'],loseLog:['作戦失敗','防衛線を維持できなかった。'],
+      win:'広州前面の主防衛線が整い、北江の防衛に成功した。',lose:'北江の防衛線を維持できなかった。'},
+    talk:{
+      before:[
+        [null, "A.E.45年10月初め――バグダッドの解囲攻撃を挫いた中央アジア新兵大隊は、中東への緊急配備を解かれ、夜間空輸で本来の任地・極東戦線へ急行した。"],
+        [null, "火星の最接近まで、あとわずか。極東から南下した共和国軍の先鋒は南嶺の山間を抜け、広州の北の玄関口・韶関へ迫っている。前日までの長雨で増水した北江を挟み、広州前面の防衛線を間に合わせるための24時間が始まろうとしていた。"],
+        ["華南戦区司令部", "広州前面の主防衛線はまだ整っていない。明日14時00分まで、この川で敵の先鋒を止めろ。主攻は北西の京広幹線・主橋 B と見ている。新兵大隊は東の湞江――周田の浅瀬 C と大橋丘陵 E に入り、陣地を固めよ。"],
+        ["リコ軍曹", "少佐、曲江南東の集結地へ展開しました。広州の備蓄廠から受領した車輌も、照合が終わっています。……気象と水位のデータを照会しました。雨は上がっていますが、前日までの長雨で武江も湞江も大きく増水しています。戦車が渡れるのは主橋と桂頭橋、それに東の周田の浅瀬 C だけみたいです。日が落ちる前に、まず C と E を押さえて陣地を作りましょう。"]
+      ],
+      win:[
+        ["華南戦区司令部", "14時00分、広州前面の主防衛線が整った。よく持ちこたえたな、新兵大隊。これより計画どおり広州前面へ後退せよ。"],
+        ["リコ軍曹", "……間に合いましたね。お疲れ様でした、少佐。北江工兵大隊から入電です。H の川岸の泥濘に足を取られた敵の W.A.S. が1機、自爆も回収もされずに残っていたそうです。広州の技術班が回収して運ぶと連絡がありました。"],
+        ["リコ軍曹", "……少佐、もう一つ。軌道監視網の速報を照会しました。お待ちを……。……結果、出ました。火星の最接近に合わせた、低軌道での大規模な減速光です。進路の計算は……華南の沿岸。広州の、後ろ側です。……敵がここで深追いしなかった理由、どうやらそれみたいです。"]
+      ],
+      lose:[
+        ["リコ軍曹", "少佐、北江の防衛線が破られました……。敵の先遣隊が南下路へ抜けています。……広州前面の布陣が間に合いません。これ以上の維持は困難です、後退を要請します。"]
+      ]
+    }
+  };
+})());

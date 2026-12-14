@@ -8,7 +8,7 @@ function groundScriptCondition(c,s){
   if(Object.prototype.hasOwnProperty.call(c,'site'))return s.sites.some(x=>x.id===c.site&&x.owner===c.owner);
   if(c.lost!==undefined)return s.sites.some(x=>x.id===c.lost&&x.heldBy.includes(c.team)&&x.owner!==c.team);
   if(c.power){const t=s.teams[c.power.team];return t.initial>0&&t.power/t.initial<c.power.below;}
-  if(c.inside){const q=c.inside;return s.units.filter(u=>u.team===q.team&&u.alive&&!u.exited&&!u.embarked&&!u.approaching&&(!q.land||u.land)&&Math.hypot(u.at[0]-q.at[0],u.at[1]-q.at[1])<=q.radiusKm).length>=(q.count??1);}
+  if(c.inside){const q=c.inside;return s.units.filter(u=>u.team===q.team&&(!q.player||!u.ally)&&u.alive&&!u.exited&&!u.embarked&&!u.approaching&&(!q.land||u.land)&&Math.hypot(u.at[0]-q.at[0],u.at[1]-q.at[1])<=q.radiusKm).length>=(q.count??1);}
   if(c.flag!==undefined)return !!s.flags[c.flag];
   if(c.after){const at=s.done[c.after.event];return at!==undefined&&s.time-at+1e-8>=c.after.sec;}
   if(c.hold)return s.time+1e-8>=c.hold.until&&s.sites.some(x=>x.id===c.hold.site&&x.owner===c.hold.team);
@@ -181,6 +181,16 @@ function groundScriptApply(a){
       r.pending.push({spec,due,marks});
     }else groundScriptSpawn(a.spawn);
   }
+  // 指定した兵科だけに移動命令を出し、持ち場を守る間は指揮官の再配分を待たせる。
+  if(a.march){
+    const {force,kinds,at,via=[],until}=a.march;
+    for(const f of fleets){
+      if(!groundForceCountsUnit(f,force)||f.groundApproach||f.band!=='ground'||kinds&&!kinds.includes(f.groundKind))continue;
+      f.groundMarchUntil=until;
+      if(at)order(f,{type:'move',dest:groundPoint(...at),via:via.map(p=>groundPoint(...p)),groundEntry:true});
+    }
+  }
+  if(a.stopReinforcements!=null)r.stopReinforcements=a.stopReinforcements;
   if(a.forceSurge)groundForceSurge(a.forceSurge);
   if(a.say){logEvent(...a.say);}
   if(a.flash&&typeof groundFlashStart==='function')groundFlashStart(a.flash);
@@ -744,7 +754,7 @@ function groundForceOnDestroyed(f){
     entry.lost++;
   }
   const cap=groundForceMaxOnBoard(entry);
-  if(entry.def.respawn===false||entry.hasSurrendered||groundForceReserve(entry)<1||entry.onBoard+entry.queued>=cap)return;
+  if(groundScriptState?.stopReinforcements===f.team||entry.def.respawn===false||entry.hasSurrendered||groundForceReserve(entry)<1||entry.onBoard+entry.queued>=cap)return;
   const delay=entry.def.respawnDelaySec??GROUND_RESPAWN_DELAY_SEC;
   groundForceLedgerEnqueue(entry,{
     force:entry.def.id,

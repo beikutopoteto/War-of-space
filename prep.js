@@ -944,7 +944,12 @@ function renderGroundForces(op,plate,map){
     ${load.scaleOver?`<p class="warn">${dbg.free?'デバッグ：出撃上限を無視して出撃できます。':'出撃できません。選ぶ部隊を減らすか、部隊編成で小隊を減らしてください。'}</p>`:''}`;
   const btn=document.getElementById('forcesBattle');
   btn.disabled=!load.companies.length||load.scaleOver&&!dbg.free;
-  btn.onclick=()=>{ running={op:op.id}; window.WOS.start({op:op.id,groundOrg:org,groundBattalions:battalionIds}); };
+  btn.onclick=()=>{
+    running={op:op.id};
+    const stage=test?op.testForces.stage:null;
+    const groundResearch=stage==null?undefined:Object.fromEntries(GROUND_BRANCHES.flatMap(b=>b.types.map(kind=>[kind,stage])));
+    window.WOS.start({op:op.id,groundOrg:org,groundBattalions:battalionIds,groundResearch});
+  };
   WOS_BG.ground(map,op.ground);
 }
 /* the battle's scale (op.scale, user decision 2026-10-12): its name and the expected length at 1×, shortened by op.pace like the
@@ -1969,6 +1974,7 @@ function brBuildMap(svg,op,B,terrain){
       e.textContent=l.text;
     }
     for(const s of terrain?.sites||[]){
+      if(B.map?.hideSites?.includes(s.id)) continue;
       brEl('circle',{cx:s.x,cy:-s.y,r:.75*brK,fill:'none',stroke:'#e9eef3','stroke-width':.18*brK},svg);
       const t=brEl('text',{x:s.x+1.1*brK,y:-s.y+.5*brK,fill:'#e9eef3',class:'br-lbl'},svg);
       brLabelSize(t,1.5);

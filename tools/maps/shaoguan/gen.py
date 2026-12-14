@@ -627,7 +627,18 @@ def main():
             landslides=[dict(id=sl['id'], name=sl['name'], road=sl['road'], x=sl['at'][0], y=sl['at'][1],
                              polygon=sl['polygon']) for sl in slides],
             ruins=ruins),
-        'sites': [],
+        'sites': [
+            {'id': 'A', 'name': '本営（樟市）', 'x': 30.6, 'y': 16.9, 'radiusKm': 2, 'owner': 'blue'},
+            {'id': 'B', 'name': '韶関市街・主橋', 'x': 38.3, 'y': 44.6, 'radiusKm': 2, 'owner': 'blue'},
+            {'id': 'C', 'name': '周田の浅瀬', 'x': 62.178, 'y': 64.702, 'radiusKm': 2, 'owner': 'neutral'},
+            {'id': 'D', 'name': '桂頭橋', 'x': 20.07, 'y': 61.16, 'radiusKm': 2, 'owner': 'blue'},
+            {'id': 'E', 'name': '大橋丘陵', 'x': 58.6, 'y': 60.2, 'radiusKm': 2, 'owner': 'neutral'},
+            {'id': 'F', 'name': '馬壩（補給）', 'x': 37.7, 'y': 31.6, 'radiusKm': 2, 'owner': 'blue'},
+            {'id': 'G', 'name': '犁市前哨', 'x': 30.8, 'y': 56, 'radiusKm': 2, 'owner': 'blue'},
+            {'id': 'H', 'name': '水江の渡し', 'x': 51.3, 'y': 57, 'radiusKm': 2, 'owner': 'neutral'},
+            {'id': 'N1', 'name': '京広幹線北端（楽昌方面）', 'x': 14.285, 'y': 79.935, 'radiusKm': 2, 'owner': 'red'},
+            {'id': 'N2', 'name': '仁化方面', 'x': 54.277, 'y': 79.641, 'radiusKm': 2, 'owner': 'red'},
+        ],
     }
     from towns import build_towns
     build_towns(data, datasets['places']['elements'], covers)

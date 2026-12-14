@@ -111,7 +111,7 @@ function npcGroundPower(f){
   return (window.WOS_DATA.npc.power.ground[f.groundKind]??1)*hp;
 }
 function npcGroundFree(f){
-  return !f.groundDrone&&f.alive&&f.hpPool>0&&!f.locked&&!f.embarked&&!f.groundRout&&!f.groundRecover&&!f.groundRetreating&&!f.groundAirState&&!f.groundBuilding&&!f.groundUnloading&&
+  return !(f.groundMarchUntil>gameSec)&&!f.groundDrone&&f.alive&&f.hpPool>0&&!f.locked&&!f.embarked&&!f.groundRout&&!f.groundRecover&&!f.groundRetreating&&!f.groundAirState&&!f.groundBuilding&&!f.groundUnloading&&
     !f.groundSupplyTrip&&!f.groundSupplyRetreat&&!f.order?.groundEntry&&!(f.groundKind==='supply'&&groundSupplyActive()&&f.groundSupply===0)&&
     !['board','bridge','land'].includes(f.order?.type)&&groundCommandAllowed(f,'move');
 }
