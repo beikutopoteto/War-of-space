@@ -221,8 +221,21 @@ y00  ^^^^^^^^  | 北江（広州へ）  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 - **接続・街路検査（`node tools/maps/shaoguan/check-towns.cjs`）**: 全 15 地区で `stubs: 0`、`gaps: 0`、`short: 0`。`check.cjs` は全項目合格（道路上 18,248 点通行可、川・落橋・山崩れの通行判定正常）。
 - **ランドマーク（票3.5、2026-12-14）**: 実在資料に基づき半島旧市街に **風采楼（`obFengcai`）**、蓮花山頂に **韶陽楼（`obShaoyang`、`objects.landmarks`）**、西河・東河・馬壩に高層ランドマーク（`obSuper` / `obTowerTwin`）を配置。
 - **接地検査（`shots-towns.cjs` / `out/models.json`）**: 2,328 棟＋単独ランドマーク（4,658 メッシュ判定）で浮き **0 件**（`maxGapM: -0.19 m`）。
-- **ファイルサイズ**: `data/terrain/shaoguan.js` 589 KB（バグダッド 963 KB より軽量）。
+- **ファイルサイズ**: `data/terrain/shaoguan.js` 589 KB（作業票4時点。バグダッド 963 KB より軽量）。
 - **写真**: `out/B/{near,low,far}.png`、`out/F/near.png`、`out/C/near.png`、`out/A/near.png`、`out/steel/near.png`。
+
+## 7.6 細かい植生（作業票5、2026-12-14）
+
+`tools/maps/shaoguan/place-vegetation.cjs` により、最終確定した道路・街路・建物・ランドマーク・川・池・山崩れ・工場・遮蔽の森を避けた見た目専用の細かい植生（`scenery.vegetation`）を `data/terrain/shaoguan.js` に焼き込んだ。
+
+- **配置数（計 3,999 本）**:
+  - 広葉樹（`obTreeBroad`）**2,281 本**: 街路樹 535、市街地内の公園・空き地 296、河畔林 1,102、水田・畑の縁の防風林 470（うち地表の木陰点 `dots` 2,281 点）。
+  - 低木（`obUnder`）**1,718 株**: 河畔の低木 1,596、市街地の低木 122。
+- **検査**:
+  - 道路侵入 `roadHits: 0`、建物侵入 `bldHits: 0`（`place-vegetation.cjs` の自動検証）。
+  - 接地検査（`shots-towns.cjs`）: 2,328 棟＋単独ランドマーク（4,658 メッシュ判定）で浮き **0 件**（`maxGapM: -0.19 m`）。
+  - `check.cjs`・`check-towns.cjs` 全項目合格。
+- **ファイルサイズ**: `data/terrain/shaoguan.js` **709 KB**（バグダッド 963 KB より約 26% 軽量）。
 
 ## 8. 決めていないこと
 
@@ -231,4 +244,3 @@ y00  ^^^^^^^^  | 北江（広州へ）  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 - 爆破できる橋の模型は工兵の仮橋と同じ形。市街の大きな橋らしい形にするかは見た目の票で。
 - 作戦領域（`display.board`）は仮に盤の全体。
 - 錦江・南水の浅瀬（今は 0）。
-- 山の上の見た目だけの木（作業票5）と針葉樹の形。
