@@ -2,10 +2,19 @@
 const fs=require('node:fs');
 const {openBoard,installSurface}=require('./model-check.cjs');
 // 第2引数に baghdad / shaoguan を指定すると農地の比較を撮る。
-const phase=process.argv[2],board=process.argv[3],out=board?'.shots/ground-gfx-fields':'.shots/ground-gfx';
-if(board&&!['baghdad','shaoguan'].includes(board))throw Error('unknown board');
+// node tools/maps/ground-gfx.cjs before|after roads 盤ID
+const roads=process.argv[3]==='roads';
+const roadViews={
+ shaoguan:[['static',35.087,38.969,2.4,55],['deck',20.202,61.552,1.65,40],['highway',21.716,38.448,7,60],['ruin',29.014,37.679,1.65,40],['deck-broken',20.202,61.552,1.65,40]],
+ kuwaitSouth:[['town',55.2,68.4,3.8,52],['road',49.6,34.5,6,60],['outer',39.08,46.99,2.4,45]],
+ baghdad:[['arterial',45.45,39.35,3.6,48],['local',44.7,40.6,1.25,49],['park',53.5,41.4,2.8,55]],
+ exercise2:[['town',7,29,2.5,53]],baikonur2:[['plaza',10,56,2.8,58]],
+ field150:[['hq',20,78,2.5,58]],field300:[['bridge',177,120,5,55]]
+};
+const phase=process.argv[2],board=process.argv[roads?4:3],out=roads?'.shots/batch1-roads-v4':board?'.shots/ground-gfx-fields':'.shots/ground-gfx';
+if(roads?!Object.hasOwn(roadViews,board):board&&!['baghdad','shaoguan'].includes(board))throw Error('unknown board');
 if(!['before','after'].includes(phase))throw Error('before / after');
-const views=board==='baghdad'?[
+const views=roads?roadViews[board].map(([name,...args])=>[board+'-'+name,...args]):board==='baghdad'?[
  ['near',19.5,28.5,1.65,46],['middle',18,29,5,51],
  ['far',21,30,17,64],['suburb',47.92,10,7,48]
 ]:board==='shaoguan'?[
@@ -20,6 +29,7 @@ const views=board==='baghdad'?[
  const stats={startMs:[],views:[],errors:[]};
  for(let i=0;i<3;i++){
   const {browser,page,errors,result}=await openBoard(board??'baghdad',{gpu:true});
+  page.on("console",msg=>{if(msg.type()==="error"&&/WebGL|Shader/.test(msg.text()))errors.push(msg.text());});
   try{
    stats.startMs.push(result.startMs);
    if(!i){
@@ -29,7 +39,10 @@ const views=board==='baghdad'?[
      groundBoard.traverse(o=>{if(o.material?.map===groundFog.texture)o.visible=false;});
     });
     for(const view of views){
-     const {png,calls,triangles}=await page.evaluate(async ({view:[,x,y,width,angle],fields})=>{
+     if(view[0]==='shaoguan-deck-broken'){
+      if(!await page.evaluate(()=>groundBridgeDown('D')))throw Error('D bridge missing');
+     }
+     const {png,calls,triangles}=await page.evaluate(async ({view:[,x,y,width,angle],useLod})=>{
       const target=groundPoint(x,y),cam=camera.clone(),a=angle*Math.PI/180;
       target.y=modelSurface(x,y)*GROUND_SCALE;
       const dist=width*GROUND_SCALE/(2*cam.aspect*Math.tan(cam.getEffectiveFOV()*Math.PI/360));
@@ -39,12 +52,12 @@ const views=board==='baghdad'?[
       const film=groundTerritory?.mesh,visible=film?.visible;
       try{
        if(film)film.visible=false;
-       // 農地の比較では撮影カメラに合わせて背景模型の精細度も揃える。
-       if(fields)groundLodRender(scene,cam);else renderer.render(scene,cam);
+       // 農地・道路の比較では撮影カメラに合わせて背景模型の精細度も揃える。
+       if(useLod)groundLodRender(scene,cam);else renderer.render(scene,cam);
        const {calls,triangles}=renderer.info.render;
        return {png:renderer.domElement.toDataURL(),calls,triangles};
       }finally{if(film)film.visible=visible;}
-     },{view,fields:!!board});
+     },{view,useLod:!!board});
      fs.writeFileSync(out+'/'+phase+'-'+view[0]+'.png',Buffer.from(png.split(',')[1],'base64'));
      if(phase==='after'){
       const before=fs.readFileSync(out+'/before-'+view[0]+'.png','base64');

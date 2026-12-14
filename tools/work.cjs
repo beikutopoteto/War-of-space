@@ -14,7 +14,7 @@ const routes = {
     rule: '対象節と前節を照合。地上は盤の手順も参照。初期補給の孤立を確認し、早送りで進路・時刻・台詞を照合。調整は対象作戦内に限る。'
   },
   terrain: {
-    docs: 'terrain town-roads briefing models story supply ground-dimensions',
+    docs: 'terrain town-roads graphics-review briefing models story supply ground-dimensions',
     paths: ['data/terrain/','docs/terrain/','tools/maps/','battle/terrain.js'],
     rule: 'docs/terrain/ の同名設計図と §1 の票順・写真承認を確認。年代と実地資料→地形・密度→道路→仮拠点→説明見本→都市→植生→作戦。生成元を直す。接地は model も参照。',
     checks: ['node tools/maps/site-check.cjs 盤ID 作戦JSON 地名表','node tools/town-roads-check.cjs 作戦ID 盤ID']
@@ -26,7 +26,7 @@ const routes = {
     checks: ['node tools/maps/briefing-template.cjs 盤ID 作戦JSON 出力先 地名表']
   },
   model: {
-    docs: 'models terrain town-roads',
+    docs: 'models terrain town-roads graphics-review',
     paths: ['battle/shapes.js','battle/ground-shapes.js','battle/terrain.js','tools/maps/','data/terrain/'],
     rule: '新規形状は §4.1、建物は §16 と見本承認。地上の接地は groundMesh 基準、浮き0。結合模型の各部と近景・遠景・低角度を目視。',
     checks: ['node tools/maps/model-check.cjs 盤ID x y 種類 [町ID]']

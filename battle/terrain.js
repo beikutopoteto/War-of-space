@@ -1832,6 +1832,7 @@ function groundSetup(id){
       if(o.geometry)geometries.add(o.geometry);
       for(const g of o.userData.geometries||[])geometries.add(g);
       if(o.userData.fieldRows)textures.add(o.userData.fieldRows);
+      if(o.userData.deckMap)textures.add(o.userData.deckMap);
       if(o.userData.grain)textures.add(o.userData.grain);
       for(const texture of o.userData.airfieldTextures||[])textures.add(texture);
       if(o.material){materials.add(o.material);if(o.material.map)textures.add(o.material.map);}
@@ -1893,10 +1894,10 @@ function groundSetup(id){
    for(let ix=Math.floor((b.x-ex-1)/.5);ix<=Math.floor((b.x+ex+1)/.5);ix++)for(let iy=Math.floor((b.y-ey-1)/.5);iy<=Math.floor((b.y+ey+1)/.5);iy++){const key=ix*65536+iy;let list=vegetationBins.get(key);if(!list)vegetationBins.set(key,list=[]);list.push(b);}
   }
   function nearTownBuilding(x,y,radius,padding=.05){for(const b of vegetationBins.get(Math.floor(x/.5)*65536+Math.floor(y/.5))||[]){const dx=x-b.x,dy=y-b.y,u=dx*b.u[0]+dy*b.u[1],v=dx*b.v[0]+dy*b.v[1];if(Math.hypot(Math.max(0,Math.abs(u)-b.hw),Math.max(0,Math.abs(v)-b.hd))<=radius+padding)return true;}return false;}
-  // バグダッドの見本。地図の絵・街路の帯・橋を同じ砂埃の色調にそろえる。
-  const baghdad=d.meta.id==='baghdad';
-  const SURF=baghdad?{art:'#938f85',col:'#a59d8d',loc:'#b7a88b'}:{art:'#e2d7b8',col:'#c9c2b0',loc:'#cfc29f'};
-  const EDGE=baghdad?{art:'#797262',col:'#847a67',loc:'#958568'}:{art:'#5d594c',col:'#6c665a',loc:'#8a7a5a'};
+  // 地面の絵・街路の帯・橋で共通の舗装。路肩には下の地色を残す。
+  const SURF={art:'#938f85',col:'#a59d8d',loc:'#b7a88b'};
+  const EDGE={art:'#797262',col:'#847a67',loc:'#958568'},shoulderAlpha=.68;
+  const blockColors={hq:'#a49a80',park:'#788557',plaza:'#b3a68e'};
   const RANK={loc:0,col:1,art:2},FADE=.1;
   function roadWidth(t,r,surface){
    if(r.widthKm!=null)return r.widthKm+(surface?0:r.edgeKm??.012);
@@ -2355,7 +2356,7 @@ if(scenery?.oilPads?.length){
  }
 }
 // 建物直下の陰を道路より先に地表へ焼く。小さなぼかしを全棟で使い回す。
-if(baghdad){
+if(d.meta.id==='baghdad'){
  const stamp=document.createElement('canvas');stamp.width=stamp.height=32;
  const ink=stamp.getContext('2d');
  ink.filter='blur(4px)';ink.fillStyle='rgba(45,32,21,.48)';ink.fillRect(6,6,20,20);
@@ -2367,23 +2368,35 @@ if(baghdad){
  }
  ctx.restore();
 }
-// 地図の幹線も町の道も、全てのふち → 全ての路面の順に描く。
+// 地図の幹線は路肩のにじみだけを残す。舗装は地面の三角網に沿った帯で描く。
+ctx.save();ctx.globalAlpha=shoulderAlpha;
 for(const t of townLayouts.values())for(const r of t.roads.filter(r=>!r.map))drawLine(ctx,r.drawPoints??r.pts,roadWidth(t,r,false),EDGE[r.cls],scale);
 for(const road of groundRoads)drawLine(ctx,road.points,roadEdgeWidth(road),EDGE.art,scale);
 for(const road of scenery?.roads??[])drawLine(ctx,road,.19,EDGE.art,scale);
+ctx.restore();
 for(const t of townLayouts.values())for(const r of t.roads.filter(r=>!r.map)){const pts=r.drawPoints??r.pts,{points,L}=denseRoad(pts),colorAt=roadColors(t,r);
  // 同色の路面は折れ線を一度だけ描く。色が変わる接続端だけ細分する。
  drawLine(ctx,pts,roadWidth(t,r,true),SURF[r.cls],scale);
  for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];if(a.s>=FADE&&L-b.s>=FADE)continue;const ca=colorAt(a.s,L).getHexString(),cb=colorAt(b.s,L).getHexString();if(ca===cb&&ca===SURF[r.cls].slice(1))continue;
   const gradient=ctx.createLinearGradient(px(a.p[0],scale),py(a.p[1],scale),px(b.p[0],scale),py(b.p[1],scale));gradient.addColorStop(0,'#'+ca);gradient.addColorStop(1,'#'+cb);drawLine(ctx,[a.p,b.p],roadWidth(t,r,true),gradient,scale);}}
-for(const road of groundRoads)drawLine(ctx,road.points,roadPavementWidth(road),SURF.art,scale);
 for(const road of scenery?.roads??[])drawLine(ctx,road,TOWN_ART_PAVEMENT,SURF.art,scale);
-// 橋は川を直角に渡る向きに描く（前は東西向き固定で、南北に流れる川では川に沿って見えた。2026-12-07）
-for(const bridge of d.objects.bridges){
- const river=d.water.rivers.find(r=>r.id===bridge.river),r=river&&groundRiverAt(bridge.x,bridge.y,river);
- const nx=r?-r.ty:1,ny=r?r.tx:0,half=r?Math.max(.45,r.width/2+.2):.45;
- drawLine(ctx,[[bridge.x-nx*half,bridge.y-ny*half],[bridge.x+nx*half,bridge.y+ny*half]],.14,SURF.art,scale); // 橋は道路と同じ色（ユーザー 2026-12-07）
+// 仮の舗装色。白線はミップマップで縮小し、破断した桁にも同じ舗装を使う。
+const deck=document.createElement('canvas');deck.width=256;deck.height=64;
+const ink=deck.getContext('2d');
+const pavement=new THREE.Color('#85837c');
+ink.fillStyle='#'+pavement.getHexString();ink.fillRect(0,0,256,64);
+ink.fillStyle='rgba(236,231,212,.76)';
+for(const y of [7,55])ink.fillRect(0,y,256,1.6);
+for(let x=0;x<256;x+=64)ink.fillRect(x,31.2,32,1.6);
+const deckPixels=ink.getImageData(0,0,256,64),dust=townRng(d.meta.seed||1);
+for(let i=0;i<deckPixels.data.length;i+=4){
+ const shade=(dust()-.5)*(deckPixels.data[i]>160?42:14);
+ for(let c=0;c<3;c++)deckPixels.data[i+c]+=shade;
 }
+ink.putImageData(deckPixels,0,0);
+const deckMap=new THREE.CanvasTexture(deck);
+deckMap.wrapS=THREE.RepeatWrapping;
+world.userData.deckMap=deckMap;
 ctx.save();
 if(scenery){
  // 見た目の境界を、移動判定が使う多角形と同じ座標で描く。
@@ -2492,10 +2505,10 @@ if(rowsCtx){
 }
 
 // 近景の砂粒と色むら。地面と道路で同じ座標・同じ小タイルを使い、遠景はミップマップで平均化。
-const grain=baghdad&&!light?groundGrain():null;
+const grain=!light?groundGrain():null;
 function groundGrain(){
  const tile=document.createElement('canvas');tile.width=tile.height=256;
- const c=tile.getContext('2d'),next=townRng(d.meta.seed);
+ const c=tile.getContext('2d'),next=townRng(d.meta.seed||1);
  for(const size of [16,64,256]){
   const layer=document.createElement('canvas');layer.width=layer.height=size;
   const g=layer.getContext('2d'),pixels=g.createImageData(size,size);
@@ -2657,6 +2670,15 @@ const detailRoads=markedRoads.filter(r=>!continuations.has(r.id)).map(r=>{
 detailRoads.push(...(scenery?.detailRoads??[]).map(pts=>({cls:'art',pts,map:true})));
 const streetLayouts=[...townLayouts];
 if(detailRoads.length)streetLayouts.push([{id:'mapRoads'},{roads:detailRoads,blocks:[],Redge:Infinity}]);
+// 敷地の四辺だけを地面に溶かす。回転した区画も同じマスクを共有する。
+let blockMap;
+function blockMask(){
+ if(blockMap)return blockMap;
+ const tile=document.createElement('canvas');tile.width=tile.height=64;
+ const c=tile.getContext('2d');
+ c.fillStyle='white';c.filter='blur(3px)';c.fillRect(3,3,58,58);
+ return blockMap=new THREE.CanvasTexture(tile);
+}
 for(const [spec,t] of streetLayouts){
  const sampled=t.roads.map(r=>{
   const pts=r.drawPoints??r.pts,d=denseRoad(pts);
@@ -2715,14 +2737,20 @@ for(const [spec,t] of streetLayouts){
    }
   }
   if(!pi)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(P.slice(0,pi),3));g.setAttribute('color',new THREE.BufferAttribute(C.slice(0,ci),4));g.computeVertexNormals();
-  const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:surface?-2:-1,polygonOffsetUnits:surface?-2:-1}));m.renderOrder=surface?-1:-2;m.receiveShadow=true;m.userData={groundObject:surface?'streets':'streetEdges',settlement:spec.site||spec.id};world.add(m);
+  const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,opacity:surface?1:shoulderAlpha,depthWrite:false,polygonOffset:true,polygonOffsetFactor:surface?-2:-1,polygonOffsetUnits:surface?-2:-1}));m.renderOrder=surface?-1:-2;m.receiveShadow=true;m.userData={groundObject:surface?'streets':'streetEdges',settlement:spec.site||spec.id};world.add(m);
   if(grain)applyGrain(m.material);
  }
  // 広場、本営の敷地と三方の低い塀、公園（公園の木は遮蔽に含めない）。
  for(const b of t.blocks){const u=b.u,v=[-u[1],u[0]],corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>[b.x+u[0]*b.hu*i+v[0]*b.hv*j,b.y+u[1]*b.hu*i+v[1]*b.hv*j]);
   const sh=new THREE.Shape(corners.map(([x,y])=>new THREE.Vector2(toX(x),-toZ(y)))),g=new THREE.ShapeGeometry(sh);g.rotateX(-Math.PI/2);const positions=g.attributes.position;
   for(let i=0;i<positions.count;i++)positions.setY(i,elevation(positions.getX(i)+W/2,H/2-positions.getZ(i))+(b.kind==='plaza'?.0135:.0045));g.computeVertexNormals();
-  const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:b.kind==='hq'?0xb3ad94:b.kind==='park'?0x6f8a55:0xc9c2b0,side:THREE.DoubleSide}));m.receiveShadow=true;m.userData={groundObject:'townBlocks',settlement:spec.site||spec.id};world.add(m);
+  for(let i=0;i<positions.count;i++){
+   const dx=positions.getX(i)-toX(b.x),dy=toZ(b.y)-positions.getZ(i);
+   g.attributes.uv.setXY(i,.5+(dx*u[0]+dy*u[1])/(2*b.hu),.5+(dx*v[0]+dy*v[1])/(2*b.hv));
+  }
+  const material=new THREE.MeshLambertMaterial({color:blockColors[b.kind],map:blockMask(),transparent:true,opacity:.88,side:THREE.DoubleSide});
+  if(grain)applyGrain(material);
+  const m=new THREE.Mesh(g,material);m.renderOrder=-2.5;m.receiveShadow=true;m.userData={groundObject:'townBlocks',settlement:spec.site||spec.id};world.add(m);
   if(b.kind==='hq'){const material=new THREE.MeshLambertMaterial({color:0x8d8a7c}),mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,.025,.012),material,3),dummy=new THREE.Object3D();
    for(let k=0;k<3;k++){const a=corners[k],q=corners[(k+1)%4],x=(a[0]+q[0])/2,y=(a[1]+q[1])/2;dummy.position.set(toX(x),elevation(x,y)+.0125,toZ(y));dummy.scale.set(Math.hypot(q[0]-a[0],q[1]-a[1]),1,1);dummy.rotation.y=Math.atan2(q[1]-a[1],q[0]-a[0]);dummy.updateMatrix();mesh.setMatrixAt(k,dummy.matrix);}mesh.castShadow=true;mesh.userData.groundObject='hqWalls';world.add(mesh);
   }
@@ -2767,6 +2795,246 @@ const surfY=(x,y)=>{
  const y00=gPos.getY(i),y10=gPos.getY(i+1),y01=gPos.getY(i+gStride),y11=gPos.getY(i+gStride+1);
  return u+v<=1?y00+u*(y10-y00)+v*(y01-y00):y11+(1-u)*(y01-y11)+(1-v)*(y10-y11);
 };
+// 仮の描画寸法は km。幹線と固定橋は断面を共有し、作戦の橋も同じ帯を単独で取り外せるようにする。
+// 道幅に埋もれる小ループと折り返しを描画用の線から除く。経路の座標は変えない。
+const lanes=groundRoads.map((road,order)=>{
+ const width=roadPavementWidth(road),pts=[],src=road.points;
+ for(const p of src){
+  const q=pts[pts.length-1];
+  if(q&&src.length>2&&Math.hypot(p[0]-q[0],p[1]-q[1])<width*1.8){
+   // 短い道でも始点・終点は消さない。
+   if(p!==src[src.length-1])continue;
+   if(pts.length>1)pts.pop();
+  }
+  pts.push(p);
+ }
+ return {pts,width,road,order};
+});
+const approaches=[];
+for(const spec of op?.groundBridges??[]){
+ const plan=groundOpBridgePlan(spec.at);
+ if(plan)approaches.push({id:spec.id,pts:bridgeEnds({...plan,opBridge:true}),width:TOWN_ART_PAVEMENT});
+}
+// 端点と合流部を固定し、単独の折れ目だけを短い二次ベジェで置き換える。
+const originalLane=townStreetIndex(lanes.concat(approaches),.24);
+for(const lane of lanes){
+ const {pts,width}=lane,curve=[pts[0]];
+ for(let i=1;i<pts.length-1;i++){
+  const [x,y]=pts[i],ax=pts[i-1][0]-x,ay=pts[i-1][1]-y,bx=pts[i+1][0]-x,by=pts[i+1][1]-y;
+  const a=Math.hypot(ax,ay),b=Math.hypot(bx,by),cos=-(ax*bx+ay*by)/(a*b);
+  if(cos>.965||cos<-.15||originalLane(x,y).some(r=>r.road!==lane&&townSegDist(x,y,r.A,r.B)<width)){
+   curve.push(pts[i]);continue;
+  }
+  const cut=Math.min(width*1.6,a*.42,b*.42),steps=light||cos>.8?2:3;
+  for(let j=0;j<=steps;j++){
+   const t=j/steps,u=(1-t)**2*cut/a,v=t*t*cut/b;
+   curve.push([x+ax*u+bx*v,y+ay*u+by*v]);
+  }
+ }
+ if(pts.length>1)curve.push(pts[pts.length-1]);
+ lane.pts=curve;
+}
+const nearbyLane=townStreetIndex(lanes.concat(approaches),.24);
+// 街路自体は変えず、幹線の縁まで届く街路の入口だけを実線の切れ目に使う。
+const mouths=[];
+for(const [,town] of streetLayouts)for(const road of town.roads){
+ const pts=road.drawPoints??road.pts;
+ if(pts.length<2)continue;
+ for(const i of [0,pts.length-1]){
+  const p=pts[i];
+  if(nearbyLane(...p).some(s=>townSegDist(...p,s.A,s.B)<s.road.width/2+.025)){
+   mouths.push({pts:[p,pts[i?i-1:1]],width:roadWidth(town,road,true)});
+  }
+ }
+}
+const nearbyMouth=townStreetIndex(mouths,.2);
+function roadBatch(){
+ const positions=[],uv=[],indices=[],paint=[];
+ function strip(lane,spans=[]){
+  const {pts:points,width}=lane,half=width/2;
+  let last=-1,s=0,prev,skirt=false,clear;
+  // ほぼ並行な重複区間では外側の実線と最後に描く中央線を残す。
+  function markings(x,y,nx,ny){
+   let left=1,right=1,center=1;
+   for(const other of nearbyLane(x,y)){
+    if(other.road===lane)continue;
+    const {A,B,road,dx,dy,len}=other,radius=road.width/2;
+    const gap=townSegDist(x,y,A,B)-radius;
+    if(gap>half+.05)continue;
+    const parallel=Math.abs(nx*dx+ny*dy)<.3*len;
+    // 直進する橋の継ぎ目では実線をつなぐ。丁字の奥側は端点の先まで切らない。
+    if(parallel&&(A===road.pts[0]||B===road.pts[road.pts.length-1])&&
+       [points[0],points[points.length-1]].some(p=>[A,B].some(q=>Math.hypot(p[0]-q[0],p[1]-q[1])<1e-5)))continue;
+    if(!parallel||road.order>lane.order)center=Math.min(center,gap-.034);
+    const edgeGap=(a,b)=>{
+     const along=((a-A[0])*dx+(b-A[1])*dy)/len;
+     if((A===road.pts[0]&&along<-.012)||(B===road.pts[road.pts.length-1]&&along>len+.012))return 1;
+     return townSegDist(a,b,A,B)-radius;
+    };
+    left=Math.min(left,edgeGap(x-nx*half,y-ny*half));
+    right=Math.min(right,edgeGap(x+nx*half,y+ny*half));
+   }
+   for(const {A,B,road} of nearbyMouth(x,y)){
+    left=Math.min(left,townSegDist(x-nx*half,y-ny*half,A,B)-road.width/2);
+    right=Math.min(right,townSegDist(x+nx*half,y+ny*half,A,B)-road.width/2);
+   }
+   return [left,right,center];
+  }
+  function section(x,y,nx,ny,gaps=markings(x,y,nx,ny)){
+   if(prev)s+=Math.hypot(x-prev[0],y-prev[1]);
+   prev=[x,y];
+   const base=positions.length/3;
+   let lift=0;
+   for(const span of spans){
+    const dist=Math.hypot(x-span.x,y-span.y);
+    lift=Math.max(lift,1-THREE.MathUtils.smoothstep(dist,span.half,span.half+.12));
+   }
+   // 合流の手前で白線と欄干を止める。側面は高くなる橋だけに付ける。
+   const raised=lift>0,mask=gaps.map(g=>THREE.MathUtils.smoothstep(g,.016,.05));
+   clear=mask.every(v=>v===1);
+   for(const side of [-1,1]){
+    const a=x+nx*half*side,b=y+ny*half*side,h=surfY(a,b)+.003+lift*.013;
+    positions.push(toX(a),h,toZ(b));
+    uv.push(s/.48,.5+side*.5);
+    paint.push(...mask,lift);
+   }
+   if(last>=0)indices.push(last,base,last+1,last+1,base,base+1);
+   if(raised||skirt){
+    for(let i=0;i<2;i++){
+     const k=(base+i)*3;
+     // 上面と側壁は法線を分け、欄干に側壁の影を引き込まない。
+     positions.push(positions[k],positions[k+1],positions[k+2],positions[k],positions[k+1]-.004-lift*.014,positions[k+2]);
+     uv.push(s/.48,i,s/.48,i);
+     paint.push(...mask,-1,...mask,-1);
+     if(skirt){
+      const u=last+2+i*2,v=base+2+i*2;
+      if(i)indices.push(u,v,u+1,v,v+1,u+1);
+      else indices.push(u,u+1,v,v,u+1,v+1);
+     }
+    }
+   }
+   last=base;skirt=raised;
+  }
+  // 道路と橋の端点が一致する場合は同じ断面にそろえ、曲がった継ぎ目も閉じる。
+  function joint(p,nx,ny){
+   for(const other of nearbyLane(...p)){
+    if(other.road===lane)continue;
+    for(const q of [other.A,other.B]){
+     if(Math.hypot(q[0]-p[0],q[1]-p[1])>1e-5)continue;
+     const dot=(ny*other.dx-nx*other.dy)/other.len;
+     if(Math.abs(dot)>.8)return [-other.dy/other.len*Math.sign(dot),other.dx/other.len*Math.sign(dot)];
+    }
+   }
+   return [nx,ny];
+  }
+  function miter([px,py],nx,ny){
+   const x=px+nx,y=py+ny,len=Math.hypot(x,y);
+   if(len<1e-6)return [nx,ny];
+   const k=Math.min(1.18,2/len)/len;
+   return [x*k,y*k];
+  }
+  let normal;
+  for(let i=1;i<points.length;i++){
+   const [x,y]=points[i-1],[a,b]=points[i],dx=a-x,dy=b-y,len=Math.hypot(dx,dy);
+   if(len<1e-6)continue;
+   const nx=-dy/len,ny=dx/len;
+   // 折れ目の二等分線で隣の区間と頂点を共有。鋭角では張り出しを制限する。
+   section(x,y,...miter(normal||joint(points[0],nx,ny),nx,ny));
+   normal=[nx,ny];
+   const crossing=spans.some(q=>townSegDist(q.x,q.y,points[i-1],points[i])<q.half+.12);
+   // 橋の前後は短く刻む。直線部は左右の縁が地表に沿う限り中間断面を省く。
+   const count=Math.ceil(len/(crossing?.085:.115));
+   // 区画線を切る断面の前後も残し、長い直線へ空白が伸びないようにする。
+   let start=0;
+   for(let j=1;j<count;j++){
+    const cx=x+dx*j/count,cy=y+dy*j/count;
+    const gaps=markings(cx,cy,nx,ny);
+    const open=Math.min(...gaps)>.05;
+    if(!open&&j-start>1)section(x+dx*(j-1)/count,y+dy*(j-1)/count,nx,ny);
+    const nearEnd=j===count-1&&Math.min(...markings(a,b,nx,ny))<.05;
+    if(!crossing&&!nearEnd&&clear&&open&&j-start<(light?24:12)){
+     const error=o=>{
+      const at=t=>surfY(x+dx*t/count+nx*o,y+dy*t/count+ny*o);
+      return Math.abs(at(j)-(at(start)+(at(j+1)-at(start))*(j-start)/(j+1-start)));
+     };
+     if(error(-half)<.001&&error(half)<.001)continue;
+    }
+    section(cx,cy,nx,ny,gaps);start=j;
+   }
+  }
+  if(normal){
+   const end=points[points.length-1];
+   section(...end,...miter(joint(end,...normal),...normal));
+  }
+ }
+ function mesh(){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setAttribute('paint',new THREE.Float32BufferAttribute(paint,4));
+  g.setIndex(indices);g.computeVertexNormals();
+  const mat=new THREE.MeshLambertMaterial({map:deckMap,side:THREE.DoubleSide,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  mat.onBeforeCompile=shader=>{
+   const varying='varying vec4 roadPaint;\n';
+   shader.vertexShader=varying+'attribute vec4 paint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nroadPaint=paint;');
+   shader.fragmentShader=varying+shader.fragmentShader.replace('#include <map_fragment>',`
+    vec3 road=texture2D(map,vUv).rgb;
+    float edge=min(vUv.y,1.-vUv.y);
+    float rail=smoothstep(.55,.95,roadPaint.w)*(1.-smoothstep(.032,.045,edge));
+    road=mix(road,vec3(.74,.72,.66),rail);
+    float mask=edge>.3?roadPaint.z:(vUv.y<.5?roadPaint.x:roadPaint.y);
+    float detail=smoothstep(.42,.58,mask)*(1.-smoothstep(16.,55.,1./gl_FragCoord.w));
+    vec3 base=vec3(${pavement.toArray().join(',')});
+    float shoulder=1.-smoothstep(.0,.105,edge);
+    diffuseColor.rgb*=mix(base,road,detail)+vec3(.09,.067,.035)*shoulder;
+    diffuseColor.a*=1.-shoulder*(1.-smoothstep(.0,.35,abs(roadPaint.w)));
+   `);
+  };
+  const m=new THREE.Mesh(g,mat);
+  m.receiveShadow=true;m.renderOrder=-.9;m.userData.groundObject='highways';
+  return m;
+ }
+ return {strip,mesh};
+}
+const highways=roadBatch(),fixed=new Map();
+for(const bridge of d.objects.bridges){
+ const {x,y}=bridge,river=d.water.rivers.find(r=>r.id===bridge.river),r=river&&groundRiverAt(x,y,river);
+ const q=nearestRoadPoint(x,y),sin=r?Math.abs(q.dx*r.ty-q.dy*r.tx):1;
+ const half=r?r.width/2/Math.max(.4,sin)+.06:.33;
+ let road,dist=.08;
+ for(const candidate of d.objects.roads){
+  const near=townNear(x,y,candidate.points,dist);
+  if(near.d<dist){road=candidate;dist=near.d;}
+ }
+ if(road&&!road.detail){
+  if(!fixed.has(road))fixed.set(road,[]);
+  fixed.get(road).push({x,y,half});
+ }else{
+  // 詳細道路または独立した橋。道路がない場所だけ川の法線を使う。
+  const dx=road?q.dx:r?-r.ty:1,dy=road?q.dy:r?r.tx:0;
+  highways.strip({pts:[-1,1].map(i=>[x+i*dx*(half+.12),y+i*dy*(half+.12)]),width:road?.widthKm??TOWN_ART_PAVEMENT},[{x,y,half}]);
+ }
+}
+for(const lane of lanes)highways.strip(lane,fixed.get(lane.road));
+if(groundRoads.length||d.objects.bridges.length)world.add(highways.mesh());
+
+// 切断済みの道は岸ごとに探す。対岸が丁字路なら道路の途中への射影も接続先になる。
+function bridgeEnds(b){
+ const {x,y,tx,ty,width}=b,reach=width/2+groundEngineeringRules().bankMarginKm;
+ return [-1,1].map(side=>{
+  const ax=x-side*ty*reach,ay=y+side*tx*reach;
+  if(!b.opBridge)return [ax,ay];
+  const q=nearestRoadPoint(ax,ay);
+  return Math.hypot(q.x-ax,q.y-ay)<.32&&side*((q.y-y)*tx-(q.x-x)*ty)>width*.4?[q.x,q.y]:[ax,ay];
+ });
+}
+world.userData.makeBridge=b=>{
+ const ends=bridgeEnds(b),{x,y,width}=b,batch=roadBatch();
+ batch.strip(approaches.find(a=>b.opBridge&&a.id===b.id)??{pts:ends,width:TOWN_ART_PAVEMENT},[{x,y,half:width/2}]);
+ const deck=batch.mesh();
+ world.add(deck);
+ return deck;
+};
 const buildingBase=(x,y,hw,hd,ang)=>{
  const cs=Math.cos(ang),sn=Math.sin(ang);
  let base=surfY(x,y);
@@ -2797,8 +3065,9 @@ for(const [spec,t] of townLayouts){const id=spec.site||spec.id;
  }
 }
 // 廃墟（objects.ruins: 落ちた橋=案 A の V 字折れ、山崩れ=案 B2 の岩多め）。objects.ruins がない盤では何もしない。
-function populateRuins(){
- const list=d.objects.ruins;if(!list||!list.length)return;
+let fallenDecks;
+function populateRuins(list=d.objects.ruins){
+ if(!list||!list.length)return;
  const col=(hex,k=1)=>{const c=new THREE.Color(hex);return [c.r*k,c.g*k,c.b*k];};
  const seedOf=s=>{let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return (h>>>0)%2147483646+1;};
  const mkTris=()=>({p:[],c:[],
@@ -2890,28 +3159,32 @@ function populateRuins(){
  const segDist=(x,y,p0,p1)=>{const vx=p1[0]-p0[0],vy=p1[1]-p0[1],l2=vx*vx+vy*vy||1e-9,t=Math.max(0,Math.min(1,((x-p0[0])*vx+(y-p0[1])*vy)/l2));return Math.hypot(x-(p0[0]+vx*t),y-(p0[1]+vy*t));};
 
  for(const spec of list){
-  const random=rng(seedOf(spec.id));
+  const random=rng(seedOf(spec.id??spec.river));
   if(spec.kind==='brokenBridge'){
    // 落ちた橋（案 A: 両岸に小さな橋台と短い桁の残り、中央の径間が V 字に折れて水面下へ深く刺さる）
    const wide=spec.style==='highway';
    const cross=(spec.ends&&spec.ends.length===2&&Math.hypot(spec.ends[1][0]-spec.ends[0][0],spec.ends[1][1]-spec.ends[0][1])>.05)?riverRoadCross(spec.river,spec.ends[0],spec.ends[1]):null;
-   const mx=cross?cross.x:spec.x,my=cross?cross.y:spec.y;
-   const u=cross?cross.u:(spec.dir||[1,0]);
+   const [left,right]=spec.ends?.length===2?spec.ends:[];
+   const mx=left?(left[0]+right[0])/2:spec.x,my=left?(left[1]+right[1])/2:spec.y;
+   const length=left?Math.hypot(right[0]-left[0],right[1]-left[1]):0;
+   const u=length?[(right[0]-left[0])/length,(right[1]-left[1])/length]:(spec.dir||[1,0]);
    const waterSpan=cross?(cross.width/cross.sinTh):(spec.waterSpanKm||.25);
-   const halfWater=waterSpan/2,bankPad=wide?.09:.065,half=halfWater+bankPad;
+   const halfWater=waterSpan/2,bankPad=wide?.09:.065,half=length?length/2-.018:halfWater+bankPad;
    const f=frame([mx,my],u),g=a=>surfY(mx+u[0]*a,my+u[1]*a),water=g(0);
-   const gL=g(-half),gR=g(half),deckEndL=gL+.0008,deckEndR=gR+.0008;
+   const gL=g(-half),gR=g(half),deckEndL=gL+.002,deckEndR=gR+.002;
    const deckMid=Math.max((gL+gR)/2+.001,water+(wide?.011:.0085));
    const deckAt=a=>{const t=Math.min(1,Math.abs(a)/half),endH=a<0?deckEndL:deckEndR,bl=t<=.7?0:(t-.7)/.3;return deckMid*(1-bl)+endH*bl;};
-   const w=wide?.135:.075,th=wide?.007:.005;
-   const concTop=col('#e2dcd0'),concSide=col('#b6b1a5'),concDark=col('#8e897f'),broken=col('#53504a'),pier=col('#c5c0b4'),asphalt=col('#96938c');
-   const sec=wide?[[-w/2,0],[-w/2,-th*.55],[-w*.36,-th*1.45],[w*.36,-th*1.45],[w/2,-th*.55],[w/2,0],[w/2,.0045],[w/2-.012,.0045],[w/2-.012,.001],[-w/2+.012,.001],[-w/2+.012,.0045],[-w/2,.0045]]:[[-w/2,0],[-w/2,-th*.5],[-w*.34,-th*1.35],[w*.34,-th*1.35],[w/2,-th*.5],[w/2,0]];
-   const sideColorFor=i=>wide?(i===8?asphalt:(i===6||i===10)?concTop:i===2?concDark:concSide):(i===5?concTop:i===2?concDark:concSide);
+   const w=TOWN_ART_PAVEMENT,th=wide?.007:.005;
+   const concTop=col('#b2ab98'),concSide=col(EDGE.art),concDark=col('#655f53'),broken=col('#53504a'),pier=col('#a49e90'),asphalt=col(SURF.art);
+   // 桁上面を幅方向にも分け、折れ口だけを不規則に欠く。
+   const sec=[[-w/2,-th],[w/2,-th],[w/2,.003],[w*.46,.003],[w*.46,.001],[w*.21,.001],[0,.001],[-w*.27,.001],[-w*.46,.001],[-w*.46,.003],[-w/2,.003]];
+   const fracture=c=>c===0?.8:c===w*.21?-1:c===-w*.27?-.6:c>0?.28:.42;
+   const sideColorFor=i=>i>=4&&i<=7?asphalt:(i===2||i===9)?concTop:i===0?concDark:concSide;
    const tris=mkTris();
-   const girder=(a0,a1,jag0,jag1)=>extrude(tris,f,sec,a0,a1,deckAt(a0),deckAt(a1),concSide,concTop,broken,{sideColor:sideColorFor,shift:(c,h,end)=>{const j=end?jag1:jag0;return j?j*(c/w+.5)*(end?-1:1)*(h<-th?.35:1):0;}});
+   const girder=(a0,a1,jag0,jag1)=>extrude(tris,f,sec,a0,a1,deckAt(a0),deckAt(a1),concSide,concTop,broken,{sideColor:sideColorFor,shift:(c,h,end)=>{const j=end?jag1:jag0;return j?j*fracture(c)*(h<0?.35:1):0;}});
    const fallen=(a,h,l,pitch,yaw,cShift,jagEnd)=>{
     const n=sec.length,ca=Math.cos(pitch),sa=Math.sin(pitch),cy=Math.cos(yaw),sy=Math.sin(yaw);
-    const pt=(i,s)=>{const [c,hh]=sec[i%n];const along=s*ca*cy-c*sy,acr=s*ca*sy+c*cy+cShift,hgt=h+s*sa+hh*ca,j=(s!==0&&jagEnd)?jagEnd*(c/w+.5):0;return P(f,a+along+j*ca*Math.sign(l),acr,hgt);};
+    const pt=(i,s)=>{const [c,hh]=sec[i%n];const along=s*ca*cy-c*sy,acr=s*ca*sy+c*cy+cShift,hgt=h+s*sa+hh*ca,j=jagEnd*fracture(c)*(s===0?1:-1);return P(f,a+along+j*ca*Math.sign(l),acr,hgt);};
     for(let i=0;i<n;i++){if(l>=0)tris.quad(pt(i,0),pt(i+1,0),pt(i+1,l),pt(i,l),sideColorFor(i));else tris.quad(pt(i,l),pt(i+1,l),pt(i+1,0),pt(i,0),sideColorFor(i));}
     for(let i=1;i<n-1;i++){if(l>=0){tris.tri(pt(0,0),pt(i+1,0),pt(i,0),broken);tris.tri(pt(0,l),pt(i,l),pt(i+1,l),broken);}else{tris.tri(pt(0,0),pt(i,0),pt(i+1,0),broken);tris.tri(pt(0,l),pt(i+1,l),pt(i,l),broken);}}
    };
@@ -2922,22 +3195,56 @@ function populateRuins(){
     else col6(0,.009,w*.32);
    };
    const abut=sgn=>{
-    const a=sgn*half,ga=g(a),hTop=deckAt(a),hBot=ga-.010,bw=w/2+.005,aOut=a+sgn*.020;
-    extrude(tris,f,[[-bw,0],[-bw,-(hTop-hBot)],[bw,-(hTop-hBot)],[bw,0]],Math.min(a,aOut),Math.max(a,aOut),hTop,hTop,pier.map(v=>v*.92),concTop,pier.map(v=>v*.84));
+    const a=sgn*half,ga=g(a),hTop=deckAt(a),hBot=ga-.010,bw=w/2,aOut=a+sgn*.020;
+    extrude(tris,f,[[-bw,0],[-bw,-(hTop-hBot)],[bw,-(hTop-hBot)],[bw,0]],Math.min(a,aOut),Math.max(a,aOut),hTop,hTop,pier.map(v=>v*.92),asphalt,pier.map(v=>v*.84));
     const a2=aOut+sgn*.035,h2=g(a2)-.002;
-    tris.quadUp(P(f,aOut,-bw,hTop),P(f,aOut,bw,hTop),P(f,a2,bw,h2),P(f,a2,-bw,h2),col('#a39f95'));
+    tris.quadUp(P(f,aOut,-bw,hTop),P(f,aOut,bw,hTop),P(f,a2,bw,h2),P(f,a2,-bw,h2),asphalt);
    };
    abut(-1);abut(1);
-   const ap=halfWater*.68;
+   const ap=Math.min(halfWater*.8,half*.8);
    pierAt(-ap);pierAt(ap);
    girder(-half,-ap+.012,0,.010);girder(ap-.012,half,-.010,0);
    const spanHalf=ap*1.06,startH=deckAt(ap)-.001,endH=water-.011,pitch=-Math.asin(Math.min(.75,(startH-endH)/spanHalf));
-   fallen(-ap+.010,startH,spanHalf,pitch,.035,0,.008);
-   fallen(ap-.010,startH,-spanHalf,-pitch,-.04,.003,.008);
+   fallen(-ap+.017,startH,spanHalf,pitch,.035,0,.009);
+   fallen(ap-.019,startH,-spanHalf,-pitch,-.04,.003,.009);
    if(wide){pierAt(0,.0065);pierAt(-ap*.48,.0055);pierAt(ap*.48,.0060);}else{pierAt(-ap*.38,.0055);pierAt(ap*.38,.0050);}
-   const debN=light?2:4;
+   // 水面を割る桁片。岩塊の一部と置き換え、同じメッシュに収める。
+   for(const side of [-1,1]){
+    const c=side*w*.29;
+    extrude(tris,f,[[c-.009,0],[c,-.009],[c+.012,-.002]],-.021,.017,water+.006*side,water-.005*side,concSide,concTop,broken);
+   }
+   const debN=light?1:3;
    for(let k=0;k<debN;k++)rock(tris,mx+u[0]*(random()-.5)*waterSpan*.6+f.v[0]*(random()-.5)*w*1.4,my+u[1]*(random()-.5)*waterSpan*.6+f.v[1]*(random()-.5)*w*1.4,.006+random()*.005,random,col('#9c978c'));
-   world.add(tris.mesh(true,{groundObject:'ruins',ruinKind:'brokenBridge',ruinId:spec.id}));
+   const ruin=tris.mesh(true,{groundObject:'ruins',ruinKind:'brokenBridge',ruinId:spec.id});
+   // 桁の上面だけに同じ縮尺で舗装を張る。橋脚・破断面・瓦礫は頂点色を残す。
+   const uv=[],colors=ruin.geometry.attributes.color;
+   for(let i=0;i<colors.count;i++){
+    const k=i*3,dx=tris.p[k]-toX(mx),dy=toZ(my)-tris.p[k+2];
+    if(tris.c[k]===asphalt[0]&&tris.c[k+1]===asphalt[1]){
+     colors.setXYZ(i,1,1,1);
+     uv.push((dx*u[0]+dy*u[1]+length/2)/.48,THREE.MathUtils.clamp(.5+(dx*f.v[0]+dy*f.v[1])/w,.12,.88));
+    }else uv.push(0,-1);
+   }
+   ruin.geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+   ruin.material.map=deckMap;
+   ruin.material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','if(vUv.y>=0.)diffuseColor*=texture2D(map,vUv);');
+   };
+   if(grain)applyGrain(ruin.material);
+   // 作戦中の落橋が増えても、全体表示で追加する描画は1回に収める。
+   if(spec.opBridge&&fallenDecks){
+    const merged=new THREE.BufferGeometry();
+    for(const [name,attr] of Object.entries(ruin.geometry.attributes)){
+     const old=fallenDecks.geometry.attributes[name].array,data=new Float32Array(old.length+attr.array.length);
+     data.set(old);data.set(attr.array,old.length);
+     merged.setAttribute(name,new THREE.BufferAttribute(data,attr.itemSize));
+    }
+    fallenDecks.geometry.dispose();fallenDecks.geometry=merged;
+    ruin.geometry.dispose();ruin.material.dispose();
+   }else{
+    if(spec.opBridge)fallenDecks=ruin;
+    world.add(ruin);
+   }
   }else if(spec.kind==='landslide'){
    // 山崩れ（案 B2: 赤土の斜面＋深めの滑落崖＋道の上の土砂の山＋岩塊多め＋長い幹の倒木）
    const topPt=spec.top,u=spec.dir,L=spec.lengthKm||.66,f=frame(topPt,u);
@@ -2991,6 +3298,7 @@ function populateRuins(){
  }
 }
 populateRuins();
+world.userData.breakBridge=b=>populateRuins([{kind:'brokenBridge',opBridge:true,id:b.id,river:b.river,x:b.x,y:b.y,ends:bridgeEnds(b),waterSpanKm:b.width}]);
 // r128 disables frustum culling on InstancedMesh by default. Give each opaque batch
 // bounds for all of its instances. Town vegetation is split into local cells to cull off-screen trees.
 const bounds=()=>groundBoundScenery(world,d.meta.id==='kuwaitSouth');
