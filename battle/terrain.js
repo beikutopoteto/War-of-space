@@ -1833,6 +1833,7 @@ function groundSetup(id){
       for(const g of o.userData.geometries||[])geometries.add(g);
       if(o.userData.fieldRows)textures.add(o.userData.fieldRows);
       if(o.userData.deckMap)textures.add(o.userData.deckMap);
+      for(const texture of o.userData.soilMaps||[])textures.add(texture);
       if(o.userData.grain)textures.add(o.userData.grain);
       for(const texture of o.userData.airfieldTextures||[])textures.add(texture);
       if(o.material){materials.add(o.material);if(o.material.map)textures.add(o.material.map);}
@@ -2001,15 +2002,19 @@ function surfaceColor(type,surface,col=0,row=0){
 // 広い自然の地表（油田の砂地・砂丘・塩の平地・礫・岩）は縁から内へだんだん濃くし、角張った面に見せない。
 // 形は変えない: 多角形の外へははみ出さず、縁から約 surfaceFeatherKm（仮 1.0 km）で周りの色から地表の色へ移る（ユーザー決定 2026-12-02）。
 const SURFACE_FEATHER_TYPES=new Set(['oilfield','sand','sabkha','gravel','rock']);
-function featherSurface(ctx,surface,scale){
- const w=Math.max(2,(scenery?.surfaceFeatherKm??1.0)*scale),pad=Math.ceil(w);
+function featherSurface(ctx,surface,scale,color=surfaceColor(surface.as,surface)){
+ const width=SURFACE_FEATHER_TYPES.has(surface.type)?(scenery?.surfaceFeatherKm??1.0):.09;
+ const w=Math.max(2,width*scale),pad=Math.ceil(w);
  const xs=surface.polygon.map(p=>px(p[0],scale)),ys=surface.polygon.map(p=>py(p[1],scale));
  const left=Math.floor(Math.min(...xs))-pad,top=Math.floor(Math.min(...ys))-pad;
  const layer=document.createElement('canvas');layer.width=Math.ceil(Math.max(...xs))+pad-left;layer.height=Math.ceil(Math.max(...ys))+pad-top;
  const g=layer.getContext('2d');g.translate(-left,-top);
- polyPath(g,surface.polygon,scale);g.fillStyle=surfaceColor(surface.as,surface);g.fill();
+ polyPath(g,surface.polygon,scale);g.fillStyle=color;g.fill();
  // 縁から w/2 内側までを消し、残りを w/4 でぼかす。縁で 0、縁から約 w 内側で元の色になる。
- g.globalCompositeOperation='destination-out';g.lineWidth=w;g.lineJoin='round';g.stroke();
+ g.globalCompositeOperation='destination-out';g.lineWidth=w;g.lineJoin='round';
+ // 小さな露頭が隣り合う場所は地色を少し残し、隙間を深い緑にしない。
+ if(!SURFACE_FEATHER_TYPES.has(surface.type))g.globalAlpha=.45;
+ g.stroke();
  ctx.save();polyPath(ctx,surface.polygon,scale);ctx.clip();ctx.filter=`blur(${w/4}px)`;ctx.drawImage(layer,left,top);ctx.restore();
 }
 // 畑の区画（ユーザー決定 2026-12-07「B案の畑…今後のルールにも」）: 盤の設定 scenery.fieldPlots='random' の盤は、
@@ -2060,10 +2065,65 @@ function drawRandomFieldPlots(ctx,surface,scale){
  ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(fieldPlotLayer,0,0);ctx.restore();
 }
 
+function softSurface(s){
+ return SURFACE_FEATHER_TYPES.has(s.type)||(!light&&(s.type==='redrock'||s.type==='landslide'));
+}
+// 地形セルの判定を再利用。乾いた面（砂・塩・岩）と湿った面（湿地・草・旧畑）の混合率。
+// 各チャンネルは独立。市街・水・区画別の畝などには追加の模様を置かない。
+const soilWeights={
+ '砂漠':['#ff0000','#000000'],'山岳':['#00009a','#009000'],'平地':['#000000','#00ff00'],'沼地':['#000000','#ff0000'],
+ sand:['#ff0000','#000000'],oilfield:['#920041','#000000'],gravel:['#000058','#000000'],
+ rock:['#0000ff','#000000'],redrock:['#0000ff','#000000'],landslide:['#0000df','#000000'],
+ salt:['#00ff00','#000000'],sabkha:['#00ff00','#640000'],reed:['#000000','#ff0000'],
+ grass:['#000000','#00ff00'],woodland:['#000030','#00ff00'],hillforest:['#00009a','#00c000'],
+ field:scenery?.fieldPlots==='random'?null:['#000000','#0000ff']
+};
+function soilCanvas(w,h){
+ const c=document.createElement('canvas');c.width=w;c.height=h;
+ return c.getContext('2d');
+}
+const soilCells=light?null:[groundCtx.createImageData(ground.width,ground.height),groundCtx.createImageData(ground.width,ground.height)];
+const soilRGB=new Map();
+function soilPixel(image,i,color){
+ let rgb=soilRGB.get(color);
+ if(rgb===undefined){rgb=parseInt(color.slice(1),16);soilRGB.set(color,rgb);}
+ image.data[i]=rgb>>16;image.data[i+1]=(rgb>>8)&255;image.data[i+2]=rgb&255;image.data[i+3]=255;
+}
+function soilMap(cells,index){
+ // 盤外の余白に解像度を使わず、補助画像を最大 1024 px に制限。
+ const k=Math.min(10,1024/Math.max(W,H)),g=soilCanvas(Math.ceil(W*k),Math.ceil(H*k));
+ const source=soilCanvas(ground.width,ground.height);
+ source.putImageData(cells,0,0);
+ g.drawImage(source.canvas,0,0,g.canvas.width,g.canvas.height);
+ g.setTransform(g.canvas.width/W,0,0,g.canvas.height/H,-margin*g.canvas.width/W,-margin*g.canvas.height/H);
+ polyPath(g,d.display.board,1);g.clip();
+ if(blendKm)for(const s of d.surface.slice().reverse()){
+  if(s.cellPalette)continue;
+  const color=soilWeights[s.type]?.[index]??'#000';
+  if(softSurface(s)){
+   g.save();g.scale(1/k,1/k);featherSurface(g,s,k,color);g.restore();
+  }else{
+   polyPath(g,s.polygon,1);g.fillStyle=color;g.fill();
+  }
+ }
+ for(const poly of [...(scenery?.vegetation?.lawns??[]),...airfields.map(f=>f.boundary),...d.water.ponds]){
+  polyPath(g,poly,1);g.fillStyle='#000';g.fill();
+ }
+ for(const r of d.water.rivers)drawLine(g,r.points,Math.max(...r.widths)+.06,'black',1);
+ for(const road of groundRoads)drawLine(g,road.points,roadEdgeWidth(road)+.04,'black',1);
+ const soft=soilCanvas(g.canvas.width,g.canvas.height);
+ soft.filter='blur(1px)';soft.drawImage(g.canvas,0,0);
+ return new THREE.CanvasTexture(soft.canvas);
+}
 const blendKm=scenery?.surfaceBlendKm,cellSurfaces=blendKm?d.surface.filter(s=>s.cellPalette):d.surface;
 for(let row=0;row<d.terrain.rows;row++)for(let col=0;col<d.terrain.cols;col++){
  const type=d.terrain.cells[row*d.terrain.cols+col];if(!type)continue;
  const x=(col+.5)*cell,y=(row+.5)*cell,surface=cellSurfaces.find(s=>s.as===type&&inside(x,y,s.polygon));
+ if(soilCells){
+  const weights=soilWeights[surface?.type??type];
+  const offset=((ground.height-1-row)*ground.width+col)*4;
+  if(weights)for(let i=0;i<2;i++)soilPixel(soilCells[i],offset,weights[i]);
+ }
  groundCtx.fillStyle=surfaceColor(type,surface,col,row);groundCtx.fillRect(col,d.terrain.rows-1-row,1,1);
 }
 ctx.save();ctx.imageSmoothingEnabled=true;ctx.filter=`blur(${blendKm?blendKm*scale:5}px)`;
@@ -2075,7 +2135,7 @@ if(blendKm){
   if(surface.cellPalette)continue;
   polyPath(ctx,surface.polygon,scale);
   if(surface.type!=='field'){
-   if(SURFACE_FEATHER_TYPES.has(surface.type)){featherSurface(ctx,surface,scale);continue;}
+   if(softSurface(surface)){featherSurface(ctx,surface,scale);continue;}
    ctx.fillStyle=surfaceColor(surface.as,surface);ctx.fill();continue;
   }
   ctx.save();ctx.clip();
@@ -2518,6 +2578,17 @@ function groundGrain(){
   g.putImageData(pixels,0,0);
   c.globalAlpha=size===16?1:.55;c.drawImage(layer,0,0,256,256);
  }
+ // 道路にも使う R はそのまま。GB に継ぎ目のない粗密2段の乱数を詰める。
+ const pixels=c.getImageData(0,0,256,256);
+ for(const [channel,n] of [[1,16],[2,64]]){
+  const values=Float32Array.from({length:n*n},()=>next()*255);
+  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+   const u=x*n/256,v=y*n/256,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
+   const l=j*n,h=((j+1)%n)*n,r=(i+1)%n;
+   pixels.data[(y*256+x)*4+channel]=(values[l+i]*(1-a)+values[l+r]*a)*(1-b)+(values[h+i]*(1-a)+values[h+r]*a)*b;
+  }
+ }
+ c.putImageData(pixels,0,0);
  const map=new THREE.CanvasTexture(tile);
  map.wrapS=map.wrapT=THREE.RepeatWrapping;
  return map;
@@ -2534,9 +2605,64 @@ function applyGrain(material){
    '#include <color_fragment>\ndiffuseColor.rgb*=0.84+0.32*texture2D(groundGrain,grainUV).r;');
  };
 }
+// 地面だけに混合率を適用。位置・法線は拡大前の km 座標、道路用の粒は共通。
+function applySoil(mesh){
+ const maps=mesh.userData.soilMaps=soilCells.map(soilMap);
+ const mat=mesh.material,compile=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+ mat.customProgramCacheKey=()=>key+'-soil';
+ mat.onBeforeCompile=shader=>{
+  compile(shader);
+  shader.uniforms.soilDry={value:maps[0]};
+  shader.uniforms.soilGreen={value:maps[1]};
+  shader.uniforms.soilSize={value:new THREE.Vector2(W,H)};
+  const decl='varying vec3 soilPos,soilNormal;varying float soilDepth;\n';
+  shader.vertexShader=decl+shader.vertexShader.replace('#include <begin_vertex>',
+   '#include <begin_vertex>\nsoilPos=position;soilNormal=normal;')
+   .replace('#include <project_vertex>',`#include <project_vertex>\nsoilDepth=-mvPosition.z/${GROUND_SCALE.toFixed(1)};`);
+  shader.fragmentShader=decl+'uniform sampler2D soilDry,soilGreen; uniform vec2 soilSize;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec2 p=soilPos.xz;
+   vec2 st=p/soilSize;
+   vec2 uvSoil=.5+st*vec2(1.,-1.);
+   vec3 dry=texture2D(soilDry,uvSoil).rgb;
+   vec3 green=texture2D(soilGreen,uvSoil).rgb;
+   // 回転・縮尺の異なる層でタイルの反復を崩す。細粒は mip で先に消える。
+   vec3 broad=texture2D(groundGrain,mat2(.157,.106,-.106,.157)*p).rgb-.5;
+   vec2 q=p+vec2(broad.g,broad.b)*.052;
+   vec3 grit=texture2D(groundGrain,q*.89).rgb-.5;
+   vec3 chip=texture2D(groundGrain,mat2(2.7,-1.4,1.4,2.7)*q).rgb-.5;
+   float patchiness=broad.g*.54+broad.b*.39+grit.g*.33+grit.b*.19;
+   float slope=length(normalize(soilNormal).xz);
+   float high=smoothstep(.12,.85,soilPos.y);
+   float steep=smoothstep(.08,.46,slope+patchiness*.27+high*.065);
+   float stone=smoothstep(.36,.97,dry.b+steep*.52+patchiness*.38);
+   float land=clamp(dot(dry+green,vec3(1.))*2.,0.,1.)*(1.-smoothstep(.49,.5,max(abs(st.x),abs(st.y))));
+   land*=smoothstep(-.015,.065,max(diffuseColor.r,diffuseColor.g)-diffuseColor.b);
+   // 岩の縦の割れと、標高に沿って蛇行する層。赤土の色味は元の地表から残す。
+   vec2 cliff=texture2D(groundGrain,vec2(q.x+q.y*.47+grit.g*.034+soilPos.y*.27,soilPos.y*.38+q.y*.24)*1.73).gb-.5;
+   float crack=abs(cliff.g+chip.b*.36+grit.b*.52);
+   float beds=texture2D(groundGrain,vec2(q.x-q.y*.45,soilPos.y*2.8+patchiness*.095+q.y*.13)).g-.5;
+   float ledge=smoothstep(.0,.14,crack)*.18-.14;
+   float rock=stone*(ledge+cliff.r*.22+beds*.39+chip.b*.31+grit.r*.32);
+   float soil=green.g*steep*smoothstep(-.22,.25,patchiness+grit.b*.35);
+   vec3 tint=soil*vec3(.37,.085,.21)+green.g*patchiness*vec3(.21,.055,-.09);
+   // 風紋と塩の析出。距離が離れると細い周期模様を消す。
+   float nearSoil=1.-smoothstep(4.,13.,soilDepth);
+   float ripple=sin(dot(q,vec2(57.,184.))+grit.g*2.6+broad.b*4.)*(.053+.068*broad.g);
+   float saltLine=1.-smoothstep(.012,.085,abs(broad.g+.49*broad.b+.17*grit.g+.08*grit.b));
+   float damp=smoothstep(-.29,.24,patchiness+grit.b*.21);
+   float furrow=sin(p.y*354.+broad.g*1.3);
+   float detail=rock+patchiness*(.21+.17*dry.b+.16*green.g)+grit.b*.085+chip.r*(.08+.43*dry.b);
+   detail+=dry.r*nearSoil*ripple+dry.g*(saltLine*.19+.075*grit.g);
+   detail+=green.r*(.036-.24*damp)+green.b*(.22*grit.g+.065*nearSoil*furrow);
+   diffuseColor.rgb*=1.+land*(tint+detail);
+  `);
+ };
+}
 if(grain){
  groundMesh.userData.grain=grain;
  applyGrain(groundMesh.material);
+ applySoil(groundMesh);
 }
 
 // Animated specular flecks are masked to the sea and excluded from dry ground.
