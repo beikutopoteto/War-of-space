@@ -1741,18 +1741,24 @@ function groundAirfieldAtlases(tiles,roads,edgeWidth,loopLawn){
  return atlases;
 }
 
+function groundUnitGeo(key){
+ const g=groundShapeGeo(key);g.computeBoundingBox();
+ const b=g.boundingBox,s=b.getSize(new THREE.Vector3());
+ g.translate(-(b.min.x+b.max.x)/2,-b.min.y,-(b.min.z+b.max.z)/2);
+ g.scale(1/(s.x||1),1/(s.y||1),1/(s.z||1));
+ g.computeBoundingBox();g.computeBoundingSphere();
+ return g;
+}
 function groundPlaceAirfieldBuildings(buildings,material,world,elevation,toX,toZ){
  const shapes={
-  box:new THREE.BoxGeometry(1,1,1).translate(0,.5,0),
-  shelter:new THREE.CylinderGeometry(1,1,1,10,1,false,0,Math.PI).rotateZ(Math.PI/2).scale(1,1,.5),
-  tower:new THREE.LatheGeometry([[0,0],[.29,0],[.24,.66],[.48,.71],[.5,.91],[.38,1],[0,1]]
-   .map(([x,y])=>new THREE.Vector2(x,y)),8)
+  box:groundUnitGeo('obWarehouse'),
+  shelter:groundUnitGeo('obHangar'),
+  tower:groundUnitGeo('obControl')
  };
  const dummy=new THREE.Object3D(),tint=new THREE.Color();
  for(const [shape,geometry] of Object.entries(shapes)){
   const items=buildings.filter(b=>b.shape===shape);
   if(!items.length){geometry.dispose();continue;}
-  geometry.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(geometry.attributes.position.count*3).fill(1),3));
   const mesh=new THREE.InstancedMesh(geometry,material,items.length);
   for(const [i,{at:[x,y],size,yaw,color}] of items.entries()){
    dummy.position.set(toX(x),elevation(x,y),toZ(y));
@@ -2800,7 +2806,7 @@ const waterMaterial=groundWaterMaterial=new THREE.ShaderMaterial({uniforms:{mask
 // 景観だけの集落。建物とヤシを各1描画にまとめ、索敵・遮蔽に登録しない。
 if(scenery?.settlements?.length){
  const sites=scenery.settlements,houseCount=32,palmCount=18;
- const houses=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshLambertMaterial({color:0xd9c5a5}),sites.length*houseCount);
+ const houses=new THREE.InstancedMesh(groundUnitGeo('obHouseFlat'),new THREE.MeshLambertMaterial({color:0xd9c5a5,vertexColors:true}),sites.length*houseCount);
  const palms=new THREE.InstancedMesh(groundShapeGeo('detailPalm'),new THREE.MeshLambertMaterial({color:0x60815b,vertexColors:true}),sites.length*palmCount);
  const dummy=new THREE.Object3D();
  let houseIndex=0,palmIndex=0;
@@ -2814,7 +2820,7 @@ if(scenery?.settlements?.length){
    const rot=house?-site.angle:random()*Math.PI;
    const sx=house?.07+random()*.11:.07+random()*.03,sz=house?.07+random()*.11:sx;
    if(light&&i%2)continue;
-   dummy.position.set(toX(x),renderElevation(x,y)+(house?height/2:0),toZ(y));
+   dummy.position.set(toX(x),renderElevation(x,y),toZ(y));
    dummy.rotation.y=rot;
    if(house)dummy.scale.set(sx,height,sz);
    else dummy.scale.setScalar(sx*.44);
