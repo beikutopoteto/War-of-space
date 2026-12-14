@@ -2135,6 +2135,13 @@ if(blendKm){
   if(surface.cellPalette)continue;
   polyPath(ctx,surface.polygon,scale);
   if(surface.type!=='field'){
+   if(surface.type==='canal'||surface.type==='stream'){
+    ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
+    ctx.lineWidth=Math.max(1.5,.065*scale);ctx.strokeStyle='rgba(56,64,48,.34)';ctx.stroke();
+    ctx.fillStyle='#2f5a64';ctx.fill();
+    ctx.clip();ctx.lineWidth=Math.max(1.2,.04*scale);ctx.strokeStyle='rgba(88,128,132,.36)';ctx.stroke();
+    ctx.restore();continue;
+   }
    if(softSurface(surface)){featherSurface(ctx,surface,scale);continue;}
    ctx.fillStyle=surfaceColor(surface.as,surface);ctx.fill();continue;
   }
@@ -2256,10 +2263,26 @@ ctx.restore();if(seaMode==='real'){const shorelineCurve=new THREE.CatmullRomCurv
   const offsetSea=(arr,amp,freq,base)=>arr.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;let nx=-dy/len,ny=dx/len;const px=Array.isArray(p)?p[0]:p.x,py=Array.isArray(p)?p[1]:p.y;if(!inside(px+nx*.3,py+ny*.3,renderSea)){nx=-nx;ny=-ny;}const dd=base+amp*Math.sin(i*freq);return [px+nx*dd,py+ny*dd];});
   const foam=d.water.coastDistanceMode==='segment'?offsetSea(pts,.035,.19,.06):pts.map((p,i)=>[p.x,p.y-.06+.035*Math.sin(i*.19)]);
   const foam2=d.water.coastDistanceMode==='segment'?offsetSea(foam,.018,.29,.12):foam.map(([x,y],i)=>[x,y-.12+.018*Math.sin(i*.29)]);
-  drawLine(ctx,foam,.11,'rgba(235,247,232,.96)',scale);drawLine(ctx,foam2,.035,'rgba(229,246,239,.7)',scale)}
-for(const pond of d.water.ponds){polyPath(ctx,pond,scale);ctx.fillStyle='#4d8987';ctx.fill()}
-for(const river of d.water.rivers){const path=new THREE.CatmullRomCurve3(river.points.map(p=>new THREE.Vector3(p[0],p[1],0)),false,'centripetal'),points=path.getPoints((river.points.length-1)*8);for(let i=0;i<points.length-1;i++){let t=i/(points.length-1)*(river.widths.length-1),k=Math.floor(t),width=river.widths[k]*(1-(t-k))+river.widths[Math.min(k+1,river.widths.length-1)]*(t-k);drawLine(ctx,[[points[i].x,points[i].y],[points[i+1].x,points[i+1].y]],width,'#4c9fa8',scale)}}
-if(!harbor)drawLine(ctx,d.water.deepChannel.points,d.water.deepChannel.widthKm,'#24596b',scale);
+  drawLine(ctx,pts.map(p=>[p.x,p.y]),.18,'rgba(88,82,64,.26)',scale);
+  drawLine(ctx,foam,.085,'rgba(224,238,232,.56)',scale);drawLine(ctx,foam2,.032,'rgba(216,232,228,.30)',scale)}
+// 池: 湿った岸辺のにじみ＋深い中心＋浅い縁（全盤共通）
+for(const pond of d.water.ponds){
+ ctx.save();polyPath(ctx,pond,scale);ctx.lineJoin='round';
+ ctx.lineWidth=Math.max(1.5,.075*scale);ctx.strokeStyle='rgba(54,64,46,.36)';ctx.stroke();
+ ctx.fillStyle='#284d57';ctx.fill();
+ ctx.clip();ctx.lineWidth=Math.max(1.5,.06*scale);ctx.strokeStyle='rgba(76,118,122,.44)';ctx.stroke();
+ ctx.restore();
+}
+// 川（地面キャンバス下地）: 湿った土手のにじみ＋落ち着いた川床色（通常画質では3D川帯を上に重ねる）
+for(const river of d.water.rivers){
+ const path=new THREE.CatmullRomCurve3(river.points.map(p=>new THREE.Vector3(p[0],p[1],0)),false,'centripetal'),points=path.getPoints((river.points.length-1)*8);
+ const segs=[];
+ for(let i=0;i<points.length-1;i++){let t=i/(points.length-1)*(river.widths.length-1),k=Math.floor(t),width=river.widths[k]*(1-(t-k))+river.widths[Math.min(k+1,river.widths.length-1)]*(t-k);segs.push([[[points[i].x,points[i].y],[points[i+1].x,points[i+1].y]],width]);}
+ for(const [seg,width] of segs)drawLine(ctx,seg,width*1.42+.07,'rgba(56,64,48,.30)',scale);
+ for(const [seg,width] of segs)drawLine(ctx,seg,width*.98,'#315b65',scale);
+ for(const [seg,width] of segs)drawLine(ctx,seg,width*.54,'#244854',scale);
+}
+if(!harbor)drawLine(ctx,d.water.deepChannel.points,d.water.deepChannel.widthKm,'#1e4554',scale);
 const detailPose=new THREE.Object3D();
 function batch(name,geometry,count,color){
  const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshLambertMaterial({color,vertexColors:!!geometry.attributes.color}),count);
@@ -2665,8 +2688,16 @@ if(grain){
  applySoil(groundMesh);
 }
 
-// Animated specular flecks are masked to the sea and excluded from dry ground.
-const waterMask=document.createElement('canvas'),waterMaskScale=light?scale*.5:scale;waterMask.width=light?Math.ceil(canvas.width/2):canvas.width;waterMask.height=light?Math.ceil(canvas.height/2):canvas.height;const wm=waterMask.getContext('2d');seaPath(wm,renderSea,waterMaskScale);wm.fillStyle='#fff';wm.fill('evenodd');if(!scenery){wm.globalCompositeOperation='destination-in';polyPath(wm,boardOutline,waterMaskScale);wm.fill();}const waterMaskTexture=new THREE.CanvasTexture(waterMask);if(light){waterMaskTexture.generateMipmaps=false;waterMaskTexture.minFilter=THREE.LinearFilter;}const waterMaterial=groundWaterMaterial=new THREE.ShaderMaterial({uniforms:{mask:{value:waterMaskTexture},time:{value:0},haze:{value:scenery?.00145:0},natural:{value:scenery?.harbor?1:0}},vertexShader:'varying vec2 vUv; varying float depth; void main(){vUv=uv;vec4 p=modelViewMatrix*vec4(position+vec3(0.0,0.008,0.0),1.0);depth=-p.z;gl_Position=projectionMatrix*p;}',fragmentShader:'uniform sampler2D mask; uniform float time; uniform float haze; uniform float natural; varying vec2 vUv; varying float depth; void main(){float m=texture2D(mask,vUv).a;if(m<0.01)discard; float a=sin(vUv.x*780.0+vUv.y*280.0+time*.65); float b=sin(vUv.y*620.0-vUv.x*120.0-time*.43); float glint=pow(max(0.0,a*b),13.0); if(natural>0.5){float drift=sin(vUv.x*1970.0+vUv.y*3060.0+time*.31);glint=pow(max(0.0,.5*a+.31*b+.19*drift),9.0)*.38;}gl_FragColor=vec4(.68,.86,.84,m*glint*.25*exp(-haze*haze*depth*depth));}',transparent:true,depthWrite:false});const waterGeometry=light?(()=>{const g=new THREE.PlaneBufferGeometry(renderW,renderH,1,1);g.rotateX(-Math.PI/2);const u=g.attributes.uv,ux=renderW*scale/canvas.width,vy=renderH*scale/canvas.height;u.setXY(0,0,1);u.setXY(1,ux,1);u.setXY(2,0,1-vy);u.setXY(3,ux,1-vy);return g;})():geometry;const waterLayer=new THREE.Mesh(waterGeometry,waterMaterial);waterLayer.visible=seaMode==='real';world.add(waterLayer);
+// Animated water ripples & soft specular sheen across sea, rivers, ponds, and canals.
+const waterMask=document.createElement('canvas'),waterMaskScale=light?scale*.5:scale;waterMask.width=light?Math.ceil(canvas.width/2):canvas.width;waterMask.height=light?Math.ceil(canvas.height/2):canvas.height;const wm=waterMask.getContext('2d');
+seaPath(wm,renderSea,waterMaskScale);wm.fillStyle='#ff0000';wm.fill('evenodd');
+wm.fillStyle='#00ff00';
+for(const pond of d.water.ponds){polyPath(wm,pond,waterMaskScale);wm.fill();}
+for(const s of d.surface){if(s.type==='canal'||s.type==='stream'){polyPath(wm,s.polygon,waterMaskScale);wm.fill();}}
+for(const river of d.water.rivers){const path=new THREE.CatmullRomCurve3(river.points.map(p=>new THREE.Vector3(p[0],p[1],0)),false,'centripetal'),points=path.getPoints((river.points.length-1)*6);for(let i=0;i<points.length-1;i++){let t=i/(points.length-1)*(river.widths.length-1),k=Math.floor(t),width=river.widths[k]*(1-(t-k))+river.widths[Math.min(k+1,river.widths.length-1)]*(t-k);drawLine(wm,[[points[i].x,points[i].y],[points[i+1].x,points[i+1].y]],width*.92,'#00ff00',waterMaskScale);}}
+if(!scenery){wm.globalCompositeOperation='destination-in';polyPath(wm,boardOutline,waterMaskScale);wm.fill();}
+const waterMaskTexture=new THREE.CanvasTexture(waterMask);if(light){waterMaskTexture.generateMipmaps=false;waterMaskTexture.minFilter=THREE.LinearFilter;}
+const waterMaterial=groundWaterMaterial=new THREE.ShaderMaterial({uniforms:{mask:{value:waterMaskTexture},grain:{value:grain||waterMaskTexture},useGrain:{value:grain?1:0},time:{value:0},haze:{value:scenery?.00145:0},natural:{value:scenery?.harbor?1:0}},vertexShader:'varying vec2 vUv; varying vec2 vWorld; varying float depth; void main(){vUv=uv;vWorld=position.xz;vec4 p=modelViewMatrix*vec4(position+vec3(0.0,0.008,0.0),1.0);depth=-p.z;gl_Position=projectionMatrix*p;}',fragmentShader:'uniform sampler2D mask; uniform sampler2D grain; uniform float useGrain; uniform float time; uniform float haze; uniform float natural; varying vec2 vUv; varying vec2 vWorld; varying float depth; void main(){vec4 m=texture2D(mask,vUv);if(m.a<0.02)discard; float nearW=1.0-smoothstep(14.0,140.0,depth); float ripple=0.5,glint=0.0; if(useGrain>0.5){vec2 p1=vWorld*1.35+vec2(time*.018,-time*.011); vec2 p2=mat2(.798,-.602,.602,.798)*vWorld*2.45+vec2(-time*.014,time*.021); float n1=texture2D(grain,p1).r; float n2=texture2D(grain,p2).g; float n3=texture2D(grain,p2*2.1+vec2(n1*.25)).b; ripple=clamp((n1*.45+n2*.35+n3*.20),0.0,1.0); glint=smoothstep(.64,.92,n1*n2*1.45+n3*.28);} float inland=m.g; float sea=m.r; vec3 col=mix(vec3(.62,.80,.82),vec3(.48,.70,.74),inland); float alpha=m.a*(sea*(glint*.16+(ripple-.42)*.09*nearW)+inland*(glint*.14+(ripple-.42)*.12*nearW))*exp(-haze*haze*depth*depth); if(alpha<0.004)discard; gl_FragColor=vec4(col,clamp(alpha,0.0,.28));}',transparent:true,depthWrite:false});const waterGeometry=light?(()=>{const g=new THREE.PlaneBufferGeometry(renderW,renderH,1,1);g.rotateX(-Math.PI/2);const u=g.attributes.uv,ux=renderW*scale/canvas.width,vy=renderH*scale/canvas.height;u.setXY(0,0,1);u.setXY(1,ux,1);u.setXY(2,0,1-vy);u.setXY(3,ux,1-vy);return g;})():geometry;const waterLayer=new THREE.Mesh(waterGeometry,waterMaterial);waterLayer.renderOrder=-2;waterLayer.visible=seaMode==='real';world.add(waterLayer);
 
 // 景観だけの集落。建物とヤシを各1描画にまとめ、索敵・遮蔽に登録しない。
 if(scenery?.settlements?.length){
@@ -2921,6 +2952,49 @@ const surfY=(x,y)=>{
  const y00=gPos.getY(i),y10=gPos.getY(i+1),y01=gPos.getY(i+gStride),y11=gPos.getY(i+gStride+1);
  return u+v<=1?y00+u*(y10-y00)+v*(y01-y00):y11+(1-u)*(y01-y11)+(1-v)*(y10-y11);
 };
+// 全盤共通の3D川帯（1結合メッシュ・+1コールのみ。岸のギザギザを消し、浅瀬〜深みの色幅を滑らかに描く）
+if(!light&&d.water.rivers.length){
+ const rPos=[],rCol=[],rIdx=[];
+ const profile=[
+  [-1.06, .34,.42,.38, 0.0],
+  [-0.82, .25,.42,.44, 0.82],
+  [-0.34, .15,.30,.35, 0.96],
+  [ 0.34, .15,.30,.35, 0.96],
+  [ 0.82, .25,.42,.44, 0.82],
+  [ 1.06, .34,.42,.38, 0.0]
+ ];
+ for(const river of d.water.rivers){
+  const path=new THREE.CatmullRomCurve3(river.points.map(p=>new THREE.Vector3(p[0],p[1],0)),false,'centripetal');
+  const pts=path.getPoints((river.points.length-1)*10);
+  if(pts.length<2)continue;
+  const baseV=rPos.length/3,cols=profile.length;
+  for(let i=0;i<pts.length;i++){
+   const prev=pts[Math.max(0,i-1)],next=pts[Math.min(pts.length-1,i+1)];
+   const dx=next.x-prev.x,dy=next.y-prev.y,len=Math.hypot(dx,dy)||1;
+   const nx=-dy/len,ny=dx/len;
+   const t=i/(pts.length-1)*(river.widths.length-1),k=Math.floor(t);
+   const halfW=(river.widths[k]*(1-(t-k))+river.widths[Math.min(k+1,river.widths.length-1)]*(t-k))/2;
+   const cx=pts[i].x,cy=pts[i].y;
+   for(const [off,cr,cg,cb,ca] of profile){
+    const wx=cx+nx*halfW*off,wy=cy+ny*halfW*off;
+    rPos.push(toX(wx),surfY(wx,wy)+.0022,toZ(wy));
+    rCol.push(cr,cg,cb,ca);
+   }
+   if(i>0){
+    const r0=baseV+(i-1)*cols,r1=baseV+i*cols;
+    for(let j=0;j<cols-1;j++){rIdx.push(r0+j,r0+j+1,r1+j, r0+j+1,r1+j+1,r1+j);}
+   }
+  }
+ }
+ if(rIdx.length){
+  const rg=new THREE.BufferGeometry();
+  rg.setAttribute('position',new THREE.Float32BufferAttribute(rPos,3));
+  rg.setAttribute('color',new THREE.Float32BufferAttribute(rCol,4));
+  rg.setIndex(rIdx);rg.computeVertexNormals();
+  const rm=new THREE.Mesh(rg,new THREE.MeshLambertMaterial({vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+  rm.renderOrder=-2.5;rm.receiveShadow=true;rm.userData.groundObject='riverSurface';world.add(rm);
+ }
+}
 // 仮の描画寸法は km。幹線と固定橋は断面を共有し、作戦の橋も同じ帯を単独で取り外せるようにする。
 // 道幅に埋もれる小ループと折り返しを描画用の線から除く。経路の座標は変えない。
 const lanes=groundRoads.map((road,order)=>{

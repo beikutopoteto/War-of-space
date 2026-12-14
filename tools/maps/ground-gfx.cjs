@@ -4,7 +4,14 @@ const {openBoard,installSurface}=require('./model-check.cjs');
 // 第2引数に baghdad / shaoguan を指定すると農地の比較を撮る。
 // node tools/maps/ground-gfx.cjs before|after roads 盤ID
 // node tools/maps/ground-gfx.cjs before|after nature 盤ID
-const nature=process.argv[3]==='nature',roads=process.argv[3]==='roads';
+// node tools/maps/ground-gfx.cjs before|after water 盤ID
+const nature=process.argv[3]==='nature',roads=process.argv[3]==='roads',water=process.argv[3]==='water';
+const waterViews={
+ shaoguan:[['river',35.087,38.969,3.2,50],['bend',20.202,61.552,2.4,42]],
+ baghdad:[['tigris',48.5,40.5,7,52],['canal',47.92,10,5.5,48]],
+ kuwaitSouth:[['coast',56.5,68.4,5.5,50]],
+ baikonur2:[['coast',36,10,12,52]]
+};
 const natureViews={
  shaoguan:[['mountain',14,56,7,32],['redrock',53,70.3,2.7,41],['landslide',34.65,66.25,1.85,42]],
  kuwaitSouth:[['desert',32,44,10,52],['sand',68,15,3.5,46],['rock',50.6,64.2,4,35],['sabkha',89,2.6,3.5,55],['field',50,13,3,52]],
@@ -19,11 +26,12 @@ const roadViews={
  exercise2:[['town',7,29,2.5,53]],baikonur2:[['plaza',10,56,2.8,58]],
  field150:[['hq',20,78,2.5,58]],field300:[['bridge',177,120,5,55]]
 };
-const phase=process.argv[2],board=process.argv[nature||roads?4:3],out=nature?'.shots/batch2-nature':roads?'.shots/batch1-roads-v4':board?'.shots/ground-gfx-fields':'.shots/ground-gfx';
-const presets=nature?natureViews:roadViews;
-if(nature||roads?!Object.hasOwn(presets,board):board&&!['baghdad','shaoguan'].includes(board))throw Error('unknown board');
+const mode=water||nature||roads;
+const phase=process.argv[2],board=process.argv[mode?4:3],out=water?'.shots/batch3-water':nature?'.shots/batch2-nature':roads?'.shots/batch1-roads-v4':board?'.shots/ground-gfx-fields':'.shots/ground-gfx';
+const presets=water?waterViews:nature?natureViews:roadViews;
+if(mode?!Object.hasOwn(presets,board):board&&!['baghdad','shaoguan'].includes(board))throw Error('unknown board');
 if(!['before','after'].includes(phase))throw Error('before / after');
-const views=nature||roads?presets[board].map(([name,...args])=>[board+'-'+name,...args]):board==='baghdad'?[
+const views=mode?presets[board].map(([name,...args])=>[board+'-'+name,...args]):board==='baghdad'?[
  ['near',19.5,28.5,1.65,46],['middle',18,29,5,51],
  ['far',21,30,17,64],['suburb',47.92,10,7,48]
 ]:board==='shaoguan'?[
