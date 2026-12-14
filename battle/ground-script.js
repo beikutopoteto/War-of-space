@@ -429,6 +429,9 @@ function groundForceReset(){
       queued:0,
       seen:def.team===0,
       homeSiteId:null,
+      forwardHqSiteId:null,
+      forwardHqKnownSiteId:null,
+      forwardHqKnownAt:null,
       initialMix:[],
       inPocket:false,
       pocketComp:null,
@@ -460,6 +463,31 @@ function groundForceRecordMix(entry){
   }
   if(mix.length)entry.initialMix=mix;
 }
+/* 地上部隊のみを前線指揮所・包囲計算の対象にする（航空機を除外）。 */
+function groundForceIsLand(f){
+  return typeof groundSupplyLand==='function'?groundSupplyLand(f):!['fighter','attack','supportAircraft','heli','recon','uav'].includes(f?.groundKind);
+}
+/* 指定の候補拠点群の中から、その組の地上部隊が最も集中している拠点を選ぶ（重心ではなく各中隊の距離和最小）。 */
+function groundForcePickForwardHQ(entry,candidates){
+  if(!candidates.length)return null;
+  const units=[];
+  for(const f of fleets){
+    if(groundForceCountsUnit(f,entry.def.id)&&!f.embarked&&!(typeof groundAbsent==='function'&&groundAbsent(f))&&groundForceIsLand(f)){
+      units.push(f);
+    }
+  }
+  if(!units.length){
+    const hqId=op.groundHQ?.[entry.def.team];
+    return candidates.find(s=>s.id===hqId)||candidates[0];
+  }
+  let best=candidates[0],bestScore=Infinity;
+  for(const s of candidates){
+    let score=0;
+    for(const u of units)score+=Math.hypot(s.pos.x-u.pos.x,s.pos.z-u.pos.z);
+    if(score<bestScore){bestScore=score;best=s;}
+  }
+  return best;
+}
 function groundForceEnsureHomes(){
   const st=groundForceState;
   if(!st||st.homesReady||!groundSites?.length)return;
@@ -467,23 +495,65 @@ function groundForceEnsureHomes(){
   for(const entry of st.list){
     groundForceRecordMix(entry);
     if(entry.def.approach)continue;
-    let sx=0,sz=0,n=0;
-    for(const f of fleets){
-      if(groundForceCountsUnit(f,entry.def.id)){
-        sx+=f.pos.x;sz+=f.pos.z;n++;
+    const own=groundSites.filter(s=>s.owner===entry.def.team);
+    const picked=groundForcePickForwardHQ(entry,own);
+    const id=picked?.id??op.groundHQ?.[entry.def.team]??null;
+    entry.homeSiteId=id;
+    entry.forwardHqSiteId=id;
+    if(entry.def.team===0)entry.forwardHqKnownSiteId=id;
+  }
+}
+/* 前線指揮所の動的移転。包囲下に入ったら外へワープできない（同じ連結成分内の占領下拠点のみ移転可）。 */
+function groundForceUpdateForwardHQs(graph,pockets){
+  const st=groundForceState;
+  if(!st||!graph||!pockets||!groundSites?.length)return;
+  for(const entry of st.list){
+    if(entry.def.approach||entry.hasSurrendered)continue;
+    const team=entry.def.team,tg=graph.teams[team],tp=pockets.teams[team];
+    const curId=entry.forwardHqSiteId||entry.homeSiteId;
+    let compId=curId&&tg.siteComp.has(curId)?tg.siteComp.get(curId):null;
+    // 現在の前線指揮所が奪われた場合は、ポケット内の残り拠点→地上部隊の所在連結成分の順に引き継ぐ。
+    if(compId===null&&entry.pocketSites?.length){
+      for(const sid of entry.pocketSites){
+        if(tg.siteComp.has(sid)){compId=tg.siteComp.get(sid);break;}
       }
     }
-    if(n>0){
-      const cx=sx/n,cz=sz/n;
-      let best=null,bestD=Infinity;
-      for(const s of groundSites){
-        if(s.owner!==entry.def.team)continue;
-        const d=(s.pos.x-cx)**2+(s.pos.z-cz)**2;
-        if(d<bestD){bestD=d;best=s;}
+    if(compId===null){
+      const compsWithSites=new Set(tg.siteComp.values());
+      for(const f of fleets){
+        if(!groundForceCountsUnit(f,entry.def.id)||f.embarked||(typeof groundAbsent==='function'&&groundAbsent(f))||!groundForceIsLand(f))continue;
+        const x=groundMapX(f.pos.x),y=groundMapY(f.pos.z);
+        const s=typeof groundCircleAt==='function'?groundCircleAt(x,y):null;
+        if(s&&s.owner===team&&tg.siteComp.has(s.id)){compId=tg.siteComp.get(s.id);break;}
+        if(typeof groundRoadAt==='function'){
+          const e=groundRoadAt(x,y);
+          if(e&&e.open&&(e.owner===team||e.contested)){
+            const c=tg.comp[e.a];
+            if(compsWithSites.has(c)){compId=c;break;}
+          }
+        }
       }
-      entry.homeSiteId=best?.id??op.groundHQ?.[entry.def.team]??null;
+    }
+    if(compId===null){
+      entry.forwardHqSiteId=null;
+      entry.homeSiteId=null;
+      continue;
+    }
+    const inComp=groundSites.filter(s=>s.owner===team&&tg.siteComp.get(s.id)===compId);
+    const curValid=curId&&inComp.some(s=>s.id===curId);
+    const isPocket=tp.pockets.has(compId);
+    // 非包囲なら同じ補給網内の最寄り拠点へ移転可。包囲下では現在拠点が残る限り固定（奪われた時のみ同ポケット内へ退避）。
+    if(!isPocket||!curValid){
+      const next=groundForcePickForwardHQ(entry,inComp);
+      entry.forwardHqSiteId=next?.id??null;
+      entry.homeSiteId=entry.forwardHqSiteId;
     }else{
-      entry.homeSiteId=op.groundHQ?.[entry.def.team]??null;
+      entry.forwardHqSiteId=curId;
+      entry.homeSiteId=curId;
+    }
+    if(team===0){
+      entry.forwardHqKnownSiteId=entry.forwardHqSiteId;
+      entry.forwardHqKnownAt=groundForceNow();
     }
   }
 }
@@ -632,32 +702,9 @@ function groundForceLocate(entry,graph,pockets){
   if(!entry||entry.def.approach||!graph||!pockets)return null;
   const team=entry.def.team;
   const tg=graph.teams[team],tp=pockets.teams[team];
-  let compId=null;
-  if(entry.homeSiteId&&tg.siteComp.has(entry.homeSiteId)){
-    compId=tg.siteComp.get(entry.homeSiteId);
-  }
-  if(compId===null&&entry.pocketSites?.length){
-    for(const sid of entry.pocketSites){
-      if(tg.siteComp.has(sid)){compId=tg.siteComp.get(sid);break;}
-    }
-  }
-  if(compId===null){
-    const compsWithSites=new Set(tg.siteComp.values());
-    for(const f of fleets){
-      if(!groundForceCountsUnit(f,entry.def.id)||f.embarked||(typeof groundAbsent==='function'&&groundAbsent(f)))continue;
-      if(typeof groundSupplyLand==='function'&&!groundSupplyLand(f))continue;
-      const x=groundMapX(f.pos.x),y=groundMapY(f.pos.z);
-      const s=typeof groundCircleAt==='function'?groundCircleAt(x,y):null;
-      if(s&&s.owner===team&&tg.siteComp.has(s.id)){compId=tg.siteComp.get(s.id);break;}
-      if(typeof groundRoadAt==='function'){
-        const e=groundRoadAt(x,y);
-        if(e&&e.open&&(e.owner===team||e.contested)){
-          const c=tg.comp[e.a];
-          if(compsWithSites.has(c)){compId=c;break;}
-        }
-      }
-    }
-  }
+  // ハイブリッド一本化: 前線指揮所（forwardHqSiteId）の拠点が属する補給連結成分で包囲を判定する。
+  const hqId=entry.forwardHqSiteId||entry.homeSiteId;
+  const compId=hqId&&tg.siteComp.has(hqId)?tg.siteComp.get(hqId):null;
   if(compId===null)return {compId:null,pocket:null};
   return {compId,pocket:tp.pockets.get(compId)||null};
 }
@@ -1093,6 +1140,7 @@ function groundForceEncirclementStep(forceNow=false){
   if(!pockets)return;
   const graph=st.supplyCache;
   if(!graph)return;
+  groundForceUpdateForwardHQs(graph,pockets);
   const now=groundForceNow();
   const confirmSec=op.groundPocketConfirmSec??GROUND_POCKET_CONFIRM_SEC;
   const activeSinglePockets=new Set();
@@ -1252,10 +1300,29 @@ function groundForceStatus(){
       if((f.groundRetreating&&f.alive&&f.hpPool>0)||f.groundExited)retreating=true;
       if(d.team===1&&f.everSeen){
         seen=true;
-        if(entry.inPocket&&groundForceCountsUnit(f,d.id)&&f.lastSeenPos&&groundForcePointInPocket(1,f.lastSeenPos,graph,pockets)){
+        if(entry.inPocket&&groundForceCountsUnit(f,d.id)&&groundForceIsLand(f)&&f.lastSeenPos&&groundForcePointInPocket(1,f.lastSeenPos,graph,pockets)){
           seenInPocket=true;
         }
       }
+    }
+    // 敵の前線指揮所拠点が視界内（偵察済み）に入ったら、ミニマップ表示用に記録する。
+    const fhqId=entry.forwardHqSiteId||entry.homeSiteId||null;
+    if(d.team===1&&fhqId&&typeof groundSites!=='undefined'){
+      const fhqSite=groundSites.find(s=>s.id===fhqId);
+      const reveal=typeof revealMode!=='undefined'&&revealMode;
+      const scouted=fhqSite&&(reveal||(typeof groundVisible==='function'&&groundVisible(0,fhqSite.pos.x,fhqSite.pos.z)));
+      if(scouted){
+        entry.forwardHqKnownSiteId=fhqId;
+        entry.forwardHqKnownAt=groundForceNow();
+        seen=true;
+        if(entry.inPocket)seenInPocket=true;
+      }else if(entry.forwardHqKnownSiteId){
+        // 既知の指揮所拠点が味方に奪取されたら古い表示を消す。
+        const ks=groundSites.find(s=>s.id===entry.forwardHqKnownSiteId);
+        if(!ks||ks.owner!==1)entry.forwardHqKnownSiteId=null;
+      }
+    }else if(d.team===0){
+      entry.forwardHqKnownSiteId=fhqId;
     }
     if(seen)entry.seen=true;
     const inPocketKnown=d.team===0?entry.inPocket:(entry.inPocket&&seenInPocket);
@@ -1276,6 +1343,9 @@ function groundForceStatus(){
       inPocket:entry.inPocket,
       inPocketKnown,
       retreating,
+      forwardHqSiteId:fhqId,
+      forwardHqKnownSiteId:entry.forwardHqKnownSiteId||null,
+      forwardHqKnownAt:entry.forwardHqKnownAt??null,
       pocketSites:inPocketKnown?entry.pocketSites.slice():[],
       breakoutCount:entry.breakoutCount,
       hasSurrendered:entry.hasSurrendered,

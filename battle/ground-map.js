@@ -594,6 +594,16 @@ function groundMapInspect(xKm,yKm){
   }else if(cellKind==='山岳'){
     note='起伏で視線遮断';
   }
+  if(typeof groundSites!=='undefined'&&typeof groundForceStatus==='function'){
+    const nearSite=groundSites.find(s=>Math.hypot(s.x-xKm,s.y-yKm)<Math.max(1.8,(s.captureRadius||0)/GROUND_SCALE));
+    if(nearSite){
+      const hqs=groundForceStatus().filter(r=>r.forwardHqKnownSiteId===nearSite.id&&!r.hasSurrendered&&(r.team===0||r.seen));
+      if(hqs.length){
+        const labels=hqs.map(r=>`${r.name}${r.inPocketKnown?'（包囲下）':''}`).join('・');
+        note=`前線指揮所 [${nearSite.id} ${nearSite.name}]: ${labels}`;
+      }
+    }
+  }
   return {inBoard:true,terrain,elevM,movement:move,note};
 }
 

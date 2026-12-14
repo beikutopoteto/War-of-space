@@ -704,7 +704,8 @@ addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT') return; if(e.key=
 const GROUND_FORCE_ECH={corps:'XXX',division:'XX',brigade:'X',battalion:'II'};
 const GROUND_FORCE_CLUSTER_KM=4;
 let groundForceSelectedId=null, groundForceUnknownId=null, groundForceUnknownTimer=0;
-let groundForceMapState={camKey:'',lastAt:-Infinity,selId:null};
+let groundForceMapState={camKey:'',lastAt:-Infinity,selId:null,sig:''};
+let groundForce3DGroup=null;
 /* 単位: 作戦の組がどれも1万人未満なら「人」、そうでなければ「万」（ホルムズ撤退の 200〜2,400人が 0.02万 と出ないように） */
 function groundForceSmall(){ const g=(typeof op!=='undefined'&&op&&op.groundForces)||[]; return g.length>0&&g.every(d=>(d.troops||0)<1e4); }
 function groundForceMan(v){ const n=Math.max(0,v); return groundForceSmall()?n.toLocaleString('ja-JP')+'人':(n/1e4).toFixed(2)+'万'; }
@@ -721,6 +722,8 @@ function groundForceKnownUnits(forceId){
   for(const f of fleets){
     if(typeof groundForceCountsUnit==='function'&&!groundForceCountsUnit(f,forceId))continue;
     if(f.embarked||(typeof groundAbsent==='function'&&groundAbsent(f)))continue;
+    // 航空機を単線囲い・大部隊クラスタから除外し、地上部隊のみ対象にする。
+    if(typeof groundForceIsLand==='function'&&!groundForceIsLand(f))continue;
     if(f.team===0){
       out.push({pos:f.pos,current:true,at:gameSec});
     }else if(typeof groundSeenBy==='function'&&groundSeenBy(0,f)){
@@ -798,9 +801,53 @@ function groundForceSelect(forceId){
   groundStrengthUpdate();
   groundForceMapDraw(true);
 }
+function groundForceClear3D(){
+  if(!groundForce3DGroup)return;
+  groundForce3DGroup.parent?.remove(groundForce3DGroup);
+  groundForce3DGroup.traverse(o=>{o.geometry?.dispose?.();o.material?.dispose?.();});
+  groundForce3DGroup=null;
+}
+/* 3D地表追従の閉ループ（XZ凸包を細分化して groundSurfaceHeight に張り付ける）。 */
+function groundForceTerrainLoop(hullXZ,colorHex,dashed,opacity,lift=.32){
+  const pts=[],step=(typeof GROUND_SCALE==='undefined'?1:GROUND_SCALE)*.45;
+  const surf=(x,z)=>typeof groundSurfaceHeight==='function'?groundSurfaceHeight(x,z):0;
+  for(let i=0;i<hullXZ.length;i++){
+    const a=hullXZ[i],b=hullXZ[(i+1)%hullXZ.length];
+    const len=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(len/step));
+    for(let k=0;k<n;k++){
+      const t=k/n,x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;
+      pts.push(new THREE.Vector3(x,surf(x,z)+lift,z));
+    }
+  }
+  if(pts.length<3)return null;
+  const geo=new THREE.BufferGeometry().setFromPoints(pts);
+  const mat=dashed
+    ?new THREE.LineDashedMaterial({color:colorHex,transparent:true,opacity,dashSize:1.2,gapSize:.8,depthWrite:false})
+    :new THREE.LineBasicMaterial({color:colorHex,transparent:true,opacity,depthWrite:false});
+  const loop=new THREE.LineLoop(geo,mat);
+  if(dashed)loop.computeLineDistances();
+  loop.renderOrder=7;
+  return loop;
+}
+function groundForceTerrainRing(cx,cz,radius,colorHex,dashed,opacity,lift=.24){
+  const pts=[],N=32,surf=(x,z)=>typeof groundSurfaceHeight==='function'?groundSurfaceHeight(x,z):0;
+  for(let i=0;i<N;i++){
+    const a=i/N*Math.PI*2,x=cx+Math.cos(a)*radius,z=cz+Math.sin(a)*radius;
+    pts.push(new THREE.Vector3(x,surf(x,z)+lift,z));
+  }
+  const geo=new THREE.BufferGeometry().setFromPoints(pts);
+  const mat=dashed
+    ?new THREE.LineDashedMaterial({color:colorHex,transparent:true,opacity,dashSize:.55,gapSize:.4,depthWrite:false})
+    :new THREE.LineBasicMaterial({color:colorHex,transparent:true,opacity,depthWrite:false});
+  const loop=new THREE.LineLoop(geo,mat);
+  if(dashed)loop.computeLineDistances();
+  loop.renderOrder=7;
+  return loop;
+}
 function groundForceMapReset(){
   groundForceSelectedId=null;groundForceUnknownId=null;clearTimeout(groundForceUnknownTimer);
-  groundForceMapState={camKey:'',lastAt:-Infinity,selId:null};
+  groundForceMapState={camKey:'',lastAt:-Infinity,selId:null,sig:''};
+  groundForceClear3D();
   const svg=document.getElementById('groundForceMap'),lbl=document.getElementById('groundForceLabel');
   if(svg){svg.innerHTML='';svg.setAttribute('hidden','');}
   if(lbl){lbl.textContent='';lbl.setAttribute('hidden','');}
@@ -809,58 +856,95 @@ function groundForceMapDraw(force=false){
   const svg=document.getElementById('groundForceMap'),lbl=document.getElementById('groundForceLabel');
   if(!svg||!lbl)return;
   const on=!!(typeof op!=='undefined'&&op&&op.ground&&op.groundForces&&typeof groundForceStatus==='function'&&typeof camera!=='undefined'&&camera&&typeof controls!=='undefined'&&controls);
-  if(!on){svg.setAttribute('hidden','');lbl.setAttribute('hidden','');return;}
+  if(!on){groundForceClear3D();svg.setAttribute('hidden','');lbl.setAttribute('hidden','');return;}
   const camKey=`${camera.position.x.toFixed(2)},${camera.position.y.toFixed(2)},${camera.position.z.toFixed(2)}|${controls.target.x.toFixed(2)},${controls.target.y.toFixed(2)},${controls.target.z.toFixed(2)}|${W}x${H}`;
   const now=typeof performance!=='undefined'?performance.now():Date.now();
-  if(!force&&camKey===groundForceMapState.camKey&&groundForceSelectedId===groundForceMapState.selId&&now-groundForceMapState.lastAt<1000)return;
-  groundForceMapState={camKey,lastAt:now,selId:groundForceSelectedId};
+  if(!force&&camKey===groundForceMapState.camKey&&groundForceSelectedId===groundForceMapState.selId&&now-groundForceMapState.lastAt<500)return;
   const list=groundForceStatus();
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const scale=typeof GROUND_SCALE==='undefined'?1:GROUND_SCALE;
   const parts=[];
   let labelData=null;
+  // 3D地表ラインの更新判定用シグネチャ（位置や選択・包囲状態が変わったときだけ3Dメッシュを再構築）。
+  const activeRows=[],sigParts=[groundForceSelectedId||''];
   for(const r of list){
     if(r.team===1&&!r.seen)continue;
-    const isSel=r.id===groundForceSelectedId;
-    const isPocket=!!r.inPocketKnown;
+    const isSel=r.id===groundForceSelectedId,isPocket=!!r.inPocketKnown;
     if(!isSel&&!isPocket)continue;
     const units=groundForceKnownUnits(r.id);
-    if(!units.length)continue;
-    const clusters=groundForceClusters(units);
-    const color=isPocket?'#f2b84b':(r.team===0?'#8fe8c0':'#ff6a45');
-    const fill=isPocket?'rgba(242,184,75,.10)':(r.team===0?'rgba(143,232,192,.08)':'rgba(255,106,69,.08)');
-    const dash=isPocket?' stroke-dasharray="9 6"':'';
-    const opAttr=isSel?'':' opacity="0.45"';
-    clusters.forEach((grp,ci)=>{
-      const projected=[];
-      for(const u of grp){
-        const p=proj(u.pos);
-        if(p.z>=-1&&p.z<=1)projected.push({p,u});
-      }
-      if(!projected.length)return;
-      const hull=groundForceHull2D(projected.map(x=>x.p),38);
-      const ptsStr=hull.map(v=>v[0].toFixed(1)+','+v[1].toFixed(1)).join(' ');
-      parts.push(`<polygon points="${ptsStr}" fill="${fill}" stroke="${color}" stroke-width="2"${dash} stroke-linejoin="round"${opAttr}/>`);
-      if(isSel){
-        for(const {p,u} of projected){
-          const cx=p.x.toFixed(1),cy=p.y.toFixed(1);
-          if(u.current){
-            parts.push(`<circle cx="${cx}" cy="${cy}" r="14" fill="none" stroke="${color}" stroke-width="2"/>`);
-          }else{
-            const atMin=Math.max(0,(u.at??0)-(typeof clockHeld==='number'?clockHeld:0))*CLOCK_RATE;
-            parts.push(`<circle cx="${cx}" cy="${cy}" r="14" fill="none" stroke="${color}" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.65"/>`);
-            parts.push(`<text x="${cx}" y="${(p.y+24).toFixed(1)}" class="gf-seen" fill="${color}">最終確認 ${esc(clockStr(atMin))}</text>`);
+    const fhqSite=r.forwardHqKnownSiteId&&typeof groundSites!=='undefined'?groundSites.find(s=>s.id===r.forwardHqKnownSiteId):null;
+    if(!units.length&&!fhqSite)continue;
+    activeRows.push({r,isSel,isPocket,units,fhqSite});
+    sigParts.push(`${r.id}:${isPocket?1:0}:${r.forwardHqKnownSiteId||''}:${units.map(u=>Math.round(u.pos.x)+','+Math.round(u.pos.z)).join(';')}`);
+  }
+  const sig=sigParts.join('|');
+  const rebuild3D=force||sig!==groundForceMapState.sig||!groundForce3DGroup;
+  groundForceMapState={camKey,lastAt:now,selId:groundForceSelectedId,sig};
+
+  if(rebuild3D){
+    groundForceClear3D();
+    if(activeRows.length&&typeof groundVisuals!=='undefined'&&groundVisuals&&typeof THREE!=='undefined'){
+      groundForce3DGroup=new THREE.Group();
+      groundForce3DGroup.userData.groundObject='groundForceOverlay';
+      for(const {r,isSel,isPocket,units,fhqSite} of activeRows){
+        const colorHex=isPocket?0xf2b84b:(r.team===0?0x8fe8c0:0xff6a45);
+        const opacity=isSel?.92:.62;
+        const clusters=units.length?groundForceClusters(units):[];
+        const pad=scale*.95;
+        for(const grp of clusters){
+          const ptsXZ=grp.map(u=>({x:u.pos.x,y:u.pos.z}));
+          const hullXZ=groundForceHull2D(ptsXZ,pad);
+          const loop=groundForceTerrainLoop(hullXZ,colorHex,isPocket,opacity,.32);
+          if(loop)groundForce3DGroup.add(loop);
+          if(isSel){
+            for(const u of grp){
+              const ring=groundForceTerrainRing(u.pos.x,u.pos.z,scale*.34,colorHex,!u.current,u.current?.85:.58,.24);
+              if(ring)groundForce3DGroup.add(ring);
+            }
           }
         }
-        if(ci===0&&hull.length){
-          let minX=Infinity,maxX=-Infinity,minY=Infinity;
-          for(const [hx,hy] of hull){if(hx<minX)minX=hx;if(hx>maxX)maxX=hx;if(hy<minY)minY=hy;}
-          const eTxt=GROUND_FORCE_ECH[r.echelon]?GROUND_FORCE_ECH[r.echelon]+' ':'';
-          const pkTxt=isPocket?(r.team===1?' 包囲下（推定）':' 包囲下'):'';
-          const numTxt=r.team===0?groundForceMan(r.left):groundForceEnemyMan(r.left);
-          labelData={x:(minX+maxX)/2,y:Math.max(24,minY-8),color,text:`${eTxt}${r.name}${pkTxt} ${numTxt}`};
+        // 前線指揮所拠点の地表に二重リングで強調（包囲下は黄色破線、選択時は実線）。
+        if(fhqSite?.pos){
+          const rSite=(fhqSite.captureRadius||scale*1.1)+scale*.22;
+          const hqRing=groundForceTerrainRing(fhqSite.pos.x,fhqSite.pos.z,rSite,colorHex,isPocket,isSel?.95:.75,.36);
+          if(hqRing)groundForce3DGroup.add(hqRing);
         }
       }
-    });
+      groundVisuals.add(groundForce3DGroup);
+    }
+  }
+
+  // 画面上のテキスト注釈（選択中の軍団名ラベル・最終確認時刻のみをSVG/DOMで表示。2D円は描かない）。
+  for(const {r,isSel,isPocket,units,fhqSite} of activeRows){
+    if(!isSel)continue;
+    const color=isPocket?'#f2b84b':(r.team===0?'#8fe8c0':'#ff6a45');
+    const clusters=units.length?groundForceClusters(units):[];
+    const anchorPts=[];
+    for(const grp of clusters){
+      for(const u of grp){
+        const p=proj(u.pos);
+        if(p.z>=-1&&p.z<=1){
+          anchorPts.push(p);
+          if(!u.current){
+            const atMin=Math.max(0,(u.at??0)-(typeof clockHeld==='number'?clockHeld:0))*CLOCK_RATE;
+            parts.push(`<text x="${p.x.toFixed(1)}" y="${(p.y+20).toFixed(1)}" class="gf-seen" fill="${color}">最終確認 ${esc(clockStr(atMin))}</text>`);
+          }
+        }
+      }
+    }
+    if(!anchorPts.length&&fhqSite?.pos){
+      const p=proj(fhqSite.pos);
+      if(p.z>=-1&&p.z<=1)anchorPts.push(p);
+    }
+    if(anchorPts.length){
+      let minX=Infinity,maxX=-Infinity,minY=Infinity;
+      for(const p of anchorPts){if(p.x<minX)minX=p.x;if(p.x>maxX)maxX=p.x;if(p.y<minY)minY=p.y;}
+      const eTxt=GROUND_FORCE_ECH[r.echelon]?GROUND_FORCE_ECH[r.echelon]+' ':'';
+      const hqTxt=r.forwardHqKnownSiteId?` [${r.forwardHqKnownSiteId}]`:'';
+      const pkTxt=isPocket?(r.team===1?' 包囲下（推定）':' 包囲下'):'';
+      const numTxt=r.team===0?groundForceMan(r.left):groundForceEnemyMan(r.left);
+      labelData={x:(minX+maxX)/2,y:Math.max(24,minY-26),color,text:`${eTxt}${r.name}${hqTxt}${pkTxt} ${numTxt}`};
+    }
   }
   const html=parts.join('');
   if(parts.length){
@@ -907,9 +991,10 @@ function groundStrengthUpdate(){
         const left=Math.max(0,r.left), pct=r.troops>0?Math.round(left/r.troops*100):0;
         const isPk=!!r.inPocketKnown, isRt=!!r.retreating, isSel=r.id===groundForceSelectedId, isUnk=r.id===groundForceUnknownId;
         const pkTag=isPk?`<span class="pk">${team===1?'包囲下（推定）':'包囲下'}</span>`:'';
+        const hqTag=r.forwardHqKnownSiteId?`<span class="e">[${esc(r.forwardHqKnownSiteId)}]</span>`:'';
         const rtTag=isRt?'<span class="rt">撤退</span>':'';
         const valTxt=team===0?groundForceMan(left):groundForceEnemyMan(left);
-        return `<div class="r${isSel?' sel':''}${isPk?' pk-on':''}" data-force="${esc(r.id)}"><span class="n"><span class="e">${GROUND_FORCE_ECH[r.echelon]||''}</span>${esc(r.name)}${pkTag}${rtTag}</span><span class="v">${valTxt}<small> / ${groundForceCap(r.troops)}</small></span><span class="bar"><i style="width:${pct}%"></i></span>${isUnk?'<span class="unk">位置不明</span>':''}</div>`;
+        return `<div class="r${isSel?' sel':''}${isPk?' pk-on':''}" data-force="${esc(r.id)}"><span class="n"><span class="e">${GROUND_FORCE_ECH[r.echelon]||''}</span>${esc(r.name)}${hqTag}${pkTag}${rtTag}</span><span class="v">${valTxt}<small> / ${groundForceCap(r.troops)}</small></span><span class="bar"><i style="width:${pct}%"></i></span>${isUnk?'<span class="unk">位置不明</span>':''}</div>`;
       }).join('')+'</div>';
   };
   const html=col(0,'地球連合')+col(1,'惑星共和国（推定）');
