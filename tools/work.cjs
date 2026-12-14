@@ -32,7 +32,7 @@ const routes = {
     checks: ['node tools/maps/model-check.cjs 盤ID x y 種類 [町ID]']
   },
   ui: {
-    docs: 'menu ground-controls-guide ground-controls-roadmap tutorial',
+    docs: 'menu ui-review ground-controls-guide ground-controls-roadmap tutorial',
     paths: ['prep','index.html','battle/hud','battle/ground.js','battle/ground-mission','data/command-icons'],
     rule: '新デザインは見本承認。PC向け、小さく半透明で折りたたみ可。tools/ の台本で1600×900を .shots/ に撮影し提示。ページ例外は失敗。'
   },
