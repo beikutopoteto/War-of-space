@@ -1262,13 +1262,14 @@ function districtPlan(o){
  const fronts=new Map();
  function placeBuilding(q,key,scale,vertical,h,tint,stretch=1){
   const b=box(q.x,q.y,q.ang,foot[key][0]*scale*stretch,foot[key][1]*scale),margin=detail&&!o.industrial?.006:.012;
+  const bMargin=detail&&!o.industrial?.006:T>=2&&!o.industrial?.007:margin;
   const bucket=divider?streetSide(q.x,q.y):q.part+1;
   if(placedCounts[bucket]>=counts[bucket])return false;
   if(o.waterHits?.(b)||modern&&(corners(b).some(p=>acute(...p)||inGridWedge(...p))||streetIndex(b.x,b.y).some(s=>townSegmentHitsBox(
    b,s,(s.road.map?TOWN_W.art:W(s.road))/2+margin))))return false;
   if(!corners(b).every(([x,y])=>!wet(x,y)&&(!parts.length||partAt(x,y)===q.part)&&roadClear(x,y,margin)&&(!blocks.length||!inPark(x,y,margin))))return false;
   const bk=Math.floor(b.x/BIN)*65536+Math.floor(b.y/BIN);let hit=false;
-  for(let dx=-1;dx<=1&&!hit;dx++)for(let dy=-1;dy<=1&&!hit;dy++)for(const p of placedBins.get(bk+dx*65536+dy)||[])if(overlap(p.b,b,margin)){hit=true;break;}
+  for(let dx=-1;dx<=1&&!hit;dx++)for(let dy=-1;dy<=1&&!hit;dy++)for(const p of placedBins.get(bk+dx*65536+dy)||[])if(overlap(p.b,b,bMargin)){hit=true;break;}
   if(hit)return false;
   const [s,t]=toST([b.x,b.y]),zone=o.id+':'+Math.floor(s/ZONE)+','+Math.floor(t/ZONE);
   if(preserveFronts&&q.road?.narrow)addBin(fronts,q.road,q.along);
@@ -1531,15 +1532,16 @@ function townPlan(o){
  const facilities=[];
  if(compound){const s=T>=2?1:.8;const F=[['obHQ',.27,0,0,.3],['obWarehouse',.57,.22,0,.2],['obWarehouse',.57,-.22,0,.2],['obHangar',.57,0,Math.PI/2,.2],['obTanks',.09,-.24,0,.13],['obRadar',.09,.25,0,.14],['obContainers',.29,.27,0,.13],['obDepot',.29,-.27,0,.14]];
   for(const [key,a,b,rot,sc] of F){if(a*s>compound.L-.08||Math.abs(b*s)>compound.hv-.06)continue;const d=compound.d0+a*s,x=cx+compound.u[0]*d-compound.u[1]*b*s,y=cy+compound.u[1]*d+compound.u[0]*b*s;facilities.push({key,b:box(x,y,compound.ang+Math.PI+rot,foot[key][0]*sc*s,foot[key][1]*sc*s),s:sc*s,vertical:1,h:heights[key]*sc*s});}}
- const pri={loc:0,col:.22,art:layout==='roadside'?.15:.6},cand=[];
- for(const r of roads){const back=r.cls==='loc'||(r.cls==='col'&&r.ring)||(r.cls==='art'&&layout==='roadside');const offs=modern?[W(r)/2+.093,W(r)/2+.225]:back?[W(r)/2+.1,W(r)/2+.29]:[W(r)/2+.1];
-  const sites=townAlong(r.pts,.06,modern?.082:.1);if(r.openEnd)sites.push(...townAlong(r.pts,townLen(r.pts)-.026,1));
+ const pri={loc:0,col:.22,art:layout==='roadside'?.15:.6},cand=[],dense=T>=2&&!o.industrial;
+ for(const r of roads){const back=r.cls==='loc'||(r.cls==='col'&&r.ring)||(r.cls==='art'&&layout==='roadside');
+  const offs=modern?[W(r)/2+(dense?.088:.093),W(r)/2+(dense?.205:.225)]:back?[W(r)/2+(dense?.095:.1),W(r)/2+(dense?.255:.29)]:[W(r)/2+(dense?.095:.1)];
+  const sites=townAlong(r.pts,.06,modern?(dense?.074:.082):(dense?.088:.1));if(r.openEnd)sites.push(...townAlong(r.pts,townLen(r.pts)-.026,1));
   for(const p of sites){if(r.map&&Math.hypot(p.x-cx,p.y-cy)>Redge)continue;const ang=Math.atan2(p.ty,p.tx);for(const sd of [-1,1])offs.forEach((off,row)=>{const x=p.x-p.ty*off*sd,y=p.y+p.tx*off*sd;cand.push({x,y,ang,k:Math.hypot(x-cx,y-cy)+pri[r.cls]+row*.1+rnd()*.15});});}}
  cand.sort((a,b)=>a.k-b.k);
- const placed=[];
+ const placed=[],bMargin=dense?.007:.012;
  for(const q of cand){if(placed.length>=o.target)break;if(outside(q.x,q.y))continue;const r=hr(),h0=(.16+r*.2)*(T>=2?.75:.5),{key,vertical}=shapeFor(h0),h=o.industrial?heights[key]*.17:h0,b=box(q.x,q.y,q.ang,foot[key][0]*.17,foot[key][1]*.17);
   if(o.waterHits?.(b)||modern&&(acute(b.x,b.y)||streetIndex(b.x,b.y).some(s=>townSegmentHitsBox(b,s,W(s.road)/2+.012))))continue;
-  if(!clear(b,.012))continue;if(placed.some(p=>overlap(p.b,b,.012))||facilities.some(f=>overlap(f.b,b,.03)))continue;placed.push({key,b,s:.17,vertical,h,damage:0});}
+  if(!clear(b,.012))continue;if(placed.some(p=>overlap(p.b,b,bMargin))||facilities.some(f=>overlap(f.b,b,.03)))continue;placed.push({key,b,s:.17,vertical,h,damage:0});}
  if(placed.length<o.target&&grow<1.9)return townPlan({...o,grow:grow*1.12});
  if(modern){
   const keep=townTrimNetwork(roads.filter(r=>!r.map),anchors,p=>safeEnd(p)&&
@@ -2003,7 +2005,7 @@ function surfaceColor(type,surface,col=0,row=0){
  if(type==='平地'&&surface?.type==='field'){
   return FIELD_PLOT_COLORS[plotHash(col,row,surface)%FIELD_PLOT_COLORS.length];
  }
- if(type==='平地'&&surface?.type==='urban')return '#a09886';
+ if(type==='平地'&&surface?.type==='urban')return '#9d9d95';
  if(type==='平地'&&surface?.type==='gravel')return '#b9ae8d';
  if(type==='沼地'&&surface?.type==='reed')return '#496550';
  if(type==='砂漠'&&surface?.type==='salt')return '#c5bda6';
@@ -2293,6 +2295,39 @@ ctx.save();ctx.globalAlpha=.2;
 for(const row of d.objects.forest.windbreaks||[])drawLine(ctx,row.points,row.widthKm,'#30563e',scale);
 for(const patch of d.objects.forest.islands||[]){polyPath(ctx,patch.polygon,scale);ctx.fillStyle='#30563e';ctx.fill();}
 ctx.restore();
+// 全盤共通: 発展した市街地（tier>=2・工業・高層あり）は車道以外も風化コンクリート舗装＋微細目地で下地を敷く（水域描画より前）。
+const HIGHRISE_KEYS=new Set(['obOffice','obTowerME','obTower','obTowerTwin','obSuper','obArco','obMega']);
+const isPavedTown=(spec,t)=>(spec.tier??1)>=2||!!spec.industrial||t.buildings.some(p=>HIGHRISE_KEYS.has(p.key));
+const paveTile=document.createElement('canvas');paveTile.width=paveTile.height=32;
+{
+ const pt=paveTile.getContext('2d');
+ pt.fillStyle='rgba(0,0,0,0)';pt.fillRect(0,0,32,32);
+ pt.strokeStyle='rgba(66,70,74,.11)';pt.lineWidth=1;
+ pt.strokeRect(.5,.5,15,15);pt.strokeRect(16.5,16.5,15,15);
+ pt.fillStyle='rgba(235,236,230,.07)';pt.fillRect(2,2,12,12);pt.fillRect(18,18,12,12);
+}
+const pavePattern=ctx.createPattern(paveTile,'repeat');
+ctx.save();
+for(const [spec,t] of townLayouts){
+ if(!isPavedTown(spec,t))continue;
+ ctx.save();
+ if(spec.clip?.length){
+  polyPath(ctx,spec.clip,scale);ctx.clip();
+  ctx.fillStyle=spec.industrial?'rgba(148,151,146,.72)':'rgba(162,163,157,.68)';
+  ctx.fill();
+  ctx.fillStyle=pavePattern;ctx.fill();
+ }else{
+  const cx=px(t.c[0],scale),cy=py(t.c[1],scale),rad=Math.max(.35,t.R)*scale;
+  const g=ctx.createRadialGradient(cx,cy,rad*.55,cx,cy,rad*1.04);
+  const col=spec.industrial?'148,151,146':'162,163,157';
+  g.addColorStop(0,`rgba(${col},.72)`);g.addColorStop(.78,`rgba(${col},.48)`);g.addColorStop(1,`rgba(${col},0)`);
+  ctx.beginPath();ctx.arc(cx,cy,rad*1.04,0,Math.PI*2);ctx.clip();
+  ctx.fillStyle=g;ctx.fill();
+  ctx.globalAlpha=.65;ctx.fillStyle=pavePattern;ctx.fill();
+ }
+ ctx.restore();
+}
+ctx.restore();
 ctx.save();seaPath(ctx,renderSea,scale);ctx.clip('evenodd');
 if(seaMode==='board'){
   // Four stepped depth bands measured outwards from the coastline.
@@ -2524,30 +2559,54 @@ if(scenery?.oilPads?.length){
   for(const [i,pose] of instances.entries())place(model,i,...pose);
  }
 }
-// 建物直下の陰を道路より先に地表へ焼く。小さなぼかしを全棟で使い回す。
-if(d.meta.id==='baghdad'){
+// 全盤共通: 発展市街の歩道帯（3系統の道路形状に追従）と各建物足元の敷石パッド、建物直下の柔らかい影を道路より先に焼く。
+{
+ ctx.save();
+ for(const [spec,t] of townLayouts){
+  if(!isPavedTown(spec,t))continue;
+  ctx.setTransform(1,0,0,1,0,0);
+  for(const r of t.roads.filter(r=>!r.map)){
+   const pts=r.drawPoints??r.pts,sw=roadWidth(t,r,false)+.044;
+   drawLine(ctx,pts,sw+.012,'rgba(72,76,78,.22)',scale);
+   drawLine(ctx,pts,sw,'#b3b4ac',scale);
+  }
+  for(const {b} of [...t.buildings,...(t.facilities||[])]){
+   const [u,v]=b.u,pw=(b.hw+.018)*scale,ph=(b.hd+.018)*scale;
+   ctx.setTransform(u,-v,v,u,px(b.x,scale),py(b.y,scale));
+   ctx.fillStyle='rgba(150,152,147,.72)';ctx.fillRect(-pw,-ph,2*pw,2*ph);
+   ctx.strokeStyle='rgba(76,80,82,.26)';ctx.lineWidth=Math.max(.7,.004*scale);ctx.strokeRect(-pw,-ph,2*pw,2*ph);
+  }
+ }
+ ctx.restore();
  const stamp=document.createElement('canvas');stamp.width=stamp.height=32;
  const ink=stamp.getContext('2d');
- ink.filter='blur(4px)';ink.fillStyle='rgba(45,32,21,.48)';ink.fillRect(6,6,20,20);
+ ink.filter='blur(4px)';ink.fillStyle='rgba(45,34,24,.40)';ink.fillRect(6,6,20,20);
  ctx.save();
- for(const t of townList)for(const {b} of t.buildings){
-  const [u,v]=b.u,w=(b.hw+.018)*scale*1.6,h=(b.hd+.018)*scale*1.6;
+ for(const t of townList)for(const {b} of [...t.buildings,...(t.facilities||[])]){
+  const [u,v]=b.u,w=(b.hw+.018)*scale*1.55,h=(b.hd+.018)*scale*1.55;
   ctx.setTransform(u,-v,v,u,px(b.x,scale),py(b.y,scale));
   ctx.drawImage(stamp,-w,-h,2*w,2*h);
  }
  ctx.restore();
 }
+// 全盤共通: 発展した市街地（tier>=2・工業・高層あり）の街中道路舗装色（バッチ1の風化アスファルトと統一）。
+const PAVED_SURF={art:'#85837c',col:'#888780',loc:'#919089'}, PAVED_EDGE={art:'#b2b3ab',col:'#b4b5ad',loc:'#b6b7af'};
+function pavedRoadColors(t,r,paved){
+ if(!paved)return roadColors(t,r);
+ const pal=PAVED_SURF,own=new THREE.Color(pal[r.cls]),j0=r.arterialEnds?.[0]?'art':joinAt(t,r,r.pts[0]),j1=r.arterialEnds?.[1]?'art':joinAt(t,r,r.pts[r.pts.length-1]),c0=j0&&new THREE.Color(pal[j0]),c1=j1&&new THREE.Color(pal[j1]);
+ return (s,L,c=new THREE.Color())=>{c.copy(own);if(c0&&s<FADE)c.lerp(c0,1-s/FADE);if(c1&&L-s<FADE)c.lerp(c1,1-(L-s)/FADE);return c;};
+}
 // 地図の幹線は路肩のにじみだけを残す。舗装は地面の三角網に沿った帯で描く。
 ctx.save();ctx.globalAlpha=shoulderAlpha;
-for(const t of townLayouts.values())for(const r of t.roads.filter(r=>!r.map))drawLine(ctx,r.drawPoints??r.pts,roadWidth(t,r,false),EDGE[r.cls],scale);
+for(const [spec,t] of townLayouts){const pe=isPavedTown(spec,t)?PAVED_EDGE:EDGE;for(const r of t.roads.filter(r=>!r.map))drawLine(ctx,r.drawPoints??r.pts,roadWidth(t,r,false),pe[r.cls],scale);}
 for(const road of groundRoads)drawLine(ctx,road.points,roadEdgeWidth(road),EDGE.art,scale);
 for(const road of scenery?.roads??[])drawLine(ctx,road,.19,EDGE.art,scale);
 ctx.restore();
-for(const t of townLayouts.values())for(const r of t.roads.filter(r=>!r.map)){const pts=r.drawPoints??r.pts,{points,L}=denseRoad(pts),colorAt=roadColors(t,r);
+for(const [spec,t] of townLayouts){const paved=isPavedTown(spec,t),ps=paved?PAVED_SURF:SURF;for(const r of t.roads.filter(r=>!r.map)){const pts=r.drawPoints??r.pts,{points,L}=denseRoad(pts),colorAt=pavedRoadColors(t,r,paved);
  // 同色の路面は折れ線を一度だけ描く。色が変わる接続端だけ細分する。
- drawLine(ctx,pts,roadWidth(t,r,true),SURF[r.cls],scale);
- for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];if(a.s>=FADE&&L-b.s>=FADE)continue;const ca=colorAt(a.s,L).getHexString(),cb=colorAt(b.s,L).getHexString();if(ca===cb&&ca===SURF[r.cls].slice(1))continue;
-  const gradient=ctx.createLinearGradient(px(a.p[0],scale),py(a.p[1],scale),px(b.p[0],scale),py(b.p[1],scale));gradient.addColorStop(0,'#'+ca);gradient.addColorStop(1,'#'+cb);drawLine(ctx,[a.p,b.p],roadWidth(t,r,true),gradient,scale);}}
+ drawLine(ctx,pts,roadWidth(t,r,true),ps[r.cls],scale);
+ for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];if(a.s>=FADE&&L-b.s>=FADE)continue;const ca=colorAt(a.s,L).getHexString(),cb=colorAt(b.s,L).getHexString();if(ca===cb&&ca===ps[r.cls].slice(1))continue;
+  const gradient=ctx.createLinearGradient(px(a.p[0],scale),py(a.p[1],scale),px(b.p[0],scale),py(b.p[1],scale));gradient.addColorStop(0,'#'+ca);gradient.addColorStop(1,'#'+cb);drawLine(ctx,[a.p,b.p],roadWidth(t,r,true),gradient,scale);}}}
 for(const road of scenery?.roads??[])drawLine(ctx,road,TOWN_ART_PAVEMENT,SURF.art,scale);
 // 仮の舗装色。白線はミップマップで縮小し、破断した桁にも同じ舗装を使う。
 const deck=document.createElement('canvas');deck.width=256;deck.height=64;
@@ -3025,9 +3084,10 @@ for(const [spec,t] of streetLayouts){
   }
   return {r,pts,...d,join,offsets,approachEnd,corners:pts.map(p=>elevation(...p))};
  }).sort((a,b)=>RANK[a.r.cls]-RANK[b.r.cls]);
- const reach=t.Redge+1.2,verts=sampled.reduce((n,d)=>n+(d.points.length-1)*12+d.pts.length*24+(d.r.markingPoints?.length??0)*9,0);
+ const paved=spec.id!=='mapRoads'&&isPavedTown(spec,t);
+ const reach=t.Redge+1.2,verts=sampled.reduce((n,d)=>n+(d.points.length-1)*18+d.pts.length*24+(d.r.markingPoints?.length??0)*9,0);
  for(const layer of ['edge','surf']){const P=new Float32Array(verts*3),C=new Float32Array(verts*4),surface=layer==='surf';let pi=0,ci=0;
-  for(const {r,pts,points,L,join,offsets,approachEnd,corners} of sampled){const w=roadWidth(t,r,surface),inner=r.map&&!surface?roadWidth(t,r,true):0,height=(surface?.009:.004)+RANK[r.cls]*.0012,edgeColor=new THREE.Color(EDGE[r.cls]),colorAt=surface?roadColors(t,r):()=>edgeColor,ca=new THREE.Color(),cb=new THREE.Color();
+  for(const {r,pts,points,L,join,offsets,approachEnd,corners} of sampled){const usePaved=paved&&!r.map,w=roadWidth(t,r,surface),inner=r.map&&!surface?roadWidth(t,r,true):0,height=(surface?.009:.004)+RANK[r.cls]*.0012,edgeColor=new THREE.Color((usePaved?PAVED_EDGE:EDGE)[r.cls]),colorAt=surface?pavedRoadColors(t,r,usePaved):()=>edgeColor,ca=new THREE.Color(),cb=new THREE.Color();
    const fade=r.map&&L>=reach-1e-3?ART_FADE:0,alpha=s=>fade?Math.max(0,Math.min(1,(L-s)/fade)):1;
    const joinWeight=s=>join?1-THREE.MathUtils.smoothstep(Math.abs(s-join.s),0,.25):0;
    const halfWidth=(width,s,shoulder)=>{
@@ -3045,6 +3105,17 @@ for(const [spec,t] of streetLayouts){
    if(inner){strip(ins,out);strip(s=>-out(s),s=>-ins(s));}else strip(s=>-out(s),out);
    // 折れ目の丸。幹線のふちは透けない所だけ（透ける所では路面に重なって濁る）。
    let s=0;pts.forEach((p,i)=>{if(offsets&&i>0)return;if(i)s+=Math.hypot(p[0]-pts[i-1][0],p[1]-pts[i-1][1]);const a0=alpha(s);if(a0<=0||(inner&&a0<1)||i===0&&r.arterialEnds?.[0]||i===pts.length-1&&r.arterialEnds?.[1])return;const c=colorAt(s,L,ca),h=corners[i],radius=out(s);for(let k=0;k<8;k++){const a=k/8*Math.PI*2,b=(k+1)/8*Math.PI*2;put(...p,h,c,a0);put(p[0]+Math.cos(b)*radius,p[1]+Math.sin(b)*radius,h,c,a0);put(p[0]+Math.cos(a)*radius,p[1]+Math.sin(a)*radius,h,c,a0);}});
+   // 発展市街の大通り・集散路にバッチ1共通の控えめな中央破線（交差点・端は空ける）。
+   if(surface&&usePaved&&r.cls!=='loc'&&L>.24){
+    const dash=new THREE.Color('#e2ded2'),dw=.0028;
+    for(let i=1;i<points.length;i++){
+     const a=points[i-1],b=points[i],mid=(a.s+b.s)/2;
+     if(mid<.09||L-mid<.09||mid%.15>.065)continue;
+     const [ax,ay]=a.p,[bx,by]=b.p,len=Math.hypot(bx-ax,by-ay)||1,ux=-(by-ay)/len,uy=(bx-ax)/len,ah=a.h+.0008,bh=b.h+.0008;
+     put(ax+ux*dw,ay+uy*dw,ah,dash,.78);put(bx-ux*dw,by-uy*dw,bh,dash,.78);put(ax-ux*dw,ay-uy*dw,ah,dash,.78);
+     put(ax+ux*dw,ay+uy*dw,ah,dash,.78);put(bx+ux*dw,by+uy*dw,bh,dash,.78);put(bx-ux*dw,by-uy*dw,bh,dash,.78);
+    }
+   }
    if(surface&&r.markingPoints?.length){
     const white=new THREE.Color('#e6e2d6'),pts=r.markingPoints;
     for(let i=1;i<pts.length;i++){
