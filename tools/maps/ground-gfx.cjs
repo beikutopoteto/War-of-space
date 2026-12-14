@@ -6,6 +6,14 @@ const {openBoard,installSurface}=require('./model-check.cjs');
 // node tools/maps/ground-gfx.cjs before|after nature 盤ID
 // node tools/maps/ground-gfx.cjs before|after water 盤ID
 const nature=process.argv[3]==='nature',roads=process.argv[3]==='roads',water=process.argv[3]==='water';
+// node tools/maps/ground-gfx.cjs before|after forest 盤ID
+const forest=process.argv[3]==='forest';
+const forestViews={
+ shaoguan:[['forest',33.85,39.35,3.6,40],['paddy',16.5,49.5,3.2,52],['valley',31.5,50.5,8,55]],
+ baghdad:[['palm',44.35,51.5,3.4,35],['suburb',47.92,10,7,48]],
+ baikonur2:[['reeds',61,32,3,38]],
+ kuwaitSouth:[['field',50,13,6,52]]
+};
 const waterViews={
  shaoguan:[['river',35.087,38.969,3.2,50],['bend',20.202,61.552,2.4,42]],
  baghdad:[['tigris',48.5,40.5,7,52],['canal',47.92,10,5.5,48]],
@@ -26,9 +34,9 @@ const roadViews={
  exercise2:[['town',7,29,2.5,53]],baikonur2:[['plaza',10,56,2.8,58]],
  field150:[['hq',20,78,2.5,58]],field300:[['bridge',177,120,5,55]]
 };
-const mode=water||nature||roads;
-const phase=process.argv[2],board=process.argv[mode?4:3],out=water?'.shots/batch3-water':nature?'.shots/batch2-nature':roads?'.shots/batch1-roads-v4':board?'.shots/ground-gfx-fields':'.shots/ground-gfx';
-const presets=water?waterViews:nature?natureViews:roadViews;
+const mode=forest||water||nature||roads;
+const phase=process.argv[2],board=process.argv[mode?4:3],out=forest?'.shots/batch4-forest-fields':water?'.shots/batch3-water':nature?'.shots/batch2-nature':roads?'.shots/batch1-roads-v4':board?'.shots/ground-gfx-fields':'.shots/ground-gfx';
+const presets=forest?forestViews:water?waterViews:nature?natureViews:roadViews;
 if(mode?!Object.hasOwn(presets,board):board&&!['baghdad','shaoguan'].includes(board))throw Error('unknown board');
 if(!['before','after'].includes(phase))throw Error('before / after');
 const views=mode?presets[board].map(([name,...args])=>[board+'-'+name,...args]):board==='baghdad'?[

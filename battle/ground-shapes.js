@@ -1149,21 +1149,70 @@ function obTown(pick){
   [[.65,.7],[-.65,.7],[1.95,-.7],[-1.95,-.7]].forEach(([x,z])=>GROUND_SHAPES.tankE().forEach(g=>{ const t=(g.userData.tone??1)*.5; g=g.index?g.toNonIndexed():g; g.rotateY(Math.PI/2); put(g,z*.5+5.9,x*.5,.5,t); }));
   return P;
 }
+// 林の1点を木立にする。広葉樹は上下の五角形を半辺ずらした樹冠4房（計60面）。
+const forestCrowns=[
+  [-.23,.02,.31,.49,[.24,.42,.21]],[.11,-.22,.34,.55,[.29,.46,.22]],
+  [.25,.14,.31,.45,[.34,.49,.24]],[-.07,.22,.29,.62,[.27,.44,.21]]
+];
+function groundBroadGrove(){
+  return forestCrowns.map(([x,z,r,h,color],i)=>{
+    const p=[],ring=(j,k,y)=>[x+r*k*Math.cos(j*2*Math.PI/5+i),h*y,z+r*k*Math.sin(j*2*Math.PI/5+i)];
+    for(let j=0;j<5;j++){
+      const a=ring(j,1,-.035),b=ring(j+1,1,-.035),c=ring(j+.5,.86,.68),d=ring(j+1.5,.86,.68);
+      p.push(...a,...c,...b,...b,...c,...d,...c,x,h,z,...d);
+    }
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+    return tone(g,color);
+  });
+}
+// 離れた梢の下に地面を残す。根元から各幹へ分かれ、葉は上下2段。
+function groundFirGrove(far){
+  const parts=[];
+  for(const [x,z,h] of [[-.24,-.13,.61],[.23,-.08,.73],[.01,.25,.52]]){
+    const stem=new THREE.CylinderGeometry(.023,.037,h*.34,3,2,true);
+    stem.translate(x,h*.17,z);
+    const pos=stem.attributes.position;
+    for(let i=0;i<pos.count;i++)if(pos.getY(i)<.001)pos.setXYZ(i,pos.getX(i)-x,0,pos.getZ(i)-z);
+    parts.push(tone(stem,OT.trunk));
+    for(const [r,base,top] of (far?[[.15,.24,1]]:[[.16,.24,.78],[.116,.48,1]])){
+      parts.push(tone(at(new THREE.ConeGeometry(r,h*(top-base),far?3:5,1,far),x,h*(top+base)/2,z),top===1?OT.fir2:OT.fir));
+    }
+  }
+  return parts;
+}
+function groundReedClump(far){
+  const blades=[],heads=[],inner=4;
+  for(let i=0;i<(far?inner:9);i++){
+    const a=i*2.4,x=Math.cos(a),z=Math.sin(a),h=.051+.009*(i%4),r=i<inner?.019:.05;
+    const tip=[r*x,h,r*z],left=[-.009*z,0,.009*x],right=[.009*z,0,-.009*x];
+    blades.push(...left,...tip,...right,...right,...tip,...left);
+    if(!far&&i<inner){
+      const a=[r*x-.005*z,h-.004,r*z+.005*x],b=[r*x+.005*z,h-.004,r*z-.005*x],end=[r*x*1.2,h+.018,r*z*1.2];
+      heads.push(...a,...end,...b,...b,...end,...a);
+    }
+  }
+  return (far?[blades]:[blades,heads]).map((p,i)=>{
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+    return tone(g,i?[.74,.61,.36]:[.46,.52,.25]);
+  });
+}
 // Small date palms retain a leaned trunk, crownshaft, and two-tier arched fronds.
 function groundDetailPalm(far){
-  const trunk=new THREE.CylinderGeometry(.042,.068,1.36,far?3:5,1,true);
+  const trunk=new THREE.CylinderGeometry(.042,.068,1.36,far?3:4,far?1:3,true);
   trunk.translate(.1,.68,0);
   const pos=trunk.attributes.position;
   for(let i=0;i<pos.count;i++){const t=pos.getY(i)/1.36;pos.setX(i,pos.getX(i)+(t*t*.22-.1));}
-  const leaves=[],root=[.22,1.38,0];
-  const tiers=far?[[6,.56,1.16,1.40,0]]:[[6,.58,1.10,1.42,0],[4,.42,1.52,1.46,.45]];
+  const leaves=[],root=[.22,1.36,0];
+  const tiers=far?[[6,.56,1.16,1.40,0]]:[[6,.58,1.04,1.49,0],[4,.42,1.46,1.62,.45]];
   for(const [n,rad,tipY,midY,phase] of tiers){
     for(let i=0;i<n;i++){
       const a=(i+phase+.12*Math.sin(i))*Math.PI*2/n,r=rad+(i%3)*.035;
       const x=Math.cos(a),z=Math.sin(a),tip=[.22+x*r,tipY+(i%2)*.06,z*r];
       const side=sign=>[.22+x*r*.48-z*.11*sign,midY,z*r*.48+x*.11*sign];
       const left=side(-1),right=side(1);
-      if(far)leaves.push(...root,...right,...tip);
+      if(far)leaves.push(...root,...right,...tip,...root,...tip,...left);
       else leaves.push(...root,...left,...right, ...left,...tip,...right,
         ...root,...right,...left, ...left,...right,...tip);
     }
@@ -1725,6 +1774,7 @@ const GROUND_SHAPES={
     tone(at(tube(.06,.34,8),-.22,.08,.2,0,Math.PI/2,0),DK), tone(obx(.98,.02,.78,0,0,0),.7)],
   /* ---- 第2回で足した形（2026-11-15。ユーザー「村落、畑・水田、都会を文化圏ごとに3種類、高速道路と都市の道路、鉄道と駅、飛行場、港」）---- */
   /* 畑: うねの縞。水田: あぜで区切った水面と稲の列 */
+  // 箱の畑・水田は旧見本（村を含む）専用。実盤は terrain.js の地表に描く。
   obField:()=>[tone(obx(1,.02,1,0,0,0),OC.soil), ...[...Array(8)].map((_,i)=>tone(obx(.07,.035,.94,-.42+i*.12,0,0),i%4<2?OC.crop:OC.crop2))],
   obPaddy:()=>[tone(obx(1,.02,1,0,0,0),OC.water), ...[-.48,0,.48].flatMap(d=>[tone(obx(1,.045,.04,0,0,d),OC.soil), tone(obx(.04,.045,1,d,0,0),OC.soil)]),
     ...[[-.24,-.24],[.24,.24]].flatMap(([x,z])=>[...Array(5)].map((_,i)=>tone(obx(.36,.03,.03,x,0,z-.16+i*.08),OC.rice)))],
@@ -1795,12 +1845,14 @@ const GROUND_SHAPES={
   /* ---- 木（第4回、2026-11-15。ユーザー「森林も現在のに加えて、針葉樹、熱帯雨林など」）。幅はおよそ1、根元は y = 0。色つき ---- */
   /* 広葉樹: 今のゲームの木（丸い塊）に短い幹を足した形。針葉樹: 幹と3段の円すい。熱帯雨林の高木: 細く高い幹の上に平たい樹冠、下に低い樹冠。
      ヤシ: 曲がった幹と放射の葉。下生え: 低い茂み */
+  forestBroad:groundBroadGrove,
+  forestConifer:()=>groundFirGrove(false),
   detailPalm:()=>groundDetailPalm(false),
   detailBroad:()=>[tone(at(new THREE.CylinderGeometry(.055,.085,.55,5,1,true),0,.275,0),OT.trunk),
     tone(at(new THREE.IcosahedronGeometry(.56,0),0,.82,0),OT.broad)],
   detailLowShrub:()=>groundDetailShrub(false),
   baghdadShrub:()=>groundBaghdadShrub(false),
-  detailReeds:()=>[new THREE.ConeGeometry(.07,.17,4)],
+  detailReeds:()=>groundReedClump(false),
   obTreeBroad:()=>[tone(at(new THREE.CylinderGeometry(.06,.09,.4,5),0,.2,0),OT.trunk), tone(obBlob(.5,.55,.5,0,.85,0),OT.broad), tone(obBlob(.32,.34,.32,.22,.6,.12),OT.broad2)],
   obTreeConifer:()=>[tone(at(new THREE.CylinderGeometry(.05,.08,.5,5),0,.25,0),OT.trunk), ...[[.46,.75,.6],[.36,.65,1.05],[.24,.6,1.5]].map(([r,h,y],i)=>tone(at(new THREE.ConeGeometry(r,h,6),0,y,0),i%2?OT.fir2:OT.fir))],
   obTreeRain:()=>[tone(at(new THREE.CylinderGeometry(.05,.1,1.7,5),0,.85,0),OT.trunk), tone(obBlob(.62,.24,.62,0,1.85,0),OT.rain), tone(obBlob(.36,.2,.36,.2,2.02,-.1),OT.rain2),

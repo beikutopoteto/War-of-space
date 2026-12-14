@@ -1770,21 +1770,21 @@ function groundDetailVegetation(spec,world,elevation,toX,toZ){
  const dummy=new THREE.Object3D(),tint=new THREE.Color(),light=groundLight();
  const random=townRng(29251),colors=[0x737e58,0x9da26f,0x869064,0x8e805f,0x778c78];
  for(const [kind,items] of Object.entries(spec.plants)){
-  const geo=groundShapeGeo(kind);
+  const key=kind==='obPalm'?'detailPalm':kind==='obTreeBroad'?'detailBroad':kind;
+  const geo=groundShapeGeo(key);
   const cap=light?Math.ceil(items.length/2):items.length;
   const mesh=new THREE.InstancedMesh(geo,
    new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:!!geo.attributes.color}),cap);
   mesh.userData.groundObject='detailVegetation';mesh.receiveShadow=true;
   let kept=0;
   for(const [i,[mx,my,ms,angle]] of items.entries()){
-   const x=mx/10000,y=my/10000,s=ms/10000,rot=angle/100;
+   const x=mx/10000,y=my/10000,s=ms/10000*(['detailPalm','detailBroad'].includes(key)?.44:1),rot=angle/100;
    const rounded=kind==='baghdadShrub',shrub=rounded||kind==='detailLowShrub';
    const h=shrub?s*(rounded?.88+.12*random():.48+.28*random()):s;
-   const lift=kind==='detailReeds'?.078*s:0;
-   const color=shrub?colors[i%colors.length]:kind==='detailReeds'?0xb2aa63:0xffffff;
+   const color=shrub?colors[i%colors.length]:0xffffff;
    const shade=.82+random()*.18;
    if(light&&i%2)continue;
-   dummy.position.set(toX(x),elevation(x,y)+lift,toZ(y));
+   dummy.position.set(toX(x),elevation(x,y),toZ(y));
    dummy.rotation.set(0,rot,0);dummy.scale.set(s,h,s);dummy.updateMatrix();
    mesh.setMatrixAt(kept,dummy.matrix);
    mesh.setColorAt(kept,tint.setHex(color).multiplyScalar(shade));
@@ -1795,10 +1795,11 @@ function groundDetailVegetation(spec,world,elevation,toX,toZ){
  }
 }
 
-const FIELD_PLOT_COLORS=['#a99e70','#8c9968','#b1aa78','#948c68','#7f8e5e','#b9ab80'],FIELD_PLOT_BLOCK_KM=3;
+const FIELD_PLOT_COLORS=['#ac996e','#88935c','#a0a66c','#968462','#70824f','#baac87'],FIELD_PLOT_BLOCK_KM=3;
 // The board generator uses the same parcel edges for the short windbreaks.
+function groundFarm(s){return !s.cellPalette&&(s.type==='field'||s.type==='paddy');}
 function groundFieldPlots(d,startTile,plot,endTile){
- const rng=townRng(d.meta.seed+7),B=FIELD_PLOT_BLOCK_KM,R=B*.75,fields=d.surface.filter(s=>s.type==='field'&&!s.cellPalette);
+ const rng=townRng(d.meta.seed+7),B=FIELD_PLOT_BLOCK_KM,R=B*.75,fields=d.surface.filter(groundFarm);
  const xs=fields.flatMap(s=>s.polygon.map(p=>p[0])),ys=fields.flatMap(s=>s.polygon.map(p=>p[1]));
  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
  for(let by=Math.floor(y0/B)*B;by<y1;by+=B)for(let bx=Math.floor(x0/B)*B;bx<x1;bx+=B){
@@ -1987,11 +1988,14 @@ function seaPath(ctx,points,scale){
 // Draw cell colours to an offscreen map, then interpolate for continuous ground texture.
 const cell=d.meta.cellKm,ground=document.createElement('canvas');ground.width=d.terrain.cols;ground.height=d.terrain.rows;const groundCtx=ground.getContext('2d');if(!scenery){groundCtx.fillStyle='#a29c75';groundCtx.fillRect(0,0,ground.width,ground.height);}
 const terrainColors={'平地':'#a4aa7b','沼地':'#526e59','山岳':'#85818e','砂漠':'#c4b69a'};
+function plotHash(col,row,surface){
+ const x=Math.floor(col/(surface.plotCells??10)),y=Math.floor(row/(surface.plotCells??3));
+ return (Math.imul(x,73856093)^Math.imul(y,19349663))>>>0;
+}
 function surfaceColor(type,surface,col=0,row=0){
  if(surface?.color&&surface.type!=='field')return surface.color;
  if(type==='平地'&&surface?.type==='field'){
-  const pc=surface.plotCells,v=pc?((Math.floor(col/pc)*73856093^Math.floor(row/pc)*19349663)>>>0)%4:(Math.floor(col/10)*7+Math.floor(row/3)*11)%4;
-  return ['#a99e70','#8c9968','#b1aa78','#948c68'][v];
+  return FIELD_PLOT_COLORS[plotHash(col,row,surface)%FIELD_PLOT_COLORS.length];
  }
  if(type==='平地'&&surface?.type==='urban')return '#a09886';
  if(type==='平地'&&surface?.type==='gravel')return '#b9ae8d';
@@ -2019,64 +2023,104 @@ function featherSurface(ctx,surface,scale,color=surfaceColor(surface.as,surface)
 }
 // 畑の区画（ユーザー決定 2026-12-07「B案の畑…今後のルールにも」）: 盤の設定 scenery.fieldPlots='random' の盤は、
 // 3 km 四方ごとに畑の幅・奥行きと向き（半分は傾ける）を変え、6色から色をランダムに選ぶ。碁盤の目に見せない。
-// 乱数は盤の seed から決まるので、開くたびに同じ形になる。今ある盤（fieldPlots なし）は前の模様のまま。
+// 乱数は盤の seed から決まるので、開くたびに同じ形になる。旧形式は plotCells の区画を維持。
 // 畑の縁の明暗。窪んだ畑、影は見本の4割の濃さ。
 const FIELD_PLOT_SHADE='rgba(30,26,12,.12)',FIELD_PLOT_LIGHT='rgba(255,248,215,.22)';
 // 盤内だけに畝の向きと濃さを記録。地表本体（通常でも約42 m/画素）は拡大しない。
-let fieldPlotLayer=null,rowsCtx=null;
-const rowScale=12;
-if(!light&&scenery?.surfaceBlendKm&&scenery.fieldPlots==='random'){
+const paddyColors=['#849e88','#92a973','#a6b575','#789179','#728f58','#8fa799'];
+// 旧データは水田も field で、paddy は浸水セルの下地。
+const riceBase=d.surface.some(s=>s.type==='paddy'&&s.cellPalette);
+const rice=s=>s.type==='paddy'||(riceBase&&!!s.id?.startsWith('paddy-'));
+const fieldLayers=new Map();
+let rowsCtx=null;
+const rowScale=Math.min(12,1200/Math.max(W,H));
+if(!light&&d.surface.some(groundFarm)){
  const rows=document.createElement('canvas');
  rows.width=Math.ceil(W*rowScale);rows.height=Math.ceil(H*rowScale);
- rowsCtx=rows.getContext('2d');
+ rowsCtx=rows.getContext('2d',{willReadFrequently:true});
  rowsCtx.setTransform(rowScale,0,0,rowScale,-margin*rowScale,-margin*rowScale);
  polyPath(rowsCtx,d.display.board,1);rowsCtx.clip();
  // 地表と同じ重なり順。用水路・市街などが畑を覆う場所は抜く。
  for(const s of d.surface.slice().reverse()){
   if(s.cellPalette)continue;
-  rowsCtx.globalCompositeOperation=s.type==='field'?'source-over':'destination-out';
+  rowsCtx.globalCompositeOperation=groundFarm(s)?'source-over':'destination-out';
   polyPath(rowsCtx,s.polygon,1);rowsCtx.fill();
  }
  rowsCtx.globalCompositeOperation='source-atop';
 }
+function plotRows(x,y,w,h,angle,wet,strength){
+ if(!rowsCtx)return;
+ // RG は畝の法線、B の低域は水面、高域は畑。
+ const b=(wet?30:165)+Math.floor(strength*86);
+ rowsCtx.fillStyle=`rgb(${Math.round(127*Math.cos(angle)+128)},${Math.round(127*Math.sin(angle)+128)},${b})`;
+ rowsCtx.fillRect(x,y,w,h);
+}
 function drawRandomFieldPlots(ctx,surface,scale){
+ const wet=rice(surface);
+ let fieldPlotLayer=fieldLayers.get(wet);
  if(!fieldPlotLayer){
   fieldPlotLayer=document.createElement('canvas');fieldPlotLayer.width=ctx.canvas.width;fieldPlotLayer.height=ctx.canvas.height;
   const g=fieldPlotLayer.getContext('2d');
   // 防風林と共通の区画乱数は進めず、作物の帯と刈り跡の濃淡を焼く。
   const next=townRng(d.meta.seed+31),strength=townRng(d.meta.seed+32);
+  fieldLayers.set(wet,fieldPlotLayer);
+  // 混作の盤では畝情報も作物別に切り抜く。
+  rowsCtx?.save();
+  if(rowsCtx&&d.surface.some(s=>groundFarm(s)&&rice(s)!==wet)){
+   rowsCtx.beginPath();
+   for(const s of d.surface)if(groundFarm(s)&&rice(s)===wet)polyPath(rowsCtx,s.polygon,1,true);
+   rowsCtx.clip();
+  }
+  // 区画の乱数列を変えずに、農地に掛からないタイルの描画を省く。
+  const bounds=d.surface.filter(s=>groundFarm(s)&&rice(s)===wet).map(s=>{
+   const xs=s.polygon.map(p=>p[0]),ys=s.polygon.map(p=>p[1]);
+   return [Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
+  });
+  let direction,active,extent;
   groundFieldPlots(d,(bx,by,B,angle)=>{
-   if(rowsCtx){
-    rowsCtx.fillStyle=`rgb(${Math.round(127*Math.cos(angle)+128)},${Math.round(127*Math.sin(angle)+128)},${150+Math.floor(strength()*105)})`;
-    rowsCtx.fillRect(px(bx,1),py(by+B,1),B,B);
+   active=bounds.some(([l,b,r,t])=>bx<r&&by<t&&bx+B>l&&by+B>b);
+   if(!active)return;
+   direction=angle;
+   // 水田は区画群の向きを記録し、畦と稲の列を同じ座標で描く。
+   if(wet)plotRows(px(bx,1),py(by+B,1),B,B,angle,true,.5);
+   extent=B*.5*(Math.cos(angle)+Math.abs(Math.sin(angle)));
+   for(const c of [g,rowsCtx]){
+    if(!c)continue;
+    const k=c===g?scale:1;
+    c.save();c.beginPath();c.rect(px(bx,k),py(by+B,k),B*k,B*k);c.clip();
+    c.translate(px(bx+B/2,k),py(by+B/2,k));c.rotate(angle);
    }
-   g.save();g.beginPath();g.rect(px(bx,scale),py(by+B,scale),B*scale,B*scale);g.clip();
-   g.translate(px(bx+B/2,scale),py(by+B/2,scale));g.rotate(angle);
   },(u,v,du,dv,color)=>{
-   const X=u*scale,Y=v*scale,W2=du*scale+.6,H2=dv*scale+.6,e=Math.max(.7,Math.min(1.3,Math.min(W2,H2)*.18));
-   g.fillStyle=FIELD_PLOT_COLORS[color];g.fillRect(X,Y,W2,H2);
+   if(!active||u>extent||v>extent||u+du< -extent||v+dv< -extent)return;
+   const X=u*scale,Y=v*scale,W2=du*scale+.6,H2=dv*scale+.6,e=Math.min(.85,Math.min(W2,H2)*.14);
+   if(!wet)plotRows(u,v,du,dv,direction+(strength()<.28?Math.PI/2:0),false,strength());
+   g.fillStyle=(wet?paddyColors:FIELD_PLOT_COLORS)[color];g.fillRect(X,Y,W2,H2);
    const band=W2*(.14+next()*.25);
    g.fillStyle=next()<.5?'rgba(55,48,21,.13)':'rgba(255,240,182,.14)';
    g.fillRect(X+next()*(W2-band),Y+next()*H2*.2,band,H2*.8);
    g.fillStyle=FIELD_PLOT_SHADE;g.fillRect(X,Y,W2,e);g.fillRect(X,Y,e,H2);
-   g.fillStyle=FIELD_PLOT_LIGHT;g.fillRect(X,Y+H2-e,W2,e);g.fillRect(X+W2-e,Y,e,H2);
-  },()=>g.restore());
+   g.fillStyle=wet?'rgba(216,205,143,.66)':FIELD_PLOT_LIGHT;g.fillRect(X,Y+H2-e,W2,e);g.fillRect(X+W2-e,Y,e,H2);
+  },()=>{if(active){g.restore();rowsCtx?.restore();}});
+  rowsCtx?.restore();
  }
- ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(fieldPlotLayer,0,0);ctx.restore();
+ // 全盤分のレイヤーから、今の多角形が占める画素だけを等倍で転写する。
+ const xs=surface.polygon.map(p=>px(p[0],scale)),ys=surface.polygon.map(p=>py(p[1],scale));
+ const x=Math.floor(Math.min(...xs)),y=Math.floor(Math.min(...ys));
+ const w=Math.ceil(Math.max(...xs))-x,h=Math.ceil(Math.max(...ys))-y;
+ ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(fieldPlotLayer,x,y,w,h,x,y,w,h);ctx.restore();
 }
 
 function softSurface(s){
  return SURFACE_FEATHER_TYPES.has(s.type)||(!light&&(s.type==='redrock'||s.type==='landslide'));
 }
-// 地形セルの判定を再利用。乾いた面（砂・塩・岩）と湿った面（湿地・草・旧畑）の混合率。
+// 地形セルの判定を再利用。乾いた面（砂・塩・岩）と湿った面（湿地・草・樹冠）の混合率。
 // 各チャンネルは独立。市街・水・区画別の畝などには追加の模様を置かない。
 const soilWeights={
  '砂漠':['#ff0000','#000000'],'山岳':['#00009a','#009000'],'平地':['#000000','#00ff00'],'沼地':['#000000','#ff0000'],
  sand:['#ff0000','#000000'],oilfield:['#920041','#000000'],gravel:['#000058','#000000'],
  rock:['#0000ff','#000000'],redrock:['#0000ff','#000000'],landslide:['#0000df','#000000'],
  salt:['#00ff00','#000000'],sabkha:['#00ff00','#640000'],reed:['#000000','#ff0000'],
- grass:['#000000','#00ff00'],woodland:['#000030','#00ff00'],hillforest:['#00009a','#00c000'],
- field:scenery?.fieldPlots==='random'?null:['#000000','#0000ff']
+ grass:['#000000','#00ff00'],woodland:['#000030','#00ffff'],hillforest:['#00009a','#00c0ff']
 };
 function soilCanvas(w,h){
  const c=document.createElement('canvas');c.width=w;c.height=h;
@@ -2097,6 +2141,10 @@ function soilMap(cells,index){
  g.drawImage(source.canvas,0,0,g.canvas.width,g.canvas.height);
  g.setTransform(g.canvas.width/W,0,0,g.canvas.height/H,-margin*g.canvas.width/W,-margin*g.canvas.height/H);
  polyPath(g,d.display.board,1);g.clip();
+ if(index===1&&!['palm','conifer'].includes(d.objects.forest.kind)){
+  g.fillStyle='#00aaff';
+  for(const patch of d.objects.forest.islands||[]){polyPath(g,patch.polygon,1);g.fill();}
+ }
  if(blendKm)for(const s of d.surface.slice().reverse()){
   if(s.cellPalette)continue;
   const color=soilWeights[s.type]?.[index]??'#000';
@@ -2115,10 +2163,17 @@ function soilMap(cells,index){
  soft.filter='blur(1px)';soft.drawImage(g.canvas,0,0);
  return new THREE.CanvasTexture(soft.canvas);
 }
+const wooded=type=>type==='woodland'||type==='hillforest';
+const forestCells=['broad','conifer'].includes(d.objects.forest.kind)&&d.surface.some(s=>wooded(s.type))
+ ?new Uint8Array(d.terrain.cells.length):null;
 const blendKm=scenery?.surfaceBlendKm,cellSurfaces=blendKm?d.surface.filter(s=>s.cellPalette):d.surface;
 for(let row=0;row<d.terrain.rows;row++)for(let col=0;col<d.terrain.cols;col++){
  const type=d.terrain.cells[row*d.terrain.cols+col];if(!type)continue;
  const x=(col+.5)*cell,y=(row+.5)*cell,surface=cellSurfaces.find(s=>s.as===type&&inside(x,y,s.polygon));
+ if(forestCells&&surface?.cellPalette){
+  if(wooded(surface.type))forestCells[row*d.terrain.cols+col]=1;
+  else if(rice(surface))forestCells[row*d.terrain.cols+col]=2;
+ }
  if(soilCells){
   const weights=soilWeights[surface?.type??type];
   const offset=((ground.height-1-row)*ground.width+col)*4;
@@ -2128,13 +2183,13 @@ for(let row=0;row<d.terrain.rows;row++)for(let col=0;col<d.terrain.cols;col++){
 }
 ctx.save();ctx.imageSmoothingEnabled=true;ctx.filter=`blur(${blendKm?blendKm*scale:5}px)`;
 ctx.drawImage(ground,px(0,scale),py(H,scale),margin?W*scale:canvas.width,margin?H*scale:canvas.height);ctx.restore();
-if(blendKm){
+if(blendKm||d.surface.some(groundFarm)){
  // 描画専用の地表は、セルを拾う代わりに設計図の輪郭を直接塗る。
  ctx.save();polyPath(ctx,d.display.board,scale);ctx.clip();
  for(const surface of d.surface.slice().reverse()){
-  if(surface.cellPalette)continue;
+  if(surface.cellPalette||(!blendKm&&!groundFarm(surface)))continue;
   polyPath(ctx,surface.polygon,scale);
-  if(surface.type!=='field'){
+  if(!groundFarm(surface)){
    if(surface.type==='canal'||surface.type==='stream'){
     ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
     ctx.lineWidth=Math.max(1.5,.065*scale);ctx.strokeStyle='rgba(56,64,48,.34)';ctx.stroke();
@@ -2151,8 +2206,21 @@ if(blendKm){
   const left=Math.floor(Math.min(...xs)/cell/cols)*cols,right=Math.ceil(Math.max(...xs)/cell);
   const bottom=Math.floor(Math.min(...ys)/cell/rows)*rows,top=Math.ceil(Math.max(...ys)/cell);
   for(let row=bottom;row<top;row+=rows)for(let col=left;col<right;col+=cols){
-   ctx.fillStyle=surfaceColor(surface.as,surface,col,row);
-   ctx.fillRect(px(col*cell,scale),py((row+rows)*cell,scale),cols*cell*scale,rows*cell*scale);
+   // 隣接区画で同じ作物が続く帯を作り、格子の色の交互反復を抑える。
+   const hash=plotHash(col,row,surface),wet=rice(surface);
+   const crop=hash%5<2?hash:plotHash(col-col%(cols*3),row,surface);
+   const x=px(col*cell,1),y=py((row+rows)*cell,1),w=cols*cell,h=rows*cell;
+   plotRows(x,y,w,h,(hash%4)*Math.PI/2+((hash>>>8)%7-3)*.055,wet,(hash%97)/97);
+   const palette=wet?paddyColors:FIELD_PLOT_COLORS;
+   ctx.fillStyle=palette[(crop>>>5)%palette.length];
+   ctx.fillRect(x*scale,y*scale,w*scale+.4,h*scale+.4);
+   ctx.strokeStyle='rgba(223,203,152,.3)';ctx.lineWidth=.7;
+   ctx.strokeRect(x*scale,y*scale,w*scale,h*scale);
+  }
+  // 旧農園の基準区画を下地に残し、作付けの境界と畝は不整形の小区画に合わせる。
+  if(surface.plotCells){
+   ctx.globalAlpha=.8;
+   drawRandomFieldPlots(ctx,surface,scale);
   }
   ctx.restore();
  }
@@ -2160,7 +2228,7 @@ if(blendKm){
 }
 if(rowsCtx){
  rowsCtx.globalCompositeOperation='destination-out';
- for(const poly of [...(scenery.vegetation?.lawns??[]),...airfields.map(f=>f.boundary),...d.water.ponds]){
+ for(const poly of [...(scenery?.vegetation?.lawns??[]),...airfields.map(f=>f.boundary),...d.water.ponds]){
   polyPath(rowsCtx,poly,1);rowsCtx.fill();
  }
  for(const r of d.water.rivers)drawLine(rowsCtx,r.points,Math.max(...r.widths)+.06,'black',1);
@@ -2175,10 +2243,22 @@ for(const field of airfields){
 }
  // Baked canopy colour reaches the same coordinates as the trees and also fills gaps between homes.
  const greens=scenery?.vegetation?.ground;
+ const treeRoots=new Set();
+ for(const [key,items] of Object.entries(scenery?.vegetation?.plants??{})){
+  if(['obPalm','detailPalm','obTreeBroad','detailBroad'].includes(key))
+   for(const [x,y] of items)treeRoots.add(x*1e7+y);
+ }
  for(const [i,dots] of (greens??[]).entries()){
   ctx.beginPath();
   for(let j=0;j<dots.length;j+=3){
-   const x=px(dots[j]/10000,scale),y=py(dots[j+1]/10000,scale),r=dots[j+2]/10000*scale;
+   const x=px(dots[j]/10000,scale),y=py(dots[j+1]/10000,scale),radius=dots[j+2]/10000;
+   // 空き地の緑は薄くし、樹下の色だけを樹冠の縮尺に合わせる。
+   const rooted=treeRoots.has(dots[j]*1e7+dots[j+1]);
+   const r=radius*scale*(radius>.022&&rooted?.5:1);
+   if(!rooted&&i<2){
+    ctx.save();ctx.globalAlpha=.18;ctx.fillStyle='#778561';
+    ctx.fillRect(x-r,y-r*.8,r*2,r*1.6);ctx.restore();continue;
+   }
    ctx.moveTo(x+r,y);ctx.ellipse(x,y,r,r*.8,0,0,Math.PI*2);
   }
   ctx.fillStyle=['#59694b','#687552','#777956','rgba(57,45,29,.24)'][i];ctx.fill();
@@ -2562,7 +2642,7 @@ if(airfields.length){
 // 近景の作物列。盤内の座標で方向を読み、遠くでは縞を消す。
 if(rowsCtx){
  const rows=groundMesh.userData.fieldRows=new THREE.CanvasTexture(rowsCtx.canvas);
- rows.generateMipmaps=false;rows.minFilter=rows.magFilter=THREE.NearestFilter;
+ rows.generateMipmaps=false;rows.minFilter=rows.magFilter=d.surface.some(rice)?THREE.LinearFilter:THREE.NearestFilter;
  const mat=groundMesh.material,compile=mat.onBeforeCompile,key=mat.customProgramCacheKey();
  mat.customProgramCacheKey=()=>key+'-fieldRows';
  mat.onBeforeCompile=shader=>{
@@ -2575,14 +2655,30 @@ if(rowsCtx){
    #include <color_fragment>
    vec2 fieldUV=fieldView.xy/fieldSize;
    vec4 plot=texture2D(fieldRows,vec2(.5)+fieldUV*vec2(1.,-1.));
-   if(fieldView.z<12. && plot.a>.5 && max(abs(fieldUV.x),abs(fieldUV.y))<.5){
+   if(fieldView.z<12. && plot.a>.01 && max(abs(fieldUV.x),abs(fieldUV.y))<.5){
     vec2 axis=(plot.rg*255.-128.)/127.;
     float across=dot(fieldView.xy,axis);
     // 細い列から先に消し、遠景のモアレを抑える。水際では地表色に合わせて弱める。
     float crop=smoothstep(.015,.12,diffuseColor.g-diffuseColor.b);
     float fine=(1.-smoothstep(2.,6.5,fieldView.z))*.081*sin(across*490.);
     float broad=(1.-smoothstep(3.,12.,fieldView.z))*.045*sin(across*131.);
-    diffuseColor.rgb*=1.+crop*plot.a*plot.b*(fine+broad);
+    if(plot.b<.5){
+     float glint=pow(1.-clamp(cameraPosition.y/(fieldView.z*${GROUND_SCALE.toFixed(1)}),0.,1.),3.);
+     // 山間の細長い田。列ごとに端をずらし、畦の内側だけに空を映す。
+     vec2 along=vec2(-axis.y,axis.x);
+     // 区画群の中心を原点にして、マスクの補間で遠い畦が曲がるのを防ぐ。
+     vec2 local=mod(fieldView.xy+fieldSize*.5,${FIELD_PLOT_BLOCK_KM.toFixed(1)})-${(FIELD_PLOT_BLOCK_KM*.5).toFixed(1)};
+     vec2 parcel=vec2(dot(local,axis),dot(local,along))/vec2(.24,.48);
+     parcel.x+=fract(floor(parcel.y)*.38197);
+     vec2 edge=abs(fract(parcel)-.5)*vec2(.24,.48);
+     float bank=1.-smoothstep(.002,.009,min(.12-edge.x,.24-edge.y));
+     float planting=fract(dot(floor(parcel),vec2(.373,.619)));
+     float sheen=.024+.095*planting+.20*glint;
+     float coverage=smoothstep(.65,.99,plot.a)*(1.-smoothstep(6.,12.,fieldView.z));
+     vec3 rice=diffuseColor.rgb*(1.+(.25+.45*planting)*(fine+broad));
+     rice=mix(rice,vec3(.65,.78,.81),sheen);
+     diffuseColor.rgb=mix(diffuseColor.rgb,mix(rice,vec3(.51,.49,.30),bank*.65),coverage);
+    }else diffuseColor.rgb*=1.+crop*plot.a*plot.b*(fine+broad);
    }`);
  };
 }
@@ -2674,10 +2770,12 @@ function applySoil(mesh){
    float ripple=sin(dot(q,vec2(57.,184.))+grit.g*2.6+broad.b*4.)*(.053+.068*broad.g);
    float saltLine=1.-smoothstep(.012,.085,abs(broad.g+.49*broad.b+.17*grit.g+.08*grit.b));
    float damp=smoothstep(-.29,.24,patchiness+grit.b*.21);
-   float furrow=sin(p.y*354.+broad.g*1.3);
+   // 林床の陰と丸い樹冠の明暗。既存の粒子テクスチャを異なる縮尺で重ねる。
+   float crown=smoothstep(-.22,.26,grit.g+chip.g*.48+grit.b*.25);
+   float canopy=green.b*(.37*crown-.26+.23*chip.b+.15*grit.b);
    float detail=rock+patchiness*(.21+.17*dry.b+.16*green.g)+grit.b*.085+chip.r*(.08+.43*dry.b);
    detail+=dry.r*nearSoil*ripple+dry.g*(saltLine*.19+.075*grit.g);
-   detail+=green.r*(.036-.24*damp)+green.b*(.22*grit.g+.065*nearSoil*furrow);
+   detail+=green.r*(.036-.24*damp)+canopy;
    diffuseColor.rgb*=1.+land*(tint+detail);
   `);
  };
@@ -2703,7 +2801,7 @@ const waterMaterial=groundWaterMaterial=new THREE.ShaderMaterial({uniforms:{mask
 if(scenery?.settlements?.length){
  const sites=scenery.settlements,houseCount=32,palmCount=18;
  const houses=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshLambertMaterial({color:0xd9c5a5}),sites.length*houseCount);
- const palms=new THREE.InstancedMesh(groundShapeGeo('obPalm'),new THREE.MeshLambertMaterial({color:0x60815b,vertexColors:true}),sites.length*palmCount);
+ const palms=new THREE.InstancedMesh(groundShapeGeo('detailPalm'),new THREE.MeshLambertMaterial({color:0x60815b,vertexColors:true}),sites.length*palmCount);
  const dummy=new THREE.Object3D();
  let houseIndex=0,palmIndex=0;
  for(const site of sites){
@@ -2719,7 +2817,7 @@ if(scenery?.settlements?.length){
    dummy.position.set(toX(x),renderElevation(x,y)+(house?height/2:0),toZ(y));
    dummy.rotation.y=rot;
    if(house)dummy.scale.set(sx,height,sz);
-   else dummy.scale.setScalar(sx);
+   else dummy.scale.setScalar(sx*.44);
    dummy.updateMatrix();
    if(house)houses.setMatrixAt(houseIndex++,dummy.matrix);
    else palms.setMatrixAt(palmIndex++,dummy.matrix);
@@ -2731,12 +2829,58 @@ if(scenery?.settlements?.length){
 }
 
 function rng(seed){return function(){seed=seed*16807%2147483647;return (seed-1)/2147483646}}
+// 描画している地面メッシュ（groundMesh。川の水面もこの網の上）の戦闘範囲タイル（先頭 (coreX+1)*(coreZ+1) 頂点）を直接 O(1) で三角形補間する（勢力圏の膜に当てず、レイキャストの開始遅延も防ぐ）
+const gPos=groundMesh.geometry.attributes.position,gStride=coreX+1;
+const surfY=(x,y)=>{
+ if(x<0||x>W||y<0||y>H){
+  const falloff=scenery&&!inFarLand(x,y)?1-THREE.MathUtils.smoothstep(Math.max(-x,x-W,-y,y-H),0,18):1;
+  return renderElevation(x,y)*falloff;
+ }
+ const fx=Math.max(0,Math.min(coreX-1e-6,x/W*coreX)),fz=Math.max(0,Math.min(coreZ-1e-6,(H-y)/H*coreZ));
+ const c=Math.floor(fx),r=Math.floor(fz),u=fx-c,v=fz-r,i=r*gStride+c;
+ const y00=gPos.getY(i),y10=gPos.getY(i+1),y01=gPos.getY(i+gStride),y11=gPos.getY(i+gStride+1);
+ return u+v<=1?y00+u*(y10-y00)+v*(y01-y00):y11+(1-u)*(y01-y11)+(1-v)*(y10-y11);
+};
 // Reeds are a surface detail and appear only on wet cells.
-function populateReeds(){const spec=d.objects.reeds,random=rng(spec.seed),polys=d.surface.filter(s=>spec.coverIds.includes(s.id)).map(s=>s.polygon),mesh=new THREE.InstancedMesh(new THREE.ConeBufferGeometry(.07,.17,4),new THREE.MeshLambertMaterial({color:0xb2aa63}),light?Math.ceil(spec.count/2):spec.count),dummy=new THREE.Object3D();let count=0,kept=0;for(let i=0;i<spec.count*120&&count<spec.count;i++){let x=random()*W,y=random()*H;if(!polys.some(p=>inside(x,y,p))||inside(x,y,d.water.sea)||d.terrain.cells[Math.floor(y/cell)*d.terrain.cols+Math.floor(x/cell)]!=='沼地')continue;if(spec.roadClearanceKm){const road=nearestRoadPoint(x,y);if(Math.hypot(x-road.x,y-road.y)<spec.roadClearanceKm)continue;}const s=.65+random()*.5,rot=random()*Math.PI;if(!light||count%2===0){dummy.position.set(toX(x),elevation(x,y)+.075,toZ(y));dummy.scale.setScalar(s);dummy.rotation.y=rot;dummy.updateMatrix();mesh.setMatrixAt(kept++,dummy.matrix);}count++;}mesh.count=kept;mesh.userData.groundObject='reeds';mesh.castShadow=true;world.add(mesh)}
+function populateReeds(){
+ const spec=d.objects.reeds,random=rng(spec.seed),spread=rng(spec.seed+317);
+ const polys=d.surface.filter(s=>spec.coverIds.includes(s.id)).map(s=>s.polygon);
+ // 仮: 元の抽選点を残し、各点の周囲に3株を足す。子株も1株ずつ水際・道路を確認。
+ const target=spec.count*4,dummy=new THREE.Object3D();
+ const mesh=new THREE.InstancedMesh(groundShapeGeo('detailReeds'),new THREE.MeshLambertMaterial({vertexColors:true}),light?Math.ceil(target/2):target);
+ let count=0,kept=0,centers=0;
+ function wet(x,y){
+  if(x<0||x>=W||y<0||y>=H||d.terrain.cells[Math.floor(y/cell)*d.terrain.cols+Math.floor(x/cell)]!=='沼地')return false;
+  if(!polys.some(p=>inside(x,y,p))||inside(x,y,d.water.sea)||!inside(x,y,d.display.board))return false;
+  if(!spec.roadClearanceKm)return true;
+  const road=nearestRoadPoint(x,y);
+  return Math.hypot(x-road.x,y-road.y)>=spec.roadClearanceKm;
+ }
+ function plant(x,y,rand){
+  const size=.65+rand()*.5,rot=rand()*Math.PI;
+  count++;if(light&&count%2===0)return;
+  dummy.position.set(toX(x),surfY(x,y),toZ(y));dummy.scale.setScalar(size);
+  dummy.rotation.y=rot;dummy.updateMatrix();mesh.setMatrixAt(kept++,dummy.matrix);
+ }
+ for(let i=0;i<spec.count*120&&centers<spec.count;i++){
+  const x=random()*W,y=random()*H;
+  if(!wet(x,y))continue;
+  plant(x,y,random);centers++;
+  const angle=spread()*Math.PI*2;
+  for(let j=0,n=0;j<9&&n<3;j++){
+   const a=angle+j*2.4+spread()*.6,r=.076+spread()*.105;
+   const tx=x+r*Math.cos(a),ty=y+r*Math.sin(a);
+   if(wet(tx,ty)){plant(tx,ty,spread);n++;}
+  }
+ }
+ mesh.count=kept;mesh.userData.groundObject='reeds';mesh.castShadow=true;world.add(mesh);
+}
 // Place trees from each actual channel outwards, in reproducible interrupted banks.
 function populateForest(){
- const spec=d.objects.forest,random=rng(spec.seed),treeCount=Math.round(spec.count*(spec.renderFactor??.55)),mesh=new THREE.InstancedMesh(groundShapeGeo(spec.kind==='palm'?'obPalm':'obTreeBroad'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),light?Math.ceil(treeCount/2):treeCount),dummy=new THREE.Object3D();
- mesh.geometry.computeBoundingBox();const forestBox=mesh.geometry.boundingBox,forestCanopyRadius=Math.hypot(Math.max(Math.abs(forestBox.min.x),Math.abs(forestBox.max.x)),Math.max(Math.abs(forestBox.min.z),Math.abs(forestBox.max.z)));
+ const spec=d.objects.forest,random=rng(spec.seed),treeCount=Math.round(spec.count*(spec.renderFactor??.55)),key=spec.kind==='palm'?'detailPalm':spec.kind==='conifer'?'forestConifer':'forestBroad';
+ const mesh=new THREE.InstancedMesh(groundShapeGeo(key),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),light?Math.ceil(treeCount/2):treeCount),dummy=new THREE.Object3D();
+ // 遮蔽の配置抽選は従来の樹冠外接半径（旧模型の XZ 境界）に固定する。
+ const forestCanopyRadius=spec.kind==='palm'?Math.hypot(.7180219292640686,.5313438177108765):Math.hypot(.49220824241638184,.4253253936767578);
  const candidate=groundForestSampler(d,random),planted=[];
  const slideRuins=(d.objects.ruins||[]).filter(r=>r.kind==='landslide');
  const inSlideRuin=(x,y)=>slideRuins.some(r=>{const a=(x-r.top[0])*r.dir[0]+(y-r.top[1])*r.dir[1],c=-(x-r.top[0])*r.dir[1]+(y-r.top[1])*r.dir[0];return a>-.06&&a<r.lengthKm+.06&&Math.abs(c)<(r.widthKm||.5)*.5+.06;});
@@ -2755,9 +2899,22 @@ function populateForest(){
    if(planted.some(([a,b])=>Math.hypot(x-a,y-b)<spec.minSpacingKm))continue;
    planted.push([x,y]);
   }
-  dummy.position.set(toX(x),elevation(x,y),toZ(y));dummy.scale.set(sx,height/.35,sz);dummy.rotation.y=angle;
-  groundForests.push({x:toX(x)*GROUND_SCALE,z:toZ(y)*GROUND_SCALE,r:.154*Math.max(dummy.scale.x,dummy.scale.z)*GROUND_SCALE,...(spec.windbreaks||spec.islands?{zone}:{})});
-  if(!light||count%2===0){dummy.position.y=elevation(x,y);dummy.scale.set(.308*dummy.scale.x/.9,(height*.455+.154*height/.35)/1.32,.308*dummy.scale.z/.9);dummy.updateMatrix();mesh.setMatrixAt(kept,dummy.matrix);mesh.setColorAt(kept,new THREE.Color().setRGB(shade,shade,shade));kept++;}count++;
+  groundForests.push({x:toX(x)*GROUND_SCALE,z:toZ(y)*GROUND_SCALE,r:.154*Math.max(sx,sz)*GROUND_SCALE,...(spec.windbreaks||spec.islands?{zone}:{})});
+  if(!light||count%2===0){
+   const width=key==='detailPalm'?.14:.308/.9;
+   // 遮蔽位置は固定。道路に重なる木立だけ、描画中心を路肩の外へ寄せる。
+   const dx=x-road.x,dy=y-road.y,dist=Math.hypot(dx,dy);
+   const move=dist>0?Math.max(0,.09+width*.52*Math.max(sx,sz)-dist)/dist:0;
+   let tx=x+move*dx,ty=y+move*dy;
+   if(move&&(!inside(tx,ty,d.display.board)||renderWet(tx,ty)||nearTownBuilding(tx,ty,.2)||!groundPass(tx,ty,'vehicle'))){
+    tx=x;ty=y;
+   }
+   dummy.position.set(toX(tx),surfY(tx,ty),toZ(ty));
+   dummy.scale.set(width*sx,height*(key==='detailPalm'?.27:.66),width*sz);
+   dummy.rotation.y=angle;dummy.updateMatrix();mesh.setMatrixAt(kept,dummy.matrix);
+   mesh.setColorAt(kept,new THREE.Color().setRGB(shade,shade,shade));kept++;
+  }
+  count++;
  }
  mesh.count=kept;mesh.userData.groundObject='forest';if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=true;mesh.receiveShadow=true;world.add(mesh);
 }
@@ -2804,7 +2961,7 @@ function populateShrubs(){
 
 if(scenery?.vegetation){
  populateForest();
- groundDetailVegetation(scenery.vegetation,world,renderElevation,toX,toZ);
+ groundDetailVegetation(scenery.vegetation,world,surfY,toX,toZ);
 }else{
  populateReeds();populateForest();populateShrubs();
 }
@@ -2912,7 +3069,7 @@ for(const [spec,t] of streetLayouts){
    for(let k=0;k<3;k++){const a=corners[k],q=corners[(k+1)%4],x=(a[0]+q[0])/2,y=(a[1]+q[1])/2;dummy.position.set(toX(x),elevation(x,y)+.0125,toZ(y));dummy.scale.set(Math.hypot(q[0]-a[0],q[1]-a[1]),1,1);dummy.rotation.y=Math.atan2(q[1]-a[1],q[0]-a[0]);dummy.updateMatrix();mesh.setMatrixAt(k,dummy.matrix);}mesh.castShadow=true;mesh.userData.groundObject='hqWalls';world.add(mesh);
   }
   if(b.kind==='park'&&!(t.trees?.length)){const trees=[],random=townRng(7);for(let i=0;i<40&&trees.length<7;i++){const x=(random()*2-1)*(b.hu-.04),y=(random()*2-1)*(b.hv-.04);if(trees.every(([a,c])=>Math.hypot(a-x,c-y)>.07))trees.push([x,y]);}
-   const mesh=new THREE.InstancedMesh(groundShapeGeo('obTreeBroad'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),light?Math.ceil(trees.length/2):trees.length),dummy=new THREE.Object3D();let kept=0;trees.forEach(([a,c],i)=>{const s=.075+random()*.02,rot=random()*6;if(light&&i%2)return;const x=b.x+u[0]*a+v[0]*c,y=b.y+u[1]*a+v[1]*c;dummy.position.set(toX(x),elevation(x,y),toZ(y));dummy.scale.setScalar(s);dummy.rotation.y=rot;dummy.updateMatrix();mesh.setMatrixAt(kept++,dummy.matrix);});mesh.count=kept;mesh.castShadow=true;mesh.userData.groundObject='parkTrees';world.add(mesh);
+   const mesh=new THREE.InstancedMesh(groundShapeGeo('detailBroad'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),light?Math.ceil(trees.length/2):trees.length),dummy=new THREE.Object3D();let kept=0;trees.forEach(([a,c],i)=>{const s=.075+random()*.02,rot=random()*6;if(light&&i%2)return;const x=b.x+u[0]*a+v[0]*c,y=b.y+u[1]*a+v[1]*c;dummy.position.set(toX(x),surfY(x,y),toZ(y));dummy.scale.setScalar(s*.44);dummy.rotation.y=rot;dummy.updateMatrix();mesh.setMatrixAt(kept++,dummy.matrix);});mesh.count=kept;mesh.castShadow=true;mesh.userData.groundObject='parkTrees';world.add(mesh);
   }
  }
 }
@@ -2928,8 +3085,8 @@ const townPalms=[],townShrubs=[];
 for(const t of townLayouts.values())for(const tr of t.trees||[])(tr.kind==='palm'?townPalms:townShrubs).push(tr);
 if(townPalms.length){
  const keptPalms=light?townPalms.filter((_,i)=>i%2===0):townPalms;
- const mesh=new THREE.InstancedMesh(groundShapeGeo('obPalm'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),keptPalms.length),dummy=new THREE.Object3D();
- keptPalms.forEach((tr,i)=>{dummy.position.set(toX(tr.x),renderElevation(tr.x,tr.y),toZ(tr.y));dummy.rotation.set(0,tr.rot,0);dummy.scale.setScalar(tr.s);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);const shade=i%2?1:.88;mesh.setColorAt(i,new THREE.Color().setRGB(shade,shade,shade));});
+ const mesh=new THREE.InstancedMesh(groundShapeGeo('detailPalm'),new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true}),keptPalms.length),dummy=new THREE.Object3D();
+ keptPalms.forEach((tr,i)=>{dummy.position.set(toX(tr.x),surfY(tr.x,tr.y),toZ(tr.y));dummy.rotation.set(0,tr.rot,0);dummy.scale.setScalar(tr.s*.44);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);const shade=i%2?1:.88;mesh.setColorAt(i,new THREE.Color().setRGB(shade,shade,shade));});
  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData.groundObject='townPalms';world.add(mesh);
 }
 if(townShrubs.length){
@@ -2940,18 +3097,6 @@ if(townShrubs.length){
  keptShrubs.forEach((tr,i)=>{const h=tr.s*.85;dummy.position.set(toX(tr.x),renderElevation(tr.x,tr.y),toZ(tr.y));dummy.rotation.set(0,tr.rot,0);dummy.scale.set(tr.s,h,tr.s*(.85+(i%3)*.12));dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,new THREE.Color(cols[i%cols.length]));});
  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.castShadow=false;mesh.receiveShadow=true;mesh.userData.groundObject='townShrubs';world.add(mesh);
 }
-// 描画している地面メッシュ（groundMesh。川の水面もこの網の上）の戦闘範囲タイル（先頭 (coreX+1)*(coreZ+1) 頂点）を直接 O(1) で三角形補間する（勢力圏の膜に当てず、レイキャストの開始遅延も防ぐ）
-const gPos=groundMesh.geometry.attributes.position,gStride=coreX+1;
-const surfY=(x,y)=>{
- if(x<0||x>W||y<0||y>H){
-  const falloff=scenery&&!inFarLand(x,y)?1-THREE.MathUtils.smoothstep(Math.max(-x,x-W,-y,y-H),0,18):1;
-  return renderElevation(x,y)*falloff;
- }
- const fx=Math.max(0,Math.min(coreX-1e-6,x/W*coreX)),fz=Math.max(0,Math.min(coreZ-1e-6,(H-y)/H*coreZ));
- const c=Math.floor(fx),r=Math.floor(fz),u=fx-c,v=fz-r,i=r*gStride+c;
- const y00=gPos.getY(i),y10=gPos.getY(i+1),y01=gPos.getY(i+gStride),y11=gPos.getY(i+gStride+1);
- return u+v<=1?y00+u*(y10-y00)+v*(y01-y00):y11+(1-u)*(y01-y11)+(1-v)*(y10-y11);
-};
 // 全盤共通の3D川帯（1結合メッシュ・+1コールのみ。岸のギザギザを消し、浅瀬〜深みの色幅を滑らかに描く）
 if(!light&&d.water.rivers.length){
  const rPos=[],rCol=[],rIdx=[];
@@ -3497,6 +3642,138 @@ function populateRuins(list=d.objects.ruins){
   }
  }
 }
+// 地表の森だけを抽出し、描画用の道・川・既存の木立が確定してから隙間を埋める。
+// 遮蔽森の座標や乱数には触れず、LOD 分割の前に同じ描画バッチにまとめる。
+function populateWoodland(){
+ const forest=world.children.find(m=>m.userData.groundObject==='forest');
+ const broad=d.objects.forest.kind==='broad';
+ const mask=document.createElement('canvas'),step=Math.max(1,Math.ceil(cell*(broad?24:12))),res=step/cell;
+ mask.width=Math.ceil(W*res);mask.height=Math.ceil(H*res);
+ const g=mask.getContext('2d',{willReadFrequently:true});
+ g.translate(-margin*res,-margin*res);
+ polyPath(g,d.display.board,res);g.clip();
+ g.fillStyle='white';
+ for(let i=0;i<forestCells.length;i++)if(forestCells[i]===1){
+  g.fillRect(px(i%d.terrain.cols*cell,res),py((Math.floor(i/d.terrain.cols)+1)*cell,res),step,step);
+ }
+ function area(poly){
+  if(poly?.length){polyPath(g,poly,res);g.fill();}
+ }
+ function disk(x,y,r){
+  g.beginPath();g.arc(px(x,res),py(y,res),r*res,0,Math.PI*2);g.fill();
+ }
+ const line=(pts,width)=>drawLine(g,pts,width,'black',res);
+ for(const s of d.surface)if(!s.cellPalette&&wooded(s.type))area(s.polygon);
+ g.fillStyle='black';
+ for(let i=0;i<forestCells.length;i++)if(forestCells[i]===2){
+  g.fillRect(px(i%d.terrain.cols*cell,res),py((Math.floor(i/d.terrain.cols)+1)*cell,res),step,step);
+ }
+ for(const s of d.surface)if(!s.cellPalette&&!wooded(s.type))area(s.polygon);
+ for(const s of d.objects.landslides??[])area(s.polygon);
+ for(const r of d.objects.ruins??[])if(r.kind==='landslide')line([r.top,r.bot],r.widthKm||.5);
+ for(const field of airfields)area(field.boundary);
+ for(const site of scenery?.settlements??[])disk(site.x,site.y,1.3);
+ for(const t of townLayouts.values()){
+  disk(...t.c,t.R??t.Redge);
+  for(const {b} of [...t.buildings,...t.facilities])disk(b.x,b.y,Math.hypot(b.hw,b.hd));
+  for(const r of t.roads)line(r.drawPoints??r.pts,roadWidth(t,r,false));
+ }
+ for(const r of d.objects.roads)line(r.points,roadEdgeWidth(r));
+ for(const pts of scenery?.roads??[])line(pts,.19);
+ for(const r of detailRoads)line(r.pts,roadEdgeWidth(r));
+ for(const r of [...lanes,...approaches])line(r.pts,r.width+.04);
+ area(d.water.sea);area(renderSea);
+ for(const p of d.water.ponds)area(p);
+ for(const river of d.water.rivers){
+  const path=new THREE.CatmullRomCurve3(river.points.map(([x,y])=>new THREE.Vector3(x,y,0)),false,'centripetal');
+  const width=Math.max(...river.widths)*1.1;
+  line(river.points,width);
+  line(path.getPoints((river.points.length-1)*10).map(p=>[p.x,p.y]),width);
+ }
+ // 広葉樹は既存の木立と樹冠を重ねても、中心は重ねない。
+ const land=broad?g.getImageData(0,0,mask.width,mask.height).data:null;
+ for(const tree of groundForests)disk(groundMapX(tree.x),groundMapY(tree.z),tree.r/GROUND_SCALE);
+ const pose=new THREE.Matrix4(),color=new THREE.Color();
+ for(let i=0;i<forest.count;i++){
+  forest.getMatrixAt(i,pose);
+  disk(groundMapX(pose.elements[12]*GROUND_SCALE),groundMapY(pose.elements[14]*GROUND_SCALE),.29);
+ }
+ const pixels=g.getImageData(0,0,mask.width,mask.height).data,terrain=land??pixels;
+ // 広葉樹の近景・遠景を包む円と交わる画素を調べる。針葉樹は従来の矩形。
+ function clear(x,y,size){
+  const radius=.60*size*res,pad=Math.ceil(broad?radius:.21*res);
+  const u=Math.floor(x*res),v=Math.floor((H-y)*res);
+  if(u<pad||v<pad||u+pad>=mask.width||v+pad>=mask.height)return false;
+  if(pixels[(v*mask.width+u)*4]!==255)return false;
+  for(let j=v-pad;j<=v+pad;j++)for(let i=u-pad;i<=u+pad;i++){
+   const k=(j*mask.width+i)*4;
+   if(broad){
+    const dx=Math.max(0,Math.abs(i+.5-x*res)-.5),dy=Math.max(0,Math.abs(j+.5-(H-y)*res)-.5);
+    if(dx*dx+dy*dy>radius*radius)continue;
+   }
+   if(terrain[k]!==255||terrain[k+3]!==255)return false;
+  }
+  return true;
+ }
+ // 仮: 広葉樹は .72 km 四方に千鳥状の4木立。広い盤では候補数を制限。
+ const random=rng(d.objects.forest.seed+541),pitch=broad?Math.max(.72,Math.sqrt(W*H/13000)):Math.max(1.4,Math.sqrt(W*H/3600));
+ const cols=Math.ceil(W/pitch),clusters=cols*Math.ceil(H/pitch),dummy=new THREE.Object3D();
+ const group=broad?4:3;
+ const mesh=new THREE.InstancedMesh(forest.geometry,forest.material,forest.count+clusters*(light?2:group));
+ mesh.instanceMatrix.array.set(forest.instanceMatrix.array.subarray(0,forest.count*16));
+ for(let i=0;i<forest.count;i++){forest.getColorAt(i,color);mesh.setColorAt(i,color);}
+ let count=forest.count;
+ for(let i=0;i<clusters;i++){
+  const x=(i%cols+(broad?.25:random()))*pitch,y=(Math.floor(i/cols)+(broad?.25:random()))*pitch;
+  const angle=random()*Math.PI*2;
+  for(let j=0;j<group;j++){
+   const a=angle+j*2.4,r=broad?pitch*(.04+random()*.09):j?(.22+.09*j)*(.8+random()*.4):0;
+   let tx=x+r*Math.cos(a)+(broad?(j%2*.5+Math.floor(j/2)*.25)*pitch:0);
+   let ty=y+r*Math.sin(a)+(broad?Math.floor(j/2)*.5*pitch:0);
+   let size=broad?.40+random()*.12:.25+random()*.09;
+   const height=broad?.26+random()*.16:.22+random()*.17,shade=.82+random()*.18;
+   if(light&&(i+j)%2)continue;
+   if(!clear(tx,ty,size)){
+    if(!broad)continue;
+    // 林縁では小さい樹冠にして、元の候補から最大 .12 km だけ森側へ寄せる。
+    size=.36;
+    const ox=tx,oy=ty;
+    let k=0;
+    while(k<4&&!clear(tx,ty,size)){
+     const dir=a+k++*Math.PI/2;
+     tx=ox+.12*Math.cos(dir);ty=oy+.12*Math.sin(dir);
+    }
+    if(k===4&&!clear(tx,ty,size))continue;
+   }
+   dummy.position.set(toX(tx),surfY(tx,ty),toZ(ty));dummy.scale.set(size,height,size);
+   dummy.rotation.y=a;dummy.updateMatrix();mesh.setMatrixAt(count,dummy.matrix);
+   mesh.setColorAt(count++,color.setScalar(shade));
+  }
+ }
+ mesh.count=count;mesh.userData=forest.userData;mesh.castShadow=true;mesh.receiveShadow=true;
+ world.remove(forest);forest.dispose();
+ // 広葉樹は既存LOD区画を縦横に二分し、画面外の木立をまとめて省く。
+ if(!broad||typeof GROUND_LOD_CELL==='undefined'||(typeof GFX!=='undefined'&&GFX.lod===false)){
+  world.add(mesh);return;
+ }
+ const bins=[[],[],[],[]],half=GROUND_LOD_CELL/2;
+ for(let i=0;i<count;i++){
+  mesh.getMatrixAt(i,pose);
+  const col=Math.floor(pose.elements[12]/half),row=Math.floor(pose.elements[14]/half);
+  bins[(col&1)+2*(row&1)].push(i);
+ }
+ for(const list of bins)if(list.length){
+  const batch=new THREE.InstancedMesh(mesh.geometry,mesh.material,list.length);
+  batch.userData=mesh.userData;batch.castShadow=true;batch.receiveShadow=true;
+  for(let i=0;i<list.length;i++){
+   mesh.getMatrixAt(list[i],pose);batch.setMatrixAt(i,pose);
+   mesh.getColorAt(list[i],color);batch.setColorAt(i,color);
+  }
+  world.add(batch);
+ }
+ mesh.dispose();
+}
+if(forestCells)populateWoodland();
 populateRuins();
 world.userData.breakBridge=b=>populateRuins([{kind:'brokenBridge',opBridge:true,id:b.id,river:b.river,x:b.x,y:b.y,ends:bridgeEnds(b),waterSpanKm:b.width}]);
 // r128 disables frustum culling on InstancedMesh by default. Give each opaque batch
