@@ -965,40 +965,73 @@ function groundForceMapDraw(force=false){
     lbl.setAttribute('hidden','');
   }
 }
+function groundStrengthToggle(team){
+  const btn=document.getElementById(team===0?'tbSideEa':'tbSideEn');
+  const drop=document.getElementById(team===0?'tbListEa':'tbListEn');
+  if(!btn||!drop)return;
+  const open=drop.hidden;
+  drop.hidden=!open;
+  btn.setAttribute('aria-expanded',String(open));
+  if(open)groundStrengthUpdate();
+}
+document.getElementById('tbSideEa')?.addEventListener('click',()=>groundStrengthToggle(0));
+document.getElementById('tbSideEn')?.addEventListener('click',()=>groundStrengthToggle(1));
+['tbListEa','tbListEn'].forEach(id=>{
+  document.getElementById(id)?.addEventListener('click',e=>{
+    const row=e.target.closest('.r[data-force]');
+    if(!row)return;
+    e.stopPropagation();
+    groundForceSelect(row.dataset.force);
+  });
+});
 function groundStrengthUpdate(){
   const on=!!(typeof op!=='undefined'&&op&&op.ground&&op.groundForces&&typeof groundForceStatus==='function');
-  let box=document.getElementById('str');
   document.body.classList.toggle('hasStr',on);
-  if(!on){ if(box) box.remove(); return; }
-  if(!briefEl.classList.contains('open')) return;
-  if(!box){
-    box=document.createElement('div'); box.id='str'; briefEl.insertBefore(box,document.getElementById('log'));
-    box.addEventListener('click',e=>{
-      const row=e.target.closest('.r[data-force]');
-      if(!row)return;
-      e.stopPropagation();
-      groundForceSelect(row.dataset.force);
-    });
+  const dropEa=document.getElementById('tbListEa'), dropEn=document.getElementById('tbListEn');
+  const sideEa=document.getElementById('tbSideEa'), sideEn=document.getElementById('tbSideEn');
+  if(!on){
+    if(sideEa){ sideEa.hidden=true; sideEa.setAttribute('aria-expanded','false'); }
+    if(sideEn){ sideEn.hidden=true; sideEn.setAttribute('aria-expanded','false'); }
+    if(dropEa)dropEa.hidden=true;
+    if(dropEn)dropEn.hidden=true;
+    return;
   }
+  if(sideEa)sideEa.hidden=false;
+  if(sideEn)sideEn.hidden=false;
   const list=groundForceStatus();
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const col=(team,title)=>{
+  const buildSide=(team,title)=>{
     const rows=list.filter(r=>r.team===team&&(team===0||r.seen));
     const total=rows.reduce((a,r)=>a+Math.max(0,r.left),0);
-    const totTxt=team===0?groundForceMan(total):groundForceEnemyMan(total);
-    return `<div class="sd ${team===0?'ea':'en'}"><div class="sh">${title}<span class="tot">総軍 ${totTxt}</span></div>`+
-      rows.map(r=>{
-        const left=Math.max(0,r.left), pct=r.troops>0?Math.round(left/r.troops*100):0;
-        const isPk=!!r.inPocketKnown, isRt=!!r.retreating, isSel=r.id===groundForceSelectedId, isUnk=r.id===groundForceUnknownId;
-        const pkTag=isPk?`<span class="pk">${team===1?'包囲下（推定）':'包囲下'}</span>`:'';
-        const hqTag=r.forwardHqKnownSiteId?`<span class="e">[${esc(r.forwardHqKnownSiteId)}]</span>`:'';
-        const rtTag=isRt?'<span class="rt">撤退</span>':'';
-        const valTxt=team===0?groundForceMan(left):groundForceEnemyMan(left);
-        return `<div class="r${isSel?' sel':''}${isPk?' pk-on':''}" data-force="${esc(r.id)}"><span class="n"><span class="e">${GROUND_FORCE_ECH[r.echelon]||''}</span>${esc(r.name)}${hqTag}${pkTag}${rtTag}</span><span class="v">${valTxt}<small> / ${groundForceCap(r.troops)}</small></span><span class="bar"><i style="width:${pct}%"></i></span>${isUnk?'<span class="unk">位置不明</span>':''}</div>`;
-      }).join('')+'</div>';
+    const cap=rows.reduce((a,r)=>a+Math.max(0,r.troops||0),0);
+    const pct=cap>0?Math.max(0,Math.min(100,Math.round(total/cap*100))):0;
+    const totTxt=team===0?groundForceMan(total):(rows.length?groundForceEnemyMan(total):'不明');
+    const renderRow=r=>{
+      const left=Math.max(0,r.left), rPct=r.troops>0?Math.round(left/r.troops*100):0;
+      const isPk=!!r.inPocketKnown, isRt=!!r.retreating, isSel=r.id===groundForceSelectedId, isUnk=r.id===groundForceUnknownId;
+      const pkTag=isPk?'<span class="pk">包囲</span>':'';
+      const hqTag=r.forwardHqKnownSiteId?`<span class="e">[${esc(r.forwardHqKnownSiteId)}]</span>`:'';
+      const rtTag=isRt?'<span class="rt">撤退</span>':'';
+      const valTxt=team===0?groundForceMan(left):groundForceEnemyMan(left);
+      return `<div class="r${isSel?' sel':''}${isPk?' pk-on':''}" data-force="${esc(r.id)}" title="${esc(r.name)}"><span class="n"><span class="e">${GROUND_FORCE_ECH[r.echelon]||''}</span>${esc(r.name)}${hqTag}${pkTag}${rtTag}</span><span class="v">${valTxt}<small>/${groundForceCap(r.troops)}</small></span><span class="bar"><i style="width:${rPct}%"></i></span>${isUnk?'<span class="unk">位置不明</span>':''}</div>`;
+    };
+    let bodyHtml='<div class="tb-empty">未確認</div>';
+    if(rows.length){
+      const cols=[];
+      for(let i=0;i<rows.length;i+=7)cols.push(rows.slice(i,i+7));
+      bodyHtml='<div class="tb-cols">'+cols.map(c=>`<div class="tb-col">${c.map(renderRow).join('')}</div>`).join('')+'</div>';
+    }
+    const html=`<div class="sd ${team===0?'ea':'en'}"><div class="sh"><span>${title}</span><span class="tot">${totTxt}</span></div>${bodyHtml}</div>`;
+    return {totTxt,pct,html};
   };
-  const html=col(0,'地球連合')+col(1,'惑星共和国（推定）');
-  if(box._html!==html){ box.innerHTML=html; box._html=html; }
+  const ea=buildSide(0,'地球連合'), en=buildSide(1,'惑星共和国');
+  const numEa=document.getElementById('tbNumEa'), numEn=document.getElementById('tbNumEn');
+  const fillEa=document.getElementById('tbFillEa'), fillEn=document.getElementById('tbFillEn');
+  if(numEa&&numEa.textContent!==ea.totTxt)numEa.textContent=ea.totTxt;
+  if(numEn&&numEn.textContent!==en.totTxt)numEn.textContent=en.totTxt;
+  if(fillEa)fillEa.style.width=ea.pct+'%';
+  if(fillEn)fillEn.style.width=en.pct+'%';
+  if(dropEa&&dropEa._html!==ea.html){ dropEa.innerHTML=ea.html; dropEa._html=ea.html; }
+  if(dropEn&&dropEn._html!==en.html){ dropEn.innerHTML=en.html; dropEn._html=en.html; }
 }
 setInterval(groundStrengthUpdate,1000);
-briefEl.addEventListener('click',()=>setTimeout(groundStrengthUpdate,0));

@@ -106,8 +106,7 @@ html,body{height:100%;margin:0;background:var(--void);color:var(--ink);font-fami
 
 /* bottom-right: roster */
 
-#hint{top:calc(16px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);padding:8px 14px;font-size:12.5px;color:var(--ink);max-width:min(460px,calc(100vw - 32px));text-align:center;line-height:1.6;transition:opacity .8s}
-#hint{cursor:pointer}
+#hint{display:none!important}
 /* the deploy step before an operation fought with army groups: a small panel at the top centre */
 #deploy{top:calc(16px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:var(--panel);padding:8px 14px 10px;display:grid;gap:4px;justify-items:center;text-align:center;max-width:min(420px,calc(100vw - 32px));backdrop-filter:blur(6px)}
 #deploy b{font-family:var(--f-num);color:var(--brass);font-size:12px;letter-spacing:.15em}
@@ -325,7 +324,7 @@ body.dbg-battle #pause .pbtns .dbg{display:block}
 #roster button:focus-visible,#roster select:focus-visible{outline:2px solid var(--brass);outline-offset:1px}
 #roster .rzone,#roster .rnew{display:grid;grid-template-columns:30px minmax(0,1fr);gap:4px;align-items:start;border:1px dashed transparent}
 #roster .rzone.drop{border-color:var(--brass);background:rgba(226,197,138,.08)}
-#roster.ground-roster{width:254px}
+#roster.ground-roster{width:320px;zoom:calc(var(--uis,1) * .8);right:20px;bottom:calc(20px + env(safe-area-inset-bottom,0px));max-height:calc((100vh - 140px) / .8)}
 #roster .ground-rnode{display:grid;gap:3px}
 #roster .ground-rhead{grid-template-columns:25px minmax(0,1fr)}
 #roster.ground-roster .ground-rhead .grpBtn{grid-column:auto}
@@ -340,6 +339,7 @@ body.dbg-battle #pause .pbtns .dbg{display:block}
 #roster .rbody{display:grid;gap:3px}
 #roster .rbody .sum{display:block;align-self:center;padding:9px 6px;font-family:var(--f-num);font-size:11px;color:var(--ink-dim)}
 #roster .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+#roster.ground-roster .tiles{grid-template-columns:repeat(4,1fr)}
 #roster .frow{position:relative}
 #roster button[id^="fl"]{position:relative;display:grid;grid-template-rows:17px auto 3px;place-items:center;gap:1px;width:100%;height:46px;padding:4px 3px 4px;
   background:rgba(8,14,26,.72);clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px);backdrop-filter:blur(6px)}
@@ -376,7 +376,7 @@ body.inmenu #rtip{display:none}
 
 /* ---------- the view stick (user decision 2026-11-05): one octagonal stick; left and right turn the view, up and down tilt it.
    85px on a 900px-high screen, growing and shrinking with the screen ---------- */
-#camSticks{left:calc(min(400px,44vw) + 56px);bottom:calc(16px + env(safe-area-inset-bottom,0px));display:grid;justify-items:center;gap:3px;--pad:clamp(64px,9.45vh,128px)}
+#camSticks{display:none!important}
 #camPad{position:relative;width:var(--pad);height:var(--pad);touch-action:none;cursor:grab;opacity:.88;
   background:radial-gradient(circle,rgba(226,197,138,.08),rgba(8,14,26,.72) 70%);clip-path:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%)}
 #camPad::before{content:"";position:absolute;inset:16%;border-radius:50%;border:1px dashed rgba(226,197,138,.28)}
@@ -409,7 +409,7 @@ body.inmenu #rtip{display:none}
    Bottom left: the altitude panel. The panels lose the corner brackets for the menu's cut-corner plate; a heading is a strip
    (blue line on top, the right end slanted). Sizes 仮 */
 #tl{gap:0}
-#tlBtns{margin-bottom:7px}
+#tlBtns{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-bottom:7px}
 #hudTabs{display:flex;gap:2px}
 #hudTabs button{font-family:var(--f-ui);font-size:11px;white-space:nowrap;cursor:pointer;border:0;color:var(--ink-dim);padding:5px 18px 4px 12px;
   background:rgba(8,14,26,.55);border-bottom:2px solid rgba(127,200,255,.25);clip-path:polygon(0 0,calc(100% - 12px) 0,100% 100%,0 100%)}
@@ -424,8 +424,8 @@ body.inmenu #rtip{display:none}
 #brief{padding:8px 14px 10px}
 #goal::before,#brief::before,#talk::before,#clock::before{display:none}
 #goal,#brief{clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%)}
-#goal:not(.shut):has(+#brief:not(.shut)){clip-path:none}
-#goal:not(.shut)+#brief{border-top:1px solid rgba(127,200,255,.18)}
+#goal:not(.shut):not(.gmap):has(+#brief:not(.shut)){clip-path:none}
+#goal:not(.shut):not(.gmap)+#brief{border-top:1px solid rgba(127,200,255,.18)}
 #goal.shut,#brief.shut{display:none}
 #hudTabs button.new{color:var(--brass)}
 #brief .t{font-size:11px}
@@ -702,29 +702,80 @@ body.noui .ground-range-label,body.noui .ground-road-label,body.nolabels .ground
 #groundAirPatrolControls{font-size:10px;color:var(--ink)}
 #groundCommandBar #groundAirPatrol,#groundCommandBar #groundAirPatrolReturn{font:11px var(--f-ui)}
 
-/* 兵力の欄（見本3、ユーザー承認 2026-12-08）。groundForces のある作戦だけ（body.hasStr） */
-#str{margin:8px 0 0;padding:8px 0 0;border-top:1px solid var(--line);display:none;grid-template-columns:1fr 1fr;font-size:11.5px;max-height:none;overflow:visible}
-body.hasStr #brief.open #str{display:grid}
-body.hasStr #brief.open #bp,body.hasStr #brief.open #log{display:none!important}
-#str .sd{display:flex;flex-direction:column;gap:6px;padding:0 9px}
-#str .sd+.sd{border-left:1px dotted var(--line)}
-#str .sh{font-weight:700;font-size:11.5px;padding-bottom:5px;border-bottom:1px solid var(--line)}
-#str .ea .sh{color:var(--ally)} #str .en .sh{color:var(--red)}
-#str .tot{font-family:var(--f-num);font-size:13px;color:var(--ink);font-variant-numeric:tabular-nums;display:block;margin-top:2px}
-#str .r{display:grid;gap:1px;cursor:pointer;border-radius:2px}
-#str .ea .r.sel{outline:1px solid var(--ally);outline-offset:2px;background:rgba(143,232,192,.08)}
-#str .en .r.sel{outline:1px solid var(--red);outline-offset:2px;background:rgba(255,106,69,.08)}
-#str .r.sel.pk-on{outline-color:#f2b84b;background:rgba(242,184,75,.08)}
-#str .pk{display:inline-block;margin-left:5px;padding:0 4px;font-size:9.5px;font-weight:700;color:#1a1206;background:#f2b84b;border-radius:2px;vertical-align:1px}
-#str .rt{display:inline-block;margin-left:5px;padding:0 4px;font-size:9.5px;font-weight:700;color:#14181d;background:#9aa3ad;border-radius:2px;vertical-align:1px}
-#str .unk{font-size:10px;color:var(--ink-dim);margin-top:1px}
-#str .n{font-weight:700;line-height:1.3}
-#str .e{font-family:var(--f-num);font-size:9.5px;color:var(--ink-dim);margin-right:4px;letter-spacing:-.05em}
-#str .v{font-family:var(--f-num);font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--ink)}
-#str .v small{font-size:10px;color:var(--ink-dim)}
-#str .bar{height:3px;background:rgba(255,255,255,.12);position:relative;margin-top:1px}
-#str .bar i{position:absolute;inset:0 auto 0 0}
-#str .ea .n{color:var(--ally)} #str .en .n{color:var(--red)} #str .ea .bar i{background:var(--ally)} #str .en .bar i{background:var(--red)}
+/* 兵力の欄（上部中央：背景なしの横長ゲージ＋中央時計＋左右半幅ドロップダウン。groundForces のある作戦だけ body.hasStr） */
+#str{display:none}
+#topBattleBar{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:560px;box-sizing:border-box;display:grid;gap:4px;justify-items:center;pointer-events:none;z-index:6}
+#topBattleBar[hidden],body.noui #topBattleBar,body.inmenu #topBattleBar,body.incut #topBattleBar{display:none!important}
+#topBattleBar .tb-bar-row{width:100%;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;background:none;border:0;padding:0;box-sizing:border-box;backdrop-filter:none;clip-path:none;pointer-events:auto}
+#topBattleBar .tb-bar-row[hidden]{display:none!important}
+#topBattleBar .tb-side{display:grid;align-items:center;gap:8px;border:0;background:transparent;padding:0 2px;cursor:pointer;color:var(--ink);font-family:var(--f-ui);transition:filter .15s}
+#topBattleBar .tb-side.ea{grid-template-columns:72px 1fr;text-align:left}
+#topBattleBar .tb-side.en{grid-template-columns:1fr 72px;text-align:right}
+#topBattleBar .tb-meta{display:flex;flex-direction:column;gap:1px}
+#topBattleBar .tb-side.ea .tb-meta{align-items:flex-start}
+#topBattleBar .tb-side.en .tb-meta{align-items:flex-end}
+#topBattleBar .tb-tag{display:inline-flex;align-items:center;line-height:1}
+#topBattleBar .tb-tag .row{display:inline-flex;align-items:center;gap:3px;font-size:9px;font-weight:700;line-height:1;white-space:nowrap;text-shadow:0 1px 4px rgba(0,0,0,.95),0 0 8px rgba(0,0,0,.75)}
+#topBattleBar .tb-tag svg{width:11px;height:11px;display:block}
+#topBattleBar .tb-side:hover,#topBattleBar .tb-side[aria-expanded="true"]{filter:brightness(1.22)}
+#topBattleBar .tb-side.en:hover,#topBattleBar .tb-side.en[aria-expanded="true"]{filter:brightness(1.22)}
+#topBattleBar .tb-side:focus-visible{outline:1px solid var(--brass);outline-offset:2px}
+#topBattleBar .tb-num{font-family:var(--f-num);font-weight:700;font-size:12px;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap;text-shadow:0 1px 4px rgba(0,0,0,.95),0 0 8px rgba(0,0,0,.75)}
+#topBattleBar .tb-side.ea .tb-num{color:var(--blue)}
+#topBattleBar .tb-side.en .tb-num{color:var(--red)}
+#topBattleBar .tb-track{display:flex;height:4px;background:rgba(8,14,26,.48);box-shadow:0 0 0 1px rgba(255,255,255,.15),0 1px 3px rgba(0,0,0,.65);overflow:hidden}
+#topBattleBar .tb-side.ea .tb-track{justify-content:flex-end}
+#topBattleBar .tb-side.en .tb-track{justify-content:flex-start}
+#topBattleBar .tb-track i{display:block;height:100%;width:100%;transition:width .25s ease-out}
+#topBattleBar .tb-side.ea .tb-track i{background:var(--blue)}
+#topBattleBar .tb-side.en .tb-track i{background:var(--red)}
+#topBattleBar .tb-clock{display:flex;align-items:center;justify-content:center;padding:0 8px;border:0;min-width:82px}
+#topBattleBar .tb-clock #clock{padding:0;margin:0;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-shadow:none}
+#topBattleBar .tb-clock #clock .eye,#topBattleBar .tb-clock #clock .date,#topBattleBar .tb-clock #clock .phase{display:none}
+#topBattleBar .tb-clock #clock .time{font-family:var(--f-num);font-weight:700;font-size:17px;line-height:1;color:var(--brass);font-variant-numeric:tabular-nums;letter-spacing:.18em;text-shadow:0 1px 5px rgba(0,0,0,.95),0 0 10px rgba(0,0,0,.75)}
+#topBattleBar .tb-clock #clock .time .dg{width:.76em}
+#topBattleBar .tb-sites{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px;pointer-events:auto}
+#topBattleBar .tb-sites:empty{display:none}
+#topBattleBar .tb-site{display:inline-flex;align-items:center;justify-content:center;width:22px;height:19px;padding:0;border:1px solid rgba(7,20,28,.85);background:#aab4c0;color:var(--void);font-family:var(--f-num);font-weight:700;font-size:11px;line-height:1;cursor:pointer;clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%);transition:transform .12s,filter .12s}
+#topBattleBar .tb-site:hover{filter:brightness(1.16);transform:translateY(-1px)}
+#topBattleBar .tb-site.b{background:var(--blue)}
+#topBattleBar .tb-site.r{background:#ff6a45}
+#topBattleBar .tb-site.n{background:#aab4c0}
+#topBattleBar .tb-site.key{box-shadow:0 0 0 1.5px var(--brass)}
+/* バーの左右に開く半幅・高透過パネル（縦最大5件・超過時は外側へ列追加） */
+#topBattleBar .tb-drop{position:absolute;top:0;width:max-content;box-sizing:border-box;background:rgba(8,14,26,.48);border:1px solid rgba(127,200,255,.20);padding:6px 8px;backdrop-filter:blur(4px);clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%);pointer-events:auto}
+#topBattleBar .tb-drop[hidden]{display:none!important}
+#topBattleBar .tb-drop.ea{right:calc(100% + 8px);left:auto;border-top:2px solid var(--blue)}
+#topBattleBar .tb-drop.en{left:calc(100% + 8px);right:auto;border-top:2px solid var(--red)}
+#topBattleBar .sd{display:flex;flex-direction:column;gap:5px;font-size:10.5px}
+#topBattleBar .sh{font-weight:700;font-size:10px;padding-bottom:3px;border-bottom:1px solid rgba(127,200,255,.22);display:flex;justify-content:space-between;align-items:baseline;gap:6px;white-space:nowrap}
+#topBattleBar .ea .sh{color:var(--blue)}
+#topBattleBar .en .sh{color:var(--red)}
+#topBattleBar .tot{font-family:var(--f-num);font-size:10.5px;color:var(--ink);font-variant-numeric:tabular-nums}
+#topBattleBar .tb-cols{display:flex;gap:8px;align-items:flex-start}
+#topBattleBar .ea .tb-cols{flex-direction:row-reverse}
+#topBattleBar .en .tb-cols{flex-direction:row}
+#topBattleBar .tb-col{display:flex;flex-direction:column;gap:4px;width:108px;flex:none}
+#topBattleBar .r{display:grid;gap:1px;cursor:pointer;border-radius:2px;padding:1px 2px}
+#topBattleBar .ea .r:hover{background:rgba(127,200,255,.10)}
+#topBattleBar .en .r:hover{background:rgba(255,106,69,.10)}
+#topBattleBar .ea .r.sel{outline:1px solid var(--ally);outline-offset:1px;background:rgba(143,232,192,.12)}
+#topBattleBar .en .r.sel{outline:1px solid var(--red);outline-offset:1px;background:rgba(255,106,69,.12)}
+#topBattleBar .r.sel.pk-on{outline-color:#f2b84b;background:rgba(242,184,75,.12)}
+#topBattleBar .pk{display:inline-block;margin-left:3px;padding:0 3px;font-size:8.5px;font-weight:700;color:#1a1206;background:#f2b84b;border-radius:2px;vertical-align:1px}
+#topBattleBar .rt{display:inline-block;margin-left:3px;padding:0 3px;font-size:8.5px;font-weight:700;color:#14181d;background:#9aa3ad;border-radius:2px;vertical-align:1px}
+#topBattleBar .unk{font-size:9px;color:var(--ink-dim)}
+#topBattleBar .n{font-weight:700;line-height:1.25;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#topBattleBar .e{font-family:var(--f-num);font-size:8.5px;color:var(--ink-dim);margin-right:3px;letter-spacing:-.05em}
+#topBattleBar .v{font-family:var(--f-num);font-variant-numeric:tabular-nums;font-size:10.5px;color:var(--ink);white-space:nowrap}
+#topBattleBar .v small{font-size:9px;color:var(--ink-dim)}
+#topBattleBar .bar{height:3px;background:rgba(255,255,255,.14);position:relative;margin-top:1px}
+#topBattleBar .bar i{position:absolute;inset:0 auto 0 0}
+#topBattleBar .ea .n{color:var(--ally)}
+#topBattleBar .en .n{color:var(--red)}
+#topBattleBar .ea .bar i{background:var(--blue)}
+#topBattleBar .en .bar i{background:var(--red)}
+#topBattleBar .tb-empty{font-size:10px;color:var(--ink-dim);padding:2px 0;width:116px}
 #groundForceMap{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
 #groundForceMap[hidden],body.noui #groundForceMap,body.inmenu #groundForceMap,body.incut #groundForceMap{display:none}
 #groundForceMap .gf-seen{font:600 10px var(--f-num);text-anchor:middle;paint-order:stroke;stroke:#080e1a;stroke-width:3;opacity:.85}
@@ -742,52 +793,58 @@ body.hasStr #brief.open #bp,body.hasStr #brief.open #log{display:none!important}
 #groundFlash .gf-go{font-family:var(--f-ui);font-size:13px;background:#ff4a3a;color:#120606;border:0;padding:5px 14px;cursor:pointer;letter-spacing:.06em}
 body.inmenu #groundFlash{display:none!important}
 
-/* ---------- 地上戦の画面の組み替え（ユーザー決定 2026-12-10、見本 hudmock v2。battle/ground-mission.js） ---------- */
-/* 左上の任務欄: 右上の時計と同じ板（角を切る・斜体の英字の見出し・斜めのボタン） */
-#goal.gmap{width:300px;display:block;border:0;opacity:1;padding:10px 12px;background:rgba(8,14,26,.72);
-  clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%)}
+/* ---------- 地上戦の画面の組み替え（左下統合パネル：任務＋ミニマップ＋表示／重ねる／速度／視点、左上作戦概要非表示、右上圧縮） ---------- */
+body.ground-mode #hudTabs,body.ground-mode #brief{display:none!important}
+body.ground-mode #legend{width:auto}
+body.ground-mode #legend .lplate,body.ground-mode #legend .lgs{display:none!important}
+body.ground-mode #legend .lunder{flex-direction:column;align-items:flex-end;gap:4px}
+body.ground-mode #legend #view{width:auto}
+body.ground-mode #legend .lgs{padding:2px 8px;gap:10px}
+#goal.gmap{position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));top:auto;width:268px;min-width:268px;max-width:268px;box-sizing:border-box;display:block;border:0;opacity:1;padding:9px 12px 10px;background:rgba(8,14,26,.78);backdrop-filter:blur(6px);z-index:5;
+  clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
 #goal.gmap>:not(#goalMap):not(#training){display:none!important}
-/* 任務のタブでたたむと、地図つきの任務の欄も消す（ユーザー指示 2026-12-13「任務タブを押したらミニマップがある方を折りたたむ」） */
-#goal.gmap.shut{display:none}
+#goal.gmap.shut{display:block}
 #goalMap[hidden]{display:none}
-#goalMap .gm-top{display:grid;grid-template-columns:1fr auto;align-items:end;gap:8px;border-bottom:1px solid rgba(127,200,255,.18);padding-bottom:7px;cursor:pointer}
+#goalMap .gm-top{display:grid;grid-template-columns:1fr auto auto;align-items:end;gap:5px;border-bottom:1px solid rgba(127,200,255,.18);padding-bottom:6px;cursor:pointer}
 #goalMap .gm-top .eye{color:var(--brass)}
-#goalMap .gm-top b{display:block;font-size:13px;line-height:1.4;color:var(--ink);margin-top:3px;letter-spacing:.02em}
+#goalMap .gm-top b{display:block;font-size:11px;line-height:1.35;color:var(--ink);margin-top:2px;letter-spacing:0;text-wrap:balance;word-break:keep-all}
 #goalMap .gm-rem{text-align:right;line-height:1}
 #goalMap .gm-rem[hidden]{display:none}
-#goalMap .gm-rem .eye{color:var(--ink-dim);font-size:9.5px}
-#goalMap .gm-rem .n{font-family:var(--f-num);font-weight:600;font-size:24px;color:var(--brass);font-variant-numeric:tabular-nums}
-#goalMap .gm-rem small{display:block;font-size:10px;color:var(--ink-dim);margin-top:2px;white-space:nowrap}
-#goalMap .gm-mid{display:grid;grid-template-columns:160px 1fr;gap:8px;margin-top:8px}
-#goalMap #groundTerrainMapWrap{width:160px;border:0;outline:1px solid rgba(127,200,255,.18)}
-#goalMap .gm-sites{display:grid;align-content:start;font-size:10.5px;color:var(--ink-dim)}
-#goalMap .gm-sites div{display:flex;align-items:center;gap:6px;white-space:nowrap;height:15px;overflow:hidden}
-#goalMap .gm-sites i{flex:none;font-style:normal;font-family:var(--f-num);font-weight:700;font-size:10px;width:14px;height:13px;line-height:13px;text-align:center;color:var(--void);background:#aab4c0;clip-path:polygon(3px 0,100% 0,calc(100% - 3px) 100%,0 100%)}
-#goalMap .gm-sites i.b{background:var(--blue)} #goalMap .gm-sites i.r{background:#ff6a45}
-#goalMap .gm-sites div.key{color:var(--brass);font-weight:600}
-#goalMap .gm-sites span{overflow:hidden;text-overflow:ellipsis;min-width:0}
-#goalMap .gm-bot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}
-#goalMap .gm-bot small{font-size:10.5px;color:var(--ink-dim);line-height:1.35}
-#goalMap .gm-bot button{flex:none;border:0;padding:3px 12px;font:11px var(--f-ui);background:rgba(127,200,255,.08);color:var(--ink);clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%);cursor:pointer}
-#goalMap .gm-bot button:hover{background:rgba(127,200,255,.2)}
-#goal.gmap.fold .gm-mid,#goal.gmap.fold .gm-bot{display:none}
+#goalMap .gm-rem .eye{color:var(--ink-dim);font-size:9px}
+#goalMap .gm-rem .n{font-family:var(--f-num);font-weight:600;font-size:19px;color:var(--brass);font-variant-numeric:tabular-nums}
+#goalMap .gm-rem small{display:block;font-size:9.5px;color:var(--ink-dim);margin-top:2px;white-space:nowrap}
+#goalMap .gm-chev{align-self:start;font-size:11px;color:var(--ink-dim);line-height:1;padding-top:1px}
+#goalMap .gm-body{display:grid;gap:7px;margin-top:7px}
+#goalMap .gm-mid{display:grid;grid-template-columns:1fr;gap:0;margin-top:0}
+#goalMap #groundTerrainMapWrap{width:244px;border:0;outline:1px solid rgba(127,200,255,.18)}
+#goalMap .gm-sites{display:none!important}
+#gmLayersSlot{border-top:1px solid rgba(127,200,255,.16);padding-top:6px}
+#gmLayersSlot:empty{display:none}
+#gmLayersSlot #groundAlt{display:grid;gap:5px;line-height:1.2}
+#gmLayersSlot #groundAlt .gm-cap{display:none}
+#gmLayersSlot #groundAlt .gm-row,#gmControlsSlot .gm-row{display:grid;grid-template-columns:36px 1fr;align-items:center;gap:4px}
+#gmLayersSlot #groundAlt .gm-row>span,#gmControlsSlot .gm-row>span{font-size:10.5px;color:var(--ink-dim);white-space:nowrap}
+#gmLayersSlot #groundAlt .band-buttons{display:flex;gap:3px;margin:0}
+#gmLayersSlot #groundAlt .band-buttons button{flex:1;min-width:0;width:auto;height:24px;padding:1px 3px;border:0;font:11px var(--f-ui);white-space:nowrap;background:rgba(127,200,255,.08);color:var(--ink-dim);cursor:pointer;clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%)}
+#gmLayersSlot #groundAlt .band-buttons button[aria-pressed="true"]{color:var(--void);background:var(--blue);font-weight:700}
+#gmLayersSlot #groundAlt .gm-layers button[aria-pressed="true"]{background:var(--brass)}
+#gmControlsSlot{display:grid;gap:5px;border-top:1px solid rgba(127,200,255,.14);padding-top:6px}
+#gmControlsSlot[hidden]{display:none!important}
+#gmControlsSlot #speed,#gmControlsSlot #camView{display:flex;gap:3px;margin:0}
+#gmControlsSlot #speed button,#gmControlsSlot #camView button{flex:1;min-width:0;height:24px;padding:1px 2px;border:0;font-size:10.5px;white-space:nowrap;background:rgba(127,200,255,.08);color:var(--ink-dim);cursor:pointer;clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%)}
+#gmControlsSlot #speed button[aria-pressed="true"]{background:var(--brass);color:var(--void);font-weight:700}
+#gmControlsSlot #camView button[aria-pressed="true"]{background:var(--blue);color:var(--void);font-weight:700}
+#goalMap .gm-bot{display:none!important}
+#goal.gmap.fold .gm-body{display:none}
 #goal.gmap.fold .gm-top{border-bottom:0;padding-bottom:0}
-/* 地図にカーソルを載せたときの地点情報 */
-#groundPointInfo{position:fixed;left:324px;top:150px;width:214px;padding:8px 10px;background:rgba(8,14,26,.84);z-index:9;pointer-events:none;clip-path:polygon(8px 0,100% 0,100% 100%,0 100%,0 8px)}
+#goal.gmap.fold .gm-chev{transform:rotate(-90deg)}
+/* 地図にカーソルを載せたときの地点情報（左下パネルの右横に出す） */
+#groundPointInfo{position:fixed;left:294px;bottom:calc(16px + env(safe-area-inset-bottom,0px));top:auto;width:214px;padding:8px 10px;background:rgba(8,14,26,.88);z-index:9;pointer-events:none;clip-path:polygon(8px 0,100% 0,100% 100%,0 100%,0 8px)}
 #groundPointInfo[hidden]{display:none}
 #groundPointInfo .eye{color:var(--brass)}
 #groundPointInfo .gt-info{margin-top:4px;background:transparent;border:0;padding:0;min-height:0}
-/* 左下の「MAP マップ」: 高さ 104（行の上下に隙間、ユーザー指示 2026-12-10）。ボタンは命令の帯と同じ 48×25（ユーザー指示 2026-12-10） */
-#alt.ground-alt{width:268px;height:104px;padding:9px 12px;gap:0;align-content:center;clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
-#alt.ground-alt>.cap,#alt.ground-alt #groundAltTabs,#alt.ground-alt #stance,#alt.ground-alt #groundTerrainTab{display:none!important}
-#groundAlt.ground-map-tab,#alt.ground-alt #groundAlt{display:grid;grid-template-rows:auto 1fr 1fr;row-gap:6px;align-items:center;height:100%;line-height:1.2}
-#alt.ground-alt #groundAlt[hidden]{display:none}
-#groundAlt .gm-row{display:grid;grid-template-columns:40px auto;align-items:center}
-#groundAlt .gm-row>span{font-size:10.5px;color:var(--ink-dim)}
-#groundAlt .band-buttons{display:flex;gap:4px;margin:0}
-#groundAlt .band-buttons button{flex:none;width:48px;height:25px;padding:1px 4px;font:11px var(--f-ui);white-space:nowrap;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}
-#groundAlt .band-buttons button[aria-pressed="true"]{color:var(--void);background:var(--blue);font-weight:700}
-#groundAlt .gm-layers button[aria-pressed="true"]{background:var(--brass)}
+/* 地上戦では #groundAlt を #goalMap に統合するため、元の #alt.ground-alt 外枠は隠す（宇宙戦の #alt は維持） */
+#alt.ground-alt{display:none!important}
 /* 選んだ隊の状態（前は左下のパネル）: 命令の帯の上に小さく */
 #groundStatus{left:50%;bottom:calc(24px + 66px);transform:translateX(-50%);max-width:min(560px,calc(100vw - 520px));padding:3px 10px;background:rgba(8,14,26,.6);font-size:10.5px;line-height:1.5;color:var(--ink-dim);display:flex;flex-wrap:wrap;gap:0 12px;pointer-events:auto}
 #groundStatus[hidden]{display:none}

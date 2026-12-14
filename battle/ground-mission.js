@@ -30,8 +30,10 @@ function groundMissionKeys(){
 }
 function groundMissionUpdate(){
   const box=document.getElementById('goalMap'),goal=document.getElementById('goal');
+  const topBar=document.getElementById('topBattleBar'),tbSites=document.getElementById('tbSites');
   const on=!!op.ground&&!op.groundDrill&&!over;
   box.hidden=!on;goal.classList.toggle('gmap',on);
+  if(topBar)topBar.hidden=!on;
   if(!on)return;
   const {holds,sites}=groundMissionKeys(),S=groundScriptState;
   const short=S?.goalShort||op.groundScript?.goalShort||S?.objective||op.win?.text||'';
@@ -48,7 +50,14 @@ function groundMissionUpdate(){
     list._key=key;
     list.innerHTML=groundSites.map(s=>`<div class="${sites.has(s.id)?'key':''}"><i class="${s.owner===0?'b':s.owner===1?'r':'n'}">${s.id}</i><span>${s.name}</span></div>`).join('');
   }
-  document.getElementById('gmBrief').hidden=!op.briefing||!window.WOS_MENU?.showBattleBriefing;
+  if(tbSites&&tbSites._key!==key){
+    tbSites._key=key;
+    tbSites.innerHTML=groundSites.map(s=>`<button type="button" class="tb-site ${s.owner===0?'b':s.owner===1?'r':'n'}${sites.has(s.id)?' key':''}" data-site="${s.id}" title="${s.id} ${s.name}">${s.id}</button>`).join('');
+  }
+  const hasBrief=!!(op.briefing&&window.WOS_MENU?.showBattleBriefing);
+  document.getElementById('gmBrief').hidden=!hasBrief;
+  const tlBrief=document.getElementById('tlBriefBtn');
+  if(tlBrief)tlBrief.hidden=!hasBrief;
 }
 // 地図の上の拠点（四角に文字、色は陣営）と前線指揮所マーカー、引いた線
 function groundMissionMapDraw(ctx,toX,toY,dpr){
@@ -96,8 +105,18 @@ function groundMissionMapDraw(ctx,toX,toY,dpr){
   }
 }
 document.getElementById('gmBrief').addEventListener('click',e=>{e.stopPropagation();groundMissionBriefing();});
-// 地図や一覧をさわっても任務欄はたたまない（たたむのは目標の行）
+document.getElementById('tlBriefBtn')?.addEventListener('click',e=>{e.stopPropagation();groundMissionBriefing();});
+// 地図やレイヤー操作をさわっても任務欄はたたまない（たたむのは目標の行）
 document.getElementById('goalMap').addEventListener('click',e=>{if(!e.target.closest('.gm-top'))e.stopPropagation();});
+// 上部中央の拠点アイコンをクリックすると、その拠点へ視点を移す
+document.getElementById('tbSites')?.addEventListener('click',e=>{
+  const btn=e.target.closest('.tb-site[data-site]');
+  if(!btn||typeof groundSites==='undefined')return;
+  const s=groundSites.find(x=>x.id===btn.dataset.site);
+  if(s?.pos&&typeof flyTo==='function'&&typeof camera!=='undefined'&&typeof controls!=='undefined'){
+    flyTo(s.pos,camera.position.clone().sub(controls.target));
+  }
+});
 // 作戦説明を戦闘中に開く（止まる）。作戦中の命令の枚が出たあとなら、その段も最後に並べる
 function groundMissionBriefing(){
   if(!op.briefing||!window.WOS_MENU?.showBattleBriefing||menuOpen||over)return;
@@ -113,7 +132,12 @@ function groundPointInfoShow(on,ev){
   if(!box||!info)return;
   if(info.parentElement!==box)box.appendChild(info);
   box.hidden=!on;
-  if(on&&ev){const r=document.getElementById('goal').getBoundingClientRect();box.style.left=Math.round(r.right+8)+'px';box.style.top=Math.round(Math.max(r.top,ev.clientY-30))+'px';}
+  if(on&&ev){
+    const r=document.getElementById('goal').getBoundingClientRect();
+    box.style.left=Math.round(r.right+10)+'px';
+    box.style.top='auto';
+    box.style.bottom=Math.max(16,Math.round(window.innerHeight-r.bottom))+'px';
+  }
 }
 
 /* ---------- 命令の帯の「自動／命令」と「高度」（今の状態だけを出し、押すと入れ替わる） ---------- */
@@ -217,4 +241,9 @@ function groundMissionReset(){
   for(const k of Object.keys(groundLayers))groundLayers[k]=k==='clouds'?(window.WOS_OPT?.clouds==='on'):k!=='supply';
   document.querySelectorAll('#groundLayers button').forEach(b=>b.setAttribute('aria-pressed',String(!!groundLayers[b.dataset.layer])));
   groundPointInfoShow(false);
+  ['tbListEa','tbListEn'].forEach(id=>{const el=document.getElementById(id);if(el)el.hidden=true;});
+  ['tbSideEa','tbSideEn'].forEach(id=>{const el=document.getElementById(id);if(el)el.setAttribute('aria-expanded','false');});
+  const goal=document.getElementById('goal');
+  if(goal)goal.classList.remove('fold');
+  if(typeof groundStrengthUpdate==='function')setTimeout(groundStrengthUpdate,0);
 }

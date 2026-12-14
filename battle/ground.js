@@ -409,8 +409,43 @@ function groundConfigure(active){
   if(typeof fleets!=='undefined')for(const f of fleets||[])if(groundFlyingAircraft(f)){groundBombCancel(f);f.groundFlightVelocity=null;f.groundAirBoundary=null;f.groundAirSquad=null;f.groundBodyGeometry=null;}
   groundView='all'; groundVisuals=null; groundGrids={}; groundSightReset();
   groundSites.forEach(s=>s.el.remove()); groundSites=[]; groundTerritory=null;
+  document.body.classList.toggle('ground-mode',!!active);
   document.getElementById('alt').classList.toggle('ground-alt',active);
-  document.getElementById('groundAlt').hidden=!active;
+  const gAlt=document.getElementById('groundAlt'), gmSlot=document.getElementById('gmLayersSlot'), altEl=document.getElementById('alt');
+  if(gAlt){
+    if(active&&gmSlot&&gAlt.parentElement!==gmSlot) gmSlot.appendChild(gAlt);
+    else if(!active&&altEl&&gAlt.parentElement!==altEl) altEl.insertBefore(gAlt,document.getElementById('groundTerrainTab'));
+    gAlt.hidden=!active;
+  }
+  const clockEl=document.getElementById('clock'), speedEl=document.getElementById('speed'), camViewEl=document.getElementById('camView');
+  const tbClock=document.getElementById('tbClockSlot'), gmSpeed=document.getElementById('gmSpeedRow'), gmView=document.getElementById('gmViewRow'), gmCtrl=document.getElementById('gmControlsSlot');
+  const lplate=document.querySelector('#legend .lplate'), lgs=document.querySelector('#legend .lgs');
+  const lgEa=document.querySelector('.row.t0'), lgEn=document.querySelector('.row.t1');
+  const tbTagEa=document.getElementById('tbTagEa'), tbTagEn=document.getElementById('tbTagEn');
+  if(active){
+    if(clockEl&&tbClock&&clockEl.parentElement!==tbClock) tbClock.appendChild(clockEl);
+    if(speedEl&&gmSpeed&&speedEl.parentElement!==gmSpeed) gmSpeed.appendChild(speedEl);
+    if(camViewEl&&gmView&&camViewEl.parentElement!==gmView) gmView.appendChild(camViewEl);
+    if(lgEa&&tbTagEa&&lgEa.parentElement!==tbTagEa) tbTagEa.appendChild(lgEa);
+    if(lgEn&&tbTagEn&&lgEn.parentElement!==tbTagEn) tbTagEn.appendChild(lgEn);
+    if(gmCtrl) gmCtrl.hidden=false;
+  }else{
+    if(lplate){
+      const eyes=lplate.querySelectorAll(':scope > .eye');
+      if(clockEl&&clockEl.parentElement!==lplate) lplate.insertBefore(clockEl,lplate.firstChild);
+      if(speedEl&&speedEl.parentElement!==lplate) lplate.insertBefore(speedEl,eyes[1]||null);
+      if(camViewEl&&camViewEl.parentElement!==lplate) lplate.appendChild(camViewEl);
+    }
+    if(lgs){
+      if(lgEa&&lgEa.parentElement!==lgs) lgs.appendChild(lgEa);
+      if(lgEn&&lgEn.parentElement!==lgs) lgs.appendChild(lgEn);
+    }
+    if(gmCtrl) gmCtrl.hidden=true;
+    const tlBrief=document.getElementById('tlBriefBtn');
+    if(tlBrief) tlBrief.hidden=true;
+  }
+  const topBar=document.getElementById('topBattleBar');
+  if(topBar&&!active){ topBar.hidden=true; }
   document.getElementById('groundStatus').hidden=!active;
   if(typeof groundMissionReset==='function')groundMissionReset();
   if(typeof groundMapConfigure==='function')groundMapConfigure(active);
@@ -3441,7 +3476,7 @@ function groundCaptureInit(){
     const site=d.sites.find(s=>s.id===spec.site), el=document.createElement('div');
     el.className='ground-site'; el.dataset.site=site.id;
     el.innerHTML='<b></b><small></small><span class="capture-track"><i></i><i></i></span>';
-    el.querySelector('b').textContent=site.name; labelsEl.appendChild(el);
+    el.querySelector('b').textContent=`${site.id} ${site.name}`; labelsEl.appendChild(el);
     return {...site,owner:spec.owner,contested:false,pos:groundPoint(site.x,site.y),captureRadius:(spec.radiusKm??rules.radiusKm)*GROUND_SCALE,captureSec:spec.captureSec??rules.seconds,progress:[0,0],el};
   });
   // 多角形の拠点は占拠と陣地の境界を共有。円の拠点は従来の占拠半径を使う。
