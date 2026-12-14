@@ -13,14 +13,14 @@
 <div id="groundEditPick" hidden role="menu" aria-label="進撃経路の編集"></div>
 
 <div id="tl" class="hud">
-  <div id="tlBtns"><button id="pmBtn" title="メニュー（Escキー）：続ける・やり直す・やめる・操作の一覧"><i>MENU</i>メニュー Esc</button></div>
+  <div id="tlBtns"><button id="pmBtn" title="メニュー（Escキー）：続ける・やり直す・やめる・操作の一覧"><i>MENU</i>メニュー Esc</button><button id="tlBriefBtn" type="button" hidden title="作戦説明を開く">作戦説明</button></div>
   <div id="hudTabs" role="group" aria-label="任務と作戦概要（押すと開く・たたむ）"><button data-tab="goal" aria-expanded="true"><i>MISSION</i>任務</button><button data-tab="brief" aria-expanded="true"><i>BRIEF</i>作戦概要</button></div>
-  <div id="goal" title="クリックでたたむ"><div id="training" hidden></div><div class="gt">任務</div><b id="goalText"></b><div class="gauge"><i id="goalBar"></i></div><div class="gl" id="goalLabel"></div><div class="gx" id="goalGates" hidden></div><div class="gs" id="goalSub"></div><div id="goalMap" hidden><div class="gm-top"><div><span class="eye">OBJECTIVE<span>目標</span></span><b id="gmGoal"></b></div><div class="gm-rem"><span class="eye">REMAIN</span><div class="n" id="gmRemain"></div><small id="gmUntil"></small></div></div><div class="gm-mid">
+  <div id="goal" title="クリックでたたむ"><div id="training" hidden></div><div class="gt">任務</div><b id="goalText"></b><div class="gauge"><i id="goalBar"></i></div><div class="gl" id="goalLabel"></div><div class="gx" id="goalGates" hidden></div><div class="gs" id="goalSub"></div><div id="goalMap" hidden><div class="gm-top" title="クリックで開閉"><div><span class="eye">OBJECTIVE<span>目標</span></span><b id="gmGoal"></b></div><div class="gm-rem"><span class="eye">REMAIN</span><div class="n" id="gmRemain"></div><small id="gmUntil"></small></div><span class="gm-chev" aria-hidden="true">▾</span></div><div class="gm-body"><div class="gm-mid">
     <div id="groundTerrainMapWrap">
-      <canvas id="groundTerrainBase" width="210" height="158"></canvas>
-      <canvas id="groundTerrainOverlay" width="210" height="158" aria-label="地形マップ（クリックで視点移動、カーソルで地点情報）"></canvas>
+      <canvas id="groundTerrainBase" width="244" height="184"></canvas>
+      <canvas id="groundTerrainOverlay" width="244" height="184" aria-label="地形マップ（クリックで視点移動、カーソルで地点情報）"></canvas>
     </div>
-<div class="gm-sites" id="gmSites"></div></div><div class="gm-bot"><small id="gmLose"></small><button id="gmBrief" type="button">作戦説明</button></div></div></div>
+<div class="gm-sites" id="gmSites"></div></div><div id="gmLayersSlot"></div><div id="gmControlsSlot" hidden><div class="gm-row" id="gmSpeedRow"><span>速度</span></div><div class="gm-row" id="gmViewRow"><span>視点</span></div></div><div class="gm-bot"><small id="gmLose"></small><button id="gmBrief" type="button">作戦説明</button></div></div></div></div>
   <div id="brief" aria-live="polite">
     <div class="t" id="bt">作戦概要</div>
     <h2 id="bh"></h2>
@@ -59,6 +59,23 @@
       <div class="row t1"><span id="lg1"></span><span style="color:var(--ink)">惑星共和国</span></div>
     </div>
   </div>
+</div>
+
+<div id="topBattleBar" class="hud" hidden aria-label="戦況・兵力と拠点">
+  <div class="tb-bar-row" id="tbBarRow">
+    <button type="button" class="tb-side ea" id="tbSideEa" aria-expanded="false" aria-controls="tbListEa" title="地球連合の兵力内訳を表示">
+      <span class="tb-meta"><span class="tb-tag" id="tbTagEa"></span><span class="tb-num" id="tbNumEa"></span></span>
+      <span class="tb-track"><i id="tbFillEa"></i></span>
+    </button>
+    <div class="tb-clock" id="tbClockSlot"></div>
+    <button type="button" class="tb-side en" id="tbSideEn" aria-expanded="false" aria-controls="tbListEn" title="惑星共和国の兵力内訳を表示">
+      <span class="tb-track"><i id="tbFillEn"></i></span>
+      <span class="tb-meta"><span class="tb-tag" id="tbTagEn"></span><span class="tb-num" id="tbNumEn"></span></span>
+    </button>
+  </div>
+  <div class="tb-sites" id="tbSites" role="group" aria-label="拠点一覧"></div>
+  <div class="tb-drop ea" id="tbListEa" hidden></div>
+  <div class="tb-drop en" id="tbListEn" hidden></div>
 </div>
 
 <div id="deploy" class="hud" hidden><b>配置</b><p>戦区軍を選び、光る範囲の中をクリックすると、そこへ置けます。並べ終えたら作戦を始めます。</p><button id="deployGo">作戦開始</button></div>

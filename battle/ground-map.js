@@ -9,7 +9,7 @@ const GROUND_MAP_COLORS={
 const GROUND_MAP_RGB=Object.fromEntries(Object.entries(GROUND_MAP_COLORS).map(([k,hex])=>[
   k,[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)]
 ]));
-const GROUND_MAP_WIDTH_CSS=160;   // 任務欄の中の地図（2026-12-10。前は左下の地形タブで 210）
+const GROUND_MAP_WIDTH_CSS=244;   // 左下統合パネル内の地形マップ幅
 const GROUND_MAP_INTERVAL_MS=100; // オーバーレイの通常更新間隔（ms、仮）。タブ閉時は描かない。
 
 const groundMapCache=new WeakMap();
