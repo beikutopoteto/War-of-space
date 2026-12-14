@@ -305,6 +305,7 @@ function groundBridgeDropVisual(b){
 function groundBridgeRemove(b){
   if(b.builder&&b.builder.order&&b.builder.order.bridge===b){groundClearOrders(b.builder);b.builder.groundBuilding=false;}
   if(b.complete)groundBridgeRevision++;
+  if(b.opBridge&&b.complete&&typeof groundBoard!=='undefined')groundBoard?.userData.breakBridge(b);
   groundBridgeDropVisual(b);groundBridges=groundBridges.filter(x=>x!==b);
 }
 // 架けている途中の橋に当たるのは台本で架ける橋（scripted）だけ。工兵の命令で架ける橋は今までどおり完成後だけ。
@@ -429,9 +430,7 @@ function groundTransportDraw(){
   }
   for(const b of groundBridges){
     if(!b.visual){
-      // 道路の既存橋と同じ細い明色の桁。建設中はゲージだけ。
-      const deck=new THREE.Mesh(new THREE.BoxBufferGeometry((b.width+2*groundEngineeringRules().bankMarginKm)*GROUND_SCALE,.12,.14*GROUND_SCALE),new THREE.MeshLambertMaterial({color:0xeee7d4,transparent:true,opacity:1}));
-      deck.position.copy(b.pos);deck.position.y+=.2;deck.rotation.y=Math.atan2(b.tx,-b.ty);groundVisuals.add(deck);
+      const deck=groundBoard.userData.makeBridge(b);
       const el=document.createElement('div');el.className='ground-site ground-bridge';el.innerHTML='<b></b><small></small><span class="capture-track"><i></i></span>';labelsEl.appendChild(el);b.visual={deck,el};
     }
     const {deck,el}=b.visual,visible=b.team===0||groundPointSeenBy(0,b.pos),at=proj(b.pos.clone().add(new THREE.Vector3(0,1,0)));

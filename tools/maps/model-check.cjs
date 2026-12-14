@@ -99,7 +99,7 @@ async function shoot(page,out,x,y){
       try{
         if(film) film.visible=false;
         // この1枚だけ後処理（被写界深度）を通さず、描画バッファを直接保存。
-        renderer.render(scene,cam);
+        groundLodRender(scene,cam);
         return renderer.domElement.toDataURL();
       }finally{if(film) film.visible=visible;}
     },{x,y,widthKm,angle});

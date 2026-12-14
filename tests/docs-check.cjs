@@ -31,5 +31,6 @@ for (const f of DOCS) {
     for (const [old, ok] of OLD_NAMES) if (line.includes(old) && !line.includes(ok)) fail(`${f}:${i + 1} に古い名前「${old}」`);
   });
 }
+require('./work-check.cjs')(fail);
 console.log(bad ? `\n${bad} 件の問題があります。` : '\n資料の確認に通りました。');
 process.exit(bad ? 1 : 0);

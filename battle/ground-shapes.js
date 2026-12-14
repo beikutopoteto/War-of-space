@@ -1123,7 +1123,142 @@ function obLotRuin(q,h,lv,r){ const {B,sub,pl}=obQ(q), P=[tone(pl(sub(-.14,1.14,
   return P; }
 /* 目印の建物（超高層・連結超高層・積層都市・双子の塔）の半壊の鍵。町が壊れていれば、これに差し替える */
 const OB_RUINKEY={obSuper:'obSuperRuin',obMega:'obMegaRuin',obArco:'obArcoRuin',obTowerTwin:'obTwinRuin'};
-const obSkirt=w=>[tone(obx(w,.04,w,0,0,0),.5), tone(obBlob(.16,.09,.15,w*.42,.04,-w*.3),.58), tone(obBlob(.14,.08,.16,-w*.4,.04,w*.34),.58)];
+// 連結高層の共通部。破壊時も同じ基壇・階高・柱位置から組む。
+const obGlass=[.32,.47,.53], obBronze=[.78,.64,.43];
+// 破壊後モデル用の煤けた色調（新品の青緑・白のままにせず、一目で被災・崩落と分かる質感にする）。
+const obBurnGlass=[.17,.22,.24], obVoid=[.10,.11,.12], obScorch=[.31,.28,.20];
+// 反復配置する外壁は埋まる面を作らない。obx / barG の非インデックス化済み BoxGeometry は ±X, ±Y, ±Z 順。
+function obFaces(g,faces){
+  const p=g.attributes.position.array,out=[];
+  for(const face of faces)out.push(...p.subarray(face*18,face*18+18));
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(out,3));
+  return geo;
+}
+const obWalls=[0,1,4,5], obTop=[0,1,2,4,5];
+// BoxGeometry の頂点と同じ単精度で半分だけ持ち上げ、下端を厳密に 0 にする。
+const obBase=(w,h,d,x=0,z=0)=>obx(w,Math.fround(h),d,x,0,z);
+const obPodium=(w,d,h,k=1)=>[tone(obFaces(obBase(w-.04,h,d-.04),obWalls),k),tone(obx(w,.03,d,0,h,0),k*.75)];
+const obMast=(x,y,z,h)=>tone(at(new THREE.CylinderGeometry(.007,.026,h,5),x,y+h/2,z),DK);
+const obOct=(rings,x=0,z=0)=>at(loft(rings.map(([y,r])=>[y,r,r]),O8),x,0,z,-Math.PI/2);
+// 崩落瓦礫の山と焦げた基壇周り（すべてベース板へ接地させ、独立部品を作らない）。
+const obSkirt=(w,fall=true)=>[tone(obBase(w,.045,w),.36),
+  ...[[-.36,.15,-.32,.22,.13,.20,.46],[.38,.12,.34,.25,.12,.22,.50],[-.38,.11,.36,.20,.10,.18,.42],
+    [.35,.14,-.35,.22,.13,.20,.48],[0,.10,.44,.24,.09,.17,.44],[-.44,.09,0,.18,.09,.24,.40]].map(
+    ([cx,cy,cz,rx,ry,rz,k])=>tone(obBlob(rx,ry,rz,cx*w,cy,cz*w),k)),
+  ...[-1,1].map(i=>tone(at(box(.42,.08,.18),i*w*.34,.095,i*w*.34,.22,i*.65,.24),.54)),
+  ...(fall?[tone(barG([w*.16,.04,w*.18],[w*.44,.28,w*.38],.22,.22),obBurnGlass),
+    tone(barG([w*.22,.05,w*.20],[w*.46,.34,w*.40],.04,.04),DK)]:[])];
+// ギザギザの崩落断面（黒焦げの吹き抜け、段違いに折れた壁、傾いたコア、曲がった鉄骨と瓦礫）。
+function obBreak(x,y,z,r,h){
+  return [tone(at(obPrism(r*.96,r*.96,.045,O8),x,y-.01,z),obVoid),
+    // 斜めに折れ残った内壁とコア断面
+    tone(barG([x-r*.18,y-.06,z-r*.12],[x-r*.42,y+h*.95,z-r*.28],r*.62,r*.48),.44),
+    tone(barG([x+r*.28,y-.06,z+r*.18],[x+r*.42,y+h*.58,z+r*.32],r*.46,r*.36),.52),
+    tone(barG([x-r*.05,y-.04,z+r*.26],[x+r*.12,y+h*.36,z+r*.44],r*.42,r*.28),.36),
+    // むき出しで曲がった鉄骨3本
+    tone(barG([x+r*.55,y-.05,z-r*.1],[x+r*.92,y+h*.82,z+r*.24],.028,.028),DK),
+    tone(barG([x-r*.52,y-.05,z+r*.2],[x-r*.88,y+h*.68,z+r*.45],.026,.026),DK),
+    tone(barG([x+r*.1,y-.05,z-r*.55],[x-r*.22,y+h*1.08,z-r*.78],.024,.024),DK),
+    // 断面に積もった焦げ瓦礫
+    tone(obBlob(r*.52,r*.34,r*.48,x+r*.22,y+.06,z-r*.18),.38),
+    tone(obBlob(r*.46,r*.28,r*.42,x-r*.28,y+.05,z+r*.26),.48)];
+}
+// 塔の側面に爆撃の黒焦げ貫通痕・欠損を追加する。
+const obScar=(x,y,z,w,h,d)=>[tone(obx(w,h,d,x,y,z),obVoid),
+  tone(obBlob(w*.45,h*.35,d*.45,x,y+.02,z),.32)];
+function obTwins(broken){
+  const gl=broken?obBurnGlass:obGlass, wk=broken?.56:1, rk=broken?.48:.81;
+  const tower=(x,z,h,cut)=>[tone(obOct([[.18,.195],[h,.174]],x,z),gl),
+    ...[-1,1].map(i=>tone(barG([x+i*.168,.18,z],[x+i*.15,h,z],.045,.16),wk)),
+    ...[.69,1.33,1.76].filter(y=>y<h).map(y=>tone(at(obPrism(.2,.2,.045,O8),x,y,z),rk)),
+    ...(cut?obBreak(x,h,z,.19,.44):broken?[
+      tone(at(obPrism(.19,.19,.06,O8),x,h,z),.46),
+      ...obBreak(x,h+.04,z,.15,.26)]:[at(obPrism(.19,.19,.06,O8),x,h,z),
+      tone(obx(.19,.13,.22,x,h+.06,z),.68),obx(.07,.21,.23,x-.1,h+.06,z)])];
+  const end=broken?.01:.26;
+  return [...obPodium(1.02,.82,.15,broken?.58:1),tone(obx(.42,.055,.14,0,.18,.3),wk),
+    ...tower(-.26,.08,broken?1.86:2.07,false),...tower(.26,-.08,broken?.96:1.67,broken),
+    ...[0,.095].map(dy=>tone(barG([-.26,1.34+dy,.08],[end,1.34+dy-(broken?.16:0),-end*.31],.035,.17),wk)),
+    tone(barG([-.26,1.39,.08],[end,1.39-(broken?.16:0),-end*.31],.085,.13),DK),
+    ...(broken?[...obSkirt(1.5,true),
+      // へし折れて垂れ下がった連絡橋の先端と左棟の爆撃痕
+      tone(barG([.01,1.22,0],[.14,.88,-.04],.055,.13),.42),
+      tone(barG([.01,1.25,0],[.18,.96,-.05],.024,.024),DK),
+      ...obScar(-.14,1.26,.14,.16,.28,.16),...obScar(-.32,.82,.12,.14,.22,.14)]:[])];
+}
+function obSpire(broken){
+  const gl=broken?obBurnGlass:obGlass, wk=broken?.55:1, rk=broken?.48:.87;
+  const rings=[[.22,.36],[1.65,.30],[1.76,.274],[broken?1.86:1.97,.26]];
+  if(!broken)rings.push([2.8,.205],[2.91,.17],[3.43,.066]);
+  const parts=[...obPodium(.97,.97,.19,broken?.56:1),tone(obOct(rings),gl)];
+  for(const [y,r] of [[.94,.35],[1.65,.32],[2.8,.22]]){
+    if(broken&&y>1.86)break;
+    parts.push(tone(obOct([[y,r],[y+.05,r],[y+.11,r-.035]]),rk));
+  }
+  for(let i=0;i<4;i++){
+    const a=i*Math.PI/2;
+    parts.push(tone(at(barG([.328,.21,0],[.25,1.76,0],.05,.085),0,0,0,0,a),wk));
+    if(!broken)parts.push(at(barG([.25,1.76,0],[.18,2.86,0],.045,.064),0,0,0,0,a));
+    else parts.push(tone(at(barG([.25,1.76,0],[.31+(i%2)*.06,1.98+i*.11,0],.042,.062),0,0,0,0,a),.44));
+  }
+  return [...parts,...(broken?[...obSkirt(1.5,true),...obBreak(0,1.86,0,.275,.85),
+    // 側面の爆撃貫通痕と崩れ落ちた尖塔の残骸
+    ...obScar(.18,1.16,.18,.22,.38,.22),...obScar(-.22,.64,.16,.20,.30,.20)]:
+    [tone(obOct([[3.26,.12],[3.5,.04]]),.86),obMast(0,3.5,0,.5)])];
+}
+function obArcology(broken){
+  const gl=broken?obBurnGlass:obGlass, wk=broken?.56:1, gr=broken?obScorch:OC.crop;
+  const parts=[tone(obBase(1.01,.14,1.01),broken?.52:1)];
+  for(let i=0;i<(broken?2:4);i++){
+    const w=1-i*.2,y=i*.5,h=i===3?.7:.5;
+    parts.push(tone(obx(w-.1,h-.05,w-.1,0,y+.03,0),gl),
+      tone(obx(w,.07,w,0,y+h-.07,0),wk),tone(obx(w-.024,.035,w-.024,0,y+h,0),gr));
+    for(const side of [-1,1]){
+      parts.push(tone(obx(.18,h,.06,0,y,side*(w/2-.05)),wk));
+      for(const t of [-.26,.19])parts.push(tone(obBlob(.09,.08,.055,w*t,y+h+.052,side*(w/2-.053)),broken?.34:(t<0?OT.broad:OC.crop)));
+    }
+  }
+  for(const x of [-1,1])for(const z of [-1,1]){
+    const snapped=broken&&x*z>0;
+    parts.push(tone(barG([x*.462,.11,z*.462],[x*(snapped?.34:broken?.28:.08),snapped?.76:broken?1.08:2.22,z*(snapped?.34:broken?.28:.08)],.067,.067),wk));
+  }
+  return [...parts,...(broken?[...obSkirt(1.6,true),
+    // 3層目の崩れ残った傾き壁と黒焦げ空洞、2層目テラスへの瓦礫堆積
+    tone(obx(.34,.44,.50,-.14,1.0,0),obBurnGlass),
+    ...obBreak(-.14,1.44,0,.22,.48),
+    ...obScar(.18,.56,.26,.34,.36,.26),...obScar(-.22,.16,.34,.28,.26,.22),
+    tone(obBlob(.24,.18,.26,.18,1.08,.08),.42),tone(obBlob(.18,.12,.20,-.12,1.05,.22),.36)]:
+    [tone(obOct([[2.23,.17],[2.41,.095]]),obGlass),obMast(0,2.41,0,.29)])];
+}
+function obMegaCity(broken){
+  const gl=broken?obBurnGlass:obGlass, wk=broken?.55:1;
+  const sites=[[0,.27,3.6],[-.25,-.17,3.1],[.25,-.17,2.7]];
+  const parts=[...obPodium(1.02,1.02,.19,broken?.54:1),tone(at(obPrism(.24,.24,.55,O8),0,.22,0),wk)];
+  sites.forEach(([x,z,H],i)=>{
+    const h=broken?[2.65,1.32,1.92][i]:H,r=.20-.09*(h-.22)/(H-.22);
+    parts.push(tone(obOct([[.22,.20],[h,r]],x,z),gl));
+    for(const side of [-1,1])parts.push(tone(barG([x+.18*side,.22,z],[x+r*.9*side,h,z],.032,.075),wk));
+    if(h<H)parts.push(...obBreak(x,h,z,r*1.08,[.48,.36,.42][i]));
+    else{
+      parts.push(at(obPrism(.125,.125,.04,O8),x,h,z));
+      parts.push(obMast(x,h+.04,z,.36),obMast(x+.065,h+.04,z,.19));
+    }
+    const [u,v]=sites[(i+1)%3];
+    for(const y of [1.1,2]){
+      if(broken&&y===2)continue;
+      if(broken&&i===1){
+        // 崩落した2号棟側の連絡橋は途中で折れて垂れ下がる
+        parts.push(tone(barG([x,y,z],[(x+u)*.55,y-.26,(z+v)*.55],.11,.12),.45),
+          tone(barG([x,y,z],[(x+u)*.55,y-.22,(z+v)*.55],.04,.04),DK));
+        continue;
+      }
+      parts.push(tone(barG([x,y,z],[u,y,v],.12,.13),wk),tone(barG([x,y,z],[u,y,v],.055,.15),DK));
+    }
+  });
+  return broken?[...parts,...obSkirt(1.55,true),
+    ...obScar(0,1.65,.34,.18,.34,.16),...obScar(.24,.96,-.04,.16,.28,.16)]:parts;
+}
 const obRuinSq=(key,lv,r)=>obLotRuin(OB_SQ,((OB_LOT[key]||[.5])[0])*1.5,lv,r);
 function obSlumStack(k=1){ const P=[obx(.16,1.25,.16,0,0,0), tone(obx(.3,.03,.3,0,1.25,0),.8), tone(at(new THREE.CylinderGeometry(.09,.09,.1,6),0,1.33,0),.9)];
   [[.52,.4,.1,0],[.4,.54,-.08,.06],[.5,.36,.02,-.1],[.36,.5,.1,.08],[.46,.38,-.1,0],[.34,.44,.06,-.06]].forEach(([w,l,x,z],i)=>{ P.push(tone(obx(w,.17,l,x,i*.2,z),i%2?.78:1), tone(obx(w+.02,.05,l+.02,x,i*.2+.07,z),GL)); });
@@ -1149,25 +1284,79 @@ function obTown(pick){
   [[.65,.7],[-.65,.7],[1.95,-.7],[-1.95,-.7]].forEach(([x,z])=>GROUND_SHAPES.tankE().forEach(g=>{ const t=(g.userData.tone??1)*.5; g=g.index?g.toNonIndexed():g; g.rotateY(Math.PI/2); put(g,z*.5+5.9,x*.5,.5,t); }));
   return P;
 }
-// Small date palms retain a leaned trunk and separate drooping fronds at both LODs.
+// 林の1点を木立にする。広葉樹は上下の五角形を半辺ずらした樹冠4房（計60面）。
+const forestCrowns=[
+  [-.23,.02,.31,.49,[.24,.42,.21]],[.11,-.22,.34,.55,[.29,.46,.22]],
+  [.25,.14,.31,.45,[.34,.49,.24]],[-.07,.22,.29,.62,[.27,.44,.21]]
+];
+function groundBroadGrove(){
+  return forestCrowns.map(([x,z,r,h,color],i)=>{
+    const p=[],ring=(j,k,y)=>[x+r*k*Math.cos(j*2*Math.PI/5+i),h*y,z+r*k*Math.sin(j*2*Math.PI/5+i)];
+    for(let j=0;j<5;j++){
+      const a=ring(j,1,-.035),b=ring(j+1,1,-.035),c=ring(j+.5,.86,.68),d=ring(j+1.5,.86,.68);
+      p.push(...a,...c,...b,...b,...c,...d,...c,x,h,z,...d);
+    }
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+    return tone(g,color);
+  });
+}
+// 離れた梢の下に地面を残す。根元から各幹へ分かれ、葉は上下2段。
+function groundFirGrove(far){
+  const parts=[];
+  for(const [x,z,h] of [[-.24,-.13,.61],[.23,-.08,.73],[.01,.25,.52]]){
+    const stem=new THREE.CylinderGeometry(.023,.037,h*.34,3,2,true);
+    stem.translate(x,h*.17,z);
+    const pos=stem.attributes.position;
+    for(let i=0;i<pos.count;i++)if(pos.getY(i)<.001)pos.setXYZ(i,pos.getX(i)-x,0,pos.getZ(i)-z);
+    parts.push(tone(stem,OT.trunk));
+    for(const [r,base,top] of (far?[[.15,.24,1]]:[[.16,.24,.78],[.116,.48,1]])){
+      parts.push(tone(at(new THREE.ConeGeometry(r,h*(top-base),far?3:5,1,far),x,h*(top+base)/2,z),top===1?OT.fir2:OT.fir));
+    }
+  }
+  return parts;
+}
+function groundReedClump(far){
+  const blades=[],heads=[],inner=4;
+  for(let i=0;i<(far?inner:9);i++){
+    const a=i*2.4,x=Math.cos(a),z=Math.sin(a),h=.051+.009*(i%4),r=i<inner?.019:.05;
+    const tip=[r*x,h,r*z],left=[-.009*z,0,.009*x],right=[.009*z,0,-.009*x];
+    blades.push(...left,...tip,...right,...right,...tip,...left);
+    if(!far&&i<inner){
+      const a=[r*x-.005*z,h-.004,r*z+.005*x],b=[r*x+.005*z,h-.004,r*z-.005*x],end=[r*x*1.2,h+.018,r*z*1.2];
+      heads.push(...a,...end,...b,...b,...end,...a);
+    }
+  }
+  return (far?[blades]:[blades,heads]).map((p,i)=>{
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+    return tone(g,i?[.74,.61,.36]:[.46,.52,.25]);
+  });
+}
+// Small date palms retain a leaned trunk, crownshaft, and two-tier arched fronds.
 function groundDetailPalm(far){
-  const trunk=new THREE.CylinderGeometry(.045,.065,1.38,3,1,true);
-  trunk.translate(.1,.69,0);
+  const trunk=new THREE.CylinderGeometry(.042,.068,1.36,far?3:4,far?1:3,true);
+  trunk.translate(.1,.68,0);
   const pos=trunk.attributes.position;
-  for(let i=0;i<pos.count;i++)pos.setX(i,pos.getX(i)+(pos.getY(i)/1.38-.5)*.2);
-  const leaves=[],root=[.2,1.42,0];
-  for(let i=0;i<6;i++){
-    const a=(i+.12*Math.sin(i))*Math.PI/3,r=.55+(i%3)*.035;
-    const x=Math.cos(a),z=Math.sin(a),tip=[.2+x*r,1.16+(i%2)*.09,z*r];
-    const side=sign=>[.2+x*.27-z*.13*sign,1.40,z*.27+x*.13*sign];
-    const left=side(-1),right=side(1);
-    if(far)leaves.push(...root,...right,...tip);
-    else leaves.push(...root,...left,...right, ...left,...tip,...right,
-      ...root,...right,...left, ...left,...right,...tip);
+  for(let i=0;i<pos.count;i++){const t=pos.getY(i)/1.36;pos.setX(i,pos.getX(i)+(t*t*.22-.1));}
+  const leaves=[],root=[.22,1.36,0];
+  const tiers=far?[[6,.56,1.16,1.40,0]]:[[6,.58,1.04,1.49,0],[4,.42,1.46,1.62,.45]];
+  for(const [n,rad,tipY,midY,phase] of tiers){
+    for(let i=0;i<n;i++){
+      const a=(i+phase+.12*Math.sin(i))*Math.PI*2/n,r=rad+(i%3)*.035;
+      const x=Math.cos(a),z=Math.sin(a),tip=[.22+x*r,tipY+(i%2)*.06,z*r];
+      const side=sign=>[.22+x*r*.48-z*.11*sign,midY,z*r*.48+x*.11*sign];
+      const left=side(-1),right=side(1);
+      if(far)leaves.push(...root,...right,...tip,...root,...tip,...left);
+      else leaves.push(...root,...left,...right, ...left,...tip,...right,
+        ...root,...right,...left, ...left,...right,...tip);
+    }
   }
   const crown=new THREE.BufferGeometry();
   crown.setAttribute('position',new THREE.Float32BufferAttribute(leaves,3));
-  return [tone(trunk,OT.trunk),tone(crown,OT.rain2)];
+  if(far)return [tone(trunk,OT.trunk),tone(crown,OT.rain2)];
+  const bulb=at(new THREE.OctahedronGeometry(.085,0),.22,1.35,0);
+  return [tone(trunk,OT.trunk),tone(bulb,OT.trunk),tone(crown,OT.rain2)];
 }
 
 function groundDetailShrub(far){
@@ -1179,24 +1368,24 @@ function groundDetailShrub(far){
 }
 
 function groundBaghdadShrub(far){
-  const sides=6,positions=[];
-  const rings=(far?[[1.02,-.04],[.57,.98]]:[[.86,-.04],[1.02,.35],[.57,.98]])
-    .map(([radius,height])=>Array.from({length:sides},(_,i)=>{
-      const angle=i*Math.PI/3,r=radius*(1+.05*Math.sin(i*2));
-      return [Math.cos(angle)*r,height,Math.sin(angle)*r*.94];
-    }));
-  for(let level=1;level<rings.length;level++){
-    const lower=rings[level-1],upper=rings[level];
-    for(let i=0;i<sides;i++){
-      const j=(i+1)%sides;
-      positions.push(...lower[i],...upper[i],...lower[j],...lower[j],...upper[i],...upper[j]);
+  const lobe=(rx,ry,rz,ox,oy,oz,sides)=>{
+    const g=new THREE.SphereGeometry(1,sides,far?3:4);
+    const p=g.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+      const bump=1+.12*Math.sin(x*5+z*7+ox*9);
+      const yy=y<0?y*.28:y;
+      p.setXYZ(i,ox+x*rx*bump,oy+yy*ry,oz+z*rz*bump);
     }
-  }
-  const top=rings[rings.length-1];
-  for(let i=1;i<sides-1;i++)positions.push(...top[0],...top[i+1],...top[i]);
-  const geo=new THREE.BufferGeometry();
-  geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  return [geo];
+    g.computeVertexNormals();
+    return g;
+  };
+  if(far)return [lobe(.96,.88,.90,0,.22,0,5)];
+  return [
+    lobe(.78,.82,.74,-.06,.24,.02,6),
+    tone(lobe(.56,.58,.54,.44,.16,.16,5),.92),
+    tone(lobe(.48,.50,.50,-.38,.14,-.24,5),1.06)
+  ];
 }
 
 const GROUND_SHAPES={
@@ -1574,25 +1763,59 @@ const GROUND_SHAPES={
   /* ---- 地上の建物と施設（見本の第1回、2026-11-15。ゲームにはまだ入れていない。docs/models.md 16）----
      底面はおよそ 1 × 1（x・z が ±.5）、地面は y = 0。高さは形ごとに決まり、縦には伸ばさない。回さずに置く（視界と遮蔽の箱が軸に沿うため）。
      色は陣営色でなく灰色で描く。tone で屋根・窓の帯・暗い部品を分ける */
-  /* 中東: 平らな屋根の低い家。手すり壁と、角に載る小さい2階、中庭の塀 */
-  obHouseFlat:()=>[obx(.78,.34,.7,-.08,0,.05), tone(obx(.82,.04,.74,-.08,.34,.05),.8), obx(.36,.24,.34,-.26,.36,-.1), tone(obx(.4,.03,.38,-.26,.6,-.1),.8),
-    obx(.2,.2,.9,.4,0,0), tone(obx(.1,.16,.02,-.1,.02,.41),DK), tone(obx(.5,.05,.02,-.08,.2,.41),GL)],
-  // Courtyard houses: low enclosing walls, roof parapets and a gate recessed between the front walls.
-  obCourtyardHouse:()=>[obx(.64,.36,.59,-.09,0,-.12), tone(obx(.66,.045,.61,-.09,.36,-.12),.8),
-    tone(obx(.075,.14,.91,-.46,0,0),.87), tone(obx(.075,.14,.91,.46,0,0),.87),
-    obx(.99,.14,.07,0,0,-.44), obx(.59,.14,.07,-.2,0,.44), obx(.16,.14,.07,.415,0,.44)],
-  obCourtyardVilla:()=>[obx(.39,.34,.65,-.22,0,-.11), obx(.42,.28,.35,.17,0,-.28),
-    tone(obx(.41,.035,.67,-.22,.34,-.11),.78), tone(obx(.99,.13,.075,0,0,-.44),.91),
-    obx(.07,.13,.91,-.46,0,0), obx(.07,.13,.91,.46,0,0), obx(.54,.13,.07,.22,0,.44), obx(.20,.13,.07,-.395,0,.44)],
-  obSchool:()=>[obx(1.28,.29,.43,0,0,-.26), obx(.32,.27,.71,-.48,0,.18),
-    tone(obx(.48,.23,.44,.38,0,.11),.82), tone(obx(1.32,.035,.47,0,.29,-.26),.85),
-    tone(obx(.72,.045,.022,.08,.19,-.035),GL), tone(obx(.87,.015,.67,.19,0,.27),.74)],
-  obWaterTower:()=>[obx(.34,.045,.34,0,0,0),
-    ...[-.13,.13].flatMap(x=>[-.13,.13].map(z=>barG([x,0,z],[x*.65,.74,z*.65],.035,.035))),
-    tone(barG([-.13,.08,.13],[.09,.68,.09],.028,.027),.58),
+  /* 中東: 平らな屋根の低い家。段差のある屋上、窓帯・日除け庇、屋上設備（タンク＋太陽光パネル）、中庭の塀 */
+  obHouseFlat:()=>[
+    obx(.78,.34,.70,-.08,0,.05), tone(obx(.82,.04,.74,-.08,.34,.05),.82),
+    tone(obx(.72,.02,.64,-.08,.37,.05),.68),
+    obx(.36,.24,.34,-.26,.36,-.10), tone(obx(.40,.035,.38,-.26,.60,-.10),.82),
+    tone(obx(.56,.025,.08,-.08,.26,.41),.78),
+    tone(obx(.52,.06,.02,-.08,.19,.405),GL), tone(obx(.02,.06,.44,-.475,.19,.05),GL),
+    tone(obx(.11,.17,.02,-.10,.01,.405),DK),
+    obx(.18,.18,.88,.40,0,0), tone(obx(.20,.025,.90,.40,.18,0),.84),
+    tone(at(new THREE.CylinderGeometry(.055,.055,.10,6),.12,.42,-.12),DK),
+    tone(at(box(.20,.015,.14),.08,.41,.16,.28),GL)],
+  // Courtyard houses: stepped roof terrace, window strips, sunshades, roof stair/tank/solar and gated courtyard walls.
+  obCourtyardHouse:()=>[
+    obx(.64,.36,.58,-.09,0,-.12), tone(obx(.68,.045,.62,-.09,.36,-.12),.82),
+    tone(obx(.58,.02,.52,-.09,.39,-.12),.68),
+    obx(.24,.18,.24,-.26,.38,-.24), tone(obx(.27,.03,.27,-.26,.56,-.24),.82),
+    tone(obx(.48,.055,.02,-.09,.22,.175),GL), tone(obx(.52,.025,.07,-.09,.28,.19),.78),
+    tone(obx(.02,.055,.36,.235,.22,-.12),GL),
+    tone(obx(.10,.16,.02,.04,0,.175),DK),
+    tone(at(new THREE.CylinderGeometry(.05,.05,.09,6),.09,.43,-.22),DK),
+    tone(at(box(.18,.015,.12),.06,.42,-.02,.25),GL),
+    tone(obx(.075,.15,.91,-.46,0,0),.87), tone(obx(.075,.15,.91,.46,0,0),.87),
+    obx(.99,.15,.07,0,0,-.44), obx(.58,.15,.07,-.205,0,.44), obx(.16,.15,.07,.415,0,.44),
+    tone(obx(.07,.21,.09,.10,0,.44),.80), tone(obx(.07,.21,.09,.33,0,.44),.80)],
+  obCourtyardVilla:()=>[
+    obx(.40,.38,.64,-.22,0,-.11), tone(obx(.44,.04,.68,-.22,.38,-.11),.80),
+    obx(.42,.28,.36,.17,0,-.27), tone(obx(.45,.035,.39,.17,.28,-.27),.82),
+    tone(obx(.32,.055,.02,-.22,.24,.215),GL), tone(obx(.36,.025,.08,-.22,.30,.235),.76),
+    tone(obx(.02,.06,.44,-.015,.22,-.11),GL), tone(obx(.32,.055,.02,.17,.16,-.085),GL),
+    obx(.22,.16,.20,-.24,.40,-.28), tone(obx(.25,.03,.23,-.24,.56,-.28),.80),
+    tone(at(box(.24,.015,.16),.17,.33,-.27,.22),GL),
+    tone(obx(.99,.14,.075,0,0,-.44),.91),
+    obx(.07,.14,.91,-.46,0,0), obx(.07,.14,.91,.46,0,0),
+    obx(.54,.14,.07,.22,0,.44), obx(.20,.14,.07,-.395,0,.44),
+    tone(obx(.07,.20,.09,-.06,0,.44),.80), tone(obx(.07,.20,.09,-.29,0,.44),.80)],
+  obSchool:()=>[
+    obx(1.28,.31,.43,0,0,-.26), obx(.32,.29,.71,-.48,0,.18),
+    tone(obx(.48,.24,.44,.38,0,.11),.84), tone(obx(1.32,.04,.47,0,.31,-.26),.84),
+    tone(obx(.36,.035,.75,-.48,.29,.18),.84), tone(obx(.52,.03,.48,.38,.24,.11),.80),
+    tone(obx(.92,.06,.025,.06,.19,-.04),GL), tone(obx(.96,.025,.08,.06,.25,-.02),.76),
+    tone(obx(.025,.06,.46,-.315,.17,.22),GL),
+    tone(obx(.24,.03,.16,.06,.16,.02),.78),
+    ...[-.35,0,.35].map(x=>tone(at(box(.26,.015,.18),x,.36,-.26,.22),GL)),
+    tone(obx(.87,.015,.67,.19,0,.27),.74)],
+  obWaterTower:()=>[tone(obBase(.36,.045,.36),.68),
+    ...[-.13,.13].flatMap(x=>[-.13,.13].map(z=>tone(barG([x,.03,z],[x*.65,.74,z*.65],.034,.034),.76))),
+    ...[.28,.54].map(y=>tone(obx(.24-(y-.28)*.16,.024,.24-(y-.28)*.16,0,y,0),.62)),
+    tone(barG([-.13,.08,.13],[.09,.68,.09],.026,.026),.56),
     at(new THREE.CylinderGeometry(.27,.16,.19,8),0,.73,0),
     at(new THREE.CylinderGeometry(.27,.27,.17,8),0,.91,0),
-    tone(at(new THREE.CylinderGeometry(.14,.28,.055,8),0,1.02,0),.74)],
+    ...[.84,.96].map(y=>tone(at(new THREE.CylinderGeometry(.28,.28,.024,8),0,y,0),.64)),
+    tone(at(new THREE.CylinderGeometry(.14,.28,.06,8),0,1.02,0),.72),
+    tone(at(new THREE.CylinderGeometry(.04,.055,.04,6),0,1.06,0),.55)],
   obPortLight:()=>[at(new THREE.CylinderGeometry(.029,.055,1,5),0,.5,0),
     tone(obx(.34,.028,.05,0,.96,0),.62),
     ...[-.13,.13].map(x=>tone(at(box(.12,.08,.13),x,1.01,0,-.32),.8))],
@@ -1609,82 +1832,185 @@ const GROUND_SHAPES={
     tone(barG([-.43,.53,0],[.40,.77,0],.1,.084),.72),
     at(box(.18,.28,.13),.42,.66,0,-.24), tone(barG([.46,.62,0],[.46,.05,0],.018,.018),.45),
     tone(obx(.21,.22,.26,-.41,.05,0),.81)],
-  /* 中東: 丸屋根の建物と細い塔（町の目印） */
-  obDome:()=>[obx(.72,.36,.72,-.1,0,0), tone(obx(.76,.03,.76,-.1,.36,0),.8), tone(at(obDomeG(.27,.24),-.1,.39,0),.9), at(new THREE.CylinderGeometry(.05,.06,.95,6),.4,.475,.36),
-    tone(at(new THREE.CylinderGeometry(.075,.075,.04,6),.4,.78,.36),.8), tone(at(new THREE.ConeGeometry(.06,.16,6),.4,1.03,.36),.8), obx(.3,.12,.2,.25,0,.36)],
-  /* 中東: 3〜4階の平屋根の集合住宅。段になった屋上と水のタンク */
-  obBlockFlat:()=>[obx(.9,.62,.6,0,0,0), tone(obx(.94,.03,.64,0,.62,0),.8), obx(.5,.2,.5,-.2,.65,0), tone(obx(.54,.03,.54,-.2,.85,0),.8),
-    ...[.16,.34,.52].map(y=>tone(obx(.92,.05,.61,0,y,0),GL)), tone(at(new THREE.CylinderGeometry(.07,.07,.12,6),.28,.71,.12),DK), tone(at(new THREE.CylinderGeometry(.07,.07,.12,6),.28,.71,-.12),DK)],
-  /* 華南: 道沿いの長屋。1階がひさしの通路、勾配の屋根 */
-  obShop:()=>[obx(.9,.46,.56,0,0,-.05), tone(at(obRoof(.94,.2,.6),0,.56,-.05),.62), tone(obx(.9,.03,.2,0,.2,.3),.75), ...[-.36,-.12,.12,.36].map(x=>obx(.04,.2,.04,x,0,.37)),
-    tone(obx(.8,.07,.02,0,.3,.23),GL)],
-  /* 華南: 中層の集合住宅。ベランダの帯と屋上の階段室 */
-  obApart:()=>[obx(.96,1.05,.5,0,0,0), ...[.18,.36,.54,.72,.9].map(y=>tone(obx(.98,.06,.52,0,y,0),GL)), tone(obx(1,.03,.54,0,1.05,0),.8),
-    obx(.2,.14,.24,-.3,1.08,0), tone(obx(.3,.1,.2,.2,1.08,.05),DK), obx(.16,1.12,.56,0,0,0)],
-  /* 広州: 高層ビル。上で細くなる段と、屋上のアンテナ */
-  obTower:()=>[obx(.8,1.3,.7,0,0,0), obx(.62,.7,.54,0,1.3,0), obx(.4,.3,.34,0,2,0), ...[.25,.5,.75,1,1.5,1.75].map(y=>tone(obx(y>1.3?.63:.81,.1,y>1.3?.55:.71,0,y,0),GL)),
-    tone(obx(.84,.03,.74,0,1.3,0),.8), tone(obx(.66,.03,.58,0,2,0),.8), tone(at(new THREE.CylinderGeometry(.012,.02,.4,5),0,2.5,0),DK)],
-  /* 広州: 100年先の高層ビル。角を切ったガラスの塔2本を、空中の渡り廊下でつなぐ */
-  obTowerTwin:()=>{ const tw=(x,h,z)=>[at(obPrism(.19,.19,h,O8),x,0,z), tone(at(obPrism(.195,.195,h*.82,O8),x,h*.1,z),GL), at(obPrism(.2,.2,.04,O8),x,h,z)];
-    return [obx(1,.16,.8,0,0,0), tone(obx(1.02,.02,.82,0,.16,0),.8), ...tw(-.26,2.3,.08), ...tw(.26,1.9,-.08), obx(.3,.1,.14,0,1.35,0), tone(obx(.26,.05,.15,0,1.375,0),GL)]; },
-  /* 倉庫: 長い切妻の屋根と大きな扉 */
-  obWarehouse:()=>[obx(1.2,.3,.7,0,0,0), tone(at(obRoof(1.24,.16,.74),0,.38,0),.62), tone(obx(.26,.22,.02,-.3,0,.35),DK), tone(obx(.26,.22,.02,.3,0,.35),DK)],
-  /* 工場: のこぎり屋根と煙突 */
-  obFactory:()=>[obx(1.1,.3,.8,-.05,0,0), ...[-.3,-.1,.1,.3].map(z=>tone(at(loft([[-.55,.1,.07],[.55,.1,.07]],OB_SAW),-.05,.37,z,0,Math.PI/2,0),.62)),
-    at(new THREE.CylinderGeometry(.045,.06,.9,6),.48,.45,-.3), tone(at(new THREE.CylinderGeometry(.05,.05,.05,6),.48,.86,-.3),DK), obx(.2,.2,.3,.45,0,.2)],
-  /* 燃料タンク: 丸いタンク3基と配管 */
-  obTanks:()=>[...[[-.28,-.2],[.28,-.2],[0,.26]].flatMap(([x,z])=>[at(new THREE.CylinderGeometry(.23,.23,.3,10),x,.15,z), tone(at(new THREE.CylinderGeometry(.03,.235,.05,10),x,.325,z),.8)]),
-    tone(obx(.6,.03,.03,0,.05,-.2),DK), tone(obx(.03,.03,.5,.1,.05,.03),DK), tone(obx(1,.02,.96,0,0,.03),.7)],
+  /* 中東: 丸屋根の建物と細い塔（町の目印）。八角基壇のドーム・二段バルコニーのミナレット・前庭柱 */
+  obDome:()=>[
+    obx(.74,.34,.74,-.10,0,0), tone(obx(.78,.04,.78,-.10,.34,0),.82),
+    tone(at(obPrism(.30,.30,.10,O8),-.10,.38,0),.88),
+    tone(at(obDomeG(.27,.26),-.10,.47,0),.92),
+    tone(at(new THREE.CylinderGeometry(.008,.018,.12,5),-.10,.76,0),DK),
+    at(new THREE.CylinderGeometry(.045,.062,.98,6),.40,.49,.36),
+    tone(at(new THREE.CylinderGeometry(.082,.082,.035,6),.40,.62,.36),.82),
+    tone(at(new THREE.CylinderGeometry(.075,.075,.035,6),.40,.84,.36),.82),
+    tone(at(new THREE.ConeGeometry(.055,.18,6),.40,1.07,.36),.84),
+    obx(.30,.14,.22,.26,0,.36), tone(obx(.42,.04,.10,-.10,.26,.39),.78),
+    ...[-.24,0,.04].map(x=>obx(.045,.26,.045,x,0,.41))],
+  /* 中東: 3〜4階の平屋根の集合住宅。階段コア・バルコニー庇・屋上ペントハウスと設備 */
+  obBlockFlat:()=>[
+    obx(.90,.64,.60,0,0,0), tone(obx(.94,.04,.64,0,.64,0),.82),
+    obx(.20,.72,.66,-.28,0,0), tone(obx(.23,.03,.69,-.28,.72,0),.78),
+    obx(.42,.20,.44,.12,.66,0), tone(obx(.46,.03,.48,.12,.86,0),.82),
+    ...[.16,.34,.52].flatMap(y=>[tone(obx(.92,.055,.615,0,y,0),GL), tone(obx(.95,.02,.65,0,y+.055,0),.80)]),
+    tone(at(new THREE.CylinderGeometry(.065,.065,.11,6),.28,.90,.10),DK),
+    tone(at(new THREE.CylinderGeometry(.065,.065,.11,6),.28,.90,-.10),DK),
+    tone(at(new THREE.CylinderGeometry(.010,.014,.26,5),-.28,.86,0),DK)],
+  /* 騎楼。店先を後退させ、二階の床と庇を柱列で受ける */
+  obShop:()=>[obBase(.9,.21,.48,0,-.08),tone(obBase(.84,.17,.025,0,.16),DK),
+    tone(obx(.93,.035,.72,0,.21,.04),.78),obx(.89,.205,.55,0,.245,-.045),
+    tone(obx(.82,.13,.02,0,.28,.23),obGlass),obx(.9,.065,.03,0,.245,.37),
+    ...[-.42,-.14,.14,.42].flatMap(x=>[obBase(.047,.21,.057,x,.352),obx(.032,.205,.04,x,.245,.24)]),
+    tone(obx(.94,.035,.74,0,.45,.02),.69),tone(at(obRoof(.92,.145,.62),0,.5575,.01),.51),
+    tone(obx(.94,.035,.055,0,.625,.01),.66),tone(obx(.14,.12,.13,-.28,.493,-.15),.8)],
+  obApart:()=>[obBase(.96,.84,.41,0,-.045),obx(.74,.21,.41,-.11,.84,-.045),
+    ...[.06,.26,.46,.66,.86].flatMap(y=>{
+      const w=y>.8?.68:.9,x=y>.8?-.11:0;
+      return [tone(obx(w,.13,.43,x,y,-.045),obGlass),obx(w,.03,.13,x,y-.025,.208),
+        tone(obx(w,.057,.024,x,y,.26),.83)];
+    }),obBase(.14,1.12,.56,-.06),tone(obx(1,.03,.54,0,.82,0),.78),
+    obx(.78,.035,.49,-.11,1.05,0),obx(.2,.135,.21,-.32,1.085,0),
+    ...[.07,.17].map(x=>tone(obx(.084,.084,.15,x,1.085,0),.55))],
+  obTower:()=>[...obPodium(.84,.74,.17),
+    ...[[.2,.74,.62,1.1],[1.3,.55,.46,.7],[2,.34,.3,.3]].flatMap(([y,w,d,h])=>[
+      tone(obx(w,h,d,0,y,0),obGlass),obx(w+.075,.045,d+.08,0,y+h,0),
+      ...[-1,1].flatMap(i=>[obx(.055,h,d+.04,i*(w/2-.034),y,0),
+        barG([-i*w/2,y,i*d/2],[i*w/2,y+h,i*d/2],.044,.052)])]),
+    obx(.075,.22,.32,-.12,2.345,0),tone(obx(.18,.12,.22,0,2.345,0),.57),obMast(0,2.465,0,.235)],
+  obTowerTwin:()=>obTwins(false),
+  /* 倉庫: 長い切妻屋根＋越屋根（換気モニター）、搬入口ひさし、荷役ドック */
+  obWarehouse:()=>[
+    obx(1.20,.30,.70,0,0,0), tone(at(obRoof(1.24,.16,.74),0,.38,0),.64),
+    obx(.76,.08,.18,0,.43,0), tone(obx(.78,.04,.19,0,.45,0),GL),
+    tone(obx(.88,.025,.12,0,.24,.39),.76),
+    tone(obx(.26,.22,.02,-.30,0,.355),DK), tone(obx(.26,.22,.02,.30,0,.355),DK),
+    tone(obx(1.24,.04,.10,0,0,.39),.72)],
+  /* 工場: のこぎり屋根（天窓ガラス帯）＋補強リング付き煙突＋搬出庇 */
+  obFactory:()=>[
+    obx(1.10,.32,.80,-.05,0,0),
+    ...[-.3,-.1,.1,.3].flatMap(z=>[
+      tone(at(loft([[-.55,.1,.07],[.55,.1,.07]],OB_SAW),-.05,.39,z,0,Math.PI/2,0),.64),
+      tone(obx(1.06,.06,.03,-.05,.315,z+.045),GL)]),
+    at(new THREE.CylinderGeometry(.045,.065,.92,6),.48,.46,-.30),
+    tone(at(new THREE.CylinderGeometry(.058,.058,.04,6),.48,.62,-.30),DK),
+    tone(at(new THREE.CylinderGeometry(.052,.052,.05,6),.48,.88,-.30),DK),
+    obx(.24,.22,.34,.45,0,.18), tone(obx(.28,.025,.12,.45,.20,.38),.74),
+    tone(obx(.22,.16,.02,.45,0,.355),DK)],
+  /* 燃料タンク: 防油堤・補強帯・連絡配管つき丸タンク3基 */
+  obTanks:()=>[tone(obBase(1.02,.03,.98,0,.02),.65),
+    ...[-.46,.50].map(z=>tone(obBase(1.02,.075,.04,0,z),.74)),
+    ...[-.49,.49].map(x=>tone(obBase(.04,.075,.98,x,.02),.74)),
+    ...[[-.26,-.20],[.26,-.20],[0,.26]].flatMap(([x,z])=>[
+      at(new THREE.CylinderGeometry(.22,.22,.32,10),x,.18,z),
+      tone(at(new THREE.CylinderGeometry(.23,.23,.025,10),x,.19,z),.72),
+      tone(at(new THREE.CylinderGeometry(.05,.225,.055,10),x,.365,z),.82),
+      tone(obx(.07,.04,.07,x+.07,.36,z),.58)]),
+    tone(obx(.56,.032,.032,0,.07,-.20),DK), tone(obx(.032,.032,.48,.06,.07,.03),DK),
+    tone(obBase(.09,.09,.09,-.08,.02),.52)],
   obPipeRack:()=>[...[-.51,0,.51].flatMap(x=>[-.16,.16].map(z=>tone(obx(.044,.44,.047,x,0,z),.72))),
     ...[-.51,0,.51].map(x=>tone(obx(.051,.049,.41,x,.41,0),.67)),
     ...[-.13,0,.13].map((z,i)=>tone(segG([-.63,.49,z],[.63,.49,z],.037,.037,5),.72+i*.1)),
     ...[-.13,0,.13].map(z=>tone(segG([-.63,.49,z],[-.63,.09,z],.037,.037,5),.75))],
-  /* 港: 岸壁のガントリークレーン。脚4本、梁、海へ張り出す腕 */
-  obCrane:()=>[...[[-.25,-.2],[.25,-.2],[-.25,.2],[.25,.2]].map(([x,z])=>obx(.05,.9,.05,x,0,z)), obx(.56,.05,.46,0,.9,0), obx(.08,.06,1.5,0,.95,.3), tone(obx(.16,.12,.2,0,.83,.5),DK),
-    tone(obx(.012,.5,.012,0,.33,.5),DK), tone(obx(.2,.03,.1,0,.3,.5),DK), obx(.03,.42,.03,0,1,-.1), tone(limb([0,1.42,-.1],[0,1.01,.95],.01,.01),DK),
-    ...[-.2,.2].map(z=>obx(.55,.04,.04,0,.45,z))],
-  /* 港: コンテナの山 */
-  obContainers:()=>[[-.3,0,-.25,1],[0,0,-.25,.85],[.3,0,-.25,.7],[-.3,.14,-.25,.7],[0,.14,-.25,1],[-.15,.28,-.25,.85],[-.3,0,.25,.85],[0,0,.25,.7],[.3,0,.25,1],[.15,.14,.25,.85]]
-    .map(([x,y,z,k])=>tone(obx(.28,.14,.44,x,y,z),k)).concat([tone(obx(1,.02,1,0,0,0),.7)]),
-  /* 飛行場: かまぼこ形の格納庫 */
-  obHangar:()=>[at(loft([[-.5,.5,.2],[.5,.5,.2]],OB_ARC),0,.2,0), tone(obx(.7,.26,.02,0,0,.5),DK), tone(obx(1.04,.03,1.04,0,0,0),.7)],
-  /* 飛行場: 管制塔 */
-  obControl:()=>[obx(.5,.24,.5,0,0,0), at(obPrism(.11,.11,.7,O8),0,.24,0), tone(at(new THREE.CylinderGeometry(.24,.17,.16,8),0,1.02,0),GL), at(new THREE.CylinderGeometry(.26,.26,.04,8),0,1.12,0),
-    tone(at(new THREE.CylinderGeometry(.01,.01,.24,5),.1,1.26,0),DK)],
-  /* 軍: 司令部。斜めの壁の掩体、アンテナの柱、レーダーの皿 */
-  obHQ:()=>[at(loft([[-.45,.5,.14],[.45,.5,.14]],SLAB),0,.14,0), obx(.5,.14,.4,-.1,.28,0), tone(obx(.42,.05,.02,-.1,.33,.2),GL), tone(obx(.2,.16,.02,.2,0,.455),DK),
-    tone(at(new THREE.CylinderGeometry(.012,.02,.6,5),-.28,.72,-.1),DK), at(new THREE.CylinderGeometry(.03,.04,.16,6),.22,.36,-.1), tone(at(new THREE.CylinderGeometry(.16,.03,.06,8),.22,.47,-.1,.5,0,0),.8)],
-  /* 軍: レーダー。台の上の丸い覆い */
-  obRadar:()=>[obx(.5,.2,.5,0,0,0), at(obPrism(.14,.14,.3,O8),0,.2,0), tone(at(new THREE.SphereGeometry(.27,8,6),0,.7,0),.9)],
-  /* 軍: 補給所。屋根つきの置き場と、積んだ箱、燃料の筒 */
-  obDepot:()=>[...[[-.4,-.3],[.4,-.3],[-.4,.3],[.4,.3]].map(([x,z])=>obx(.04,.3,.04,x,0,z)), tone(at(obRoof(.96,.1,.76),0,.35,0),.62), ...[[-.2,0,-.1,.85],[.05,0,-.1,.7],[-.08,.12,-.1,1],[.25,0,.12,.85]].map(([x,y,z,k])=>tone(obx(.22,.12,.3,x,y,z),k)),
-    tone(at(tube(.06,.34,8),-.22,.08,.2,0,Math.PI/2,0),DK), tone(obx(.98,.02,.78,0,0,0),.7)],
+  /* 港: 岸壁のガントリークレーン。走行台車・トラス補強脚・機械室・張り出しブーム・スプレッダー */
+  obCrane:()=>[...[-.25,.25].map(x=>tone(obBase(.10,.06,.56,x,0),.52)),
+    ...[[-.25,-.2],[.25,-.2],[-.25,.2],[.25,.2]].map(([x,z])=>obx(.05,.9,.05,x,.03,z)),
+    ...[-.25,.25].flatMap(x=>[tone(barG([x,.08,-.2],[x,.88,.2],.024,.024),.72),tone(barG([x,.08,.2],[x,.88,-.2],.024,.024),.72)]),
+    ...[-.2,.2].map(z=>obx(.54,.045,.045,0,.46,z)),
+    obx(.58,.06,.48,0,.9,0), tone(obx(.32,.18,.26,0,.96,-.12),.86), tone(obx(.26,.09,.04,0,1.01,.01),obGlass),
+    obx(.09,.065,1.52,0,.95,.30), tone(obx(.18,.11,.22,0,.84,.52),DK),
+    tone(obx(.018,.48,.018,0,.36,.52),DK), tone(obx(.22,.038,.12,0,.33,.52),.68),
+    ...[-.14,.14].map(x=>barG([x,.94,-.10],[0,1.44,-.10],.03,.03)),
+    tone(limb([0,1.42,-.10],[0,.98,.96],.012,.012),DK), tone(limb([0,1.42,-.10],[0,.98,-.40],.012,.012),DK)],
+  /* 港: 色違い・リブ表現つきのコンテナ山積み */
+  obContainers:()=>[tone(obBase(1.02,.025,1.02),.64),
+    ...[[-.31,.02,-.25,[.68,.35,.28]],[0,.02,-.25,[.28,.45,.58]],[.31,.02,-.25,[.74,.58,.32]],
+      [-.31,.16,-.25,[.32,.48,.38]],[0,.16,-.25,[.68,.35,.28]],[-.15,.30,-.25,[.62,.65,.68]],
+      [-.31,.02,.25,[.28,.45,.58]],[0,.02,.25,[.74,.58,.32]],[.31,.02,.25,[.32,.48,.38]],
+      [.15,.16,.25,[.68,.35,.28]]].flatMap(([x,y,z,c])=>[
+      tone(obx(.27,.14,.44,x,y,z),c),
+      tone(obx(.28,.022,.45,x,y+.12,z),.52),
+      tone(obx(.28,.09,.04,x,y+.025,z+.21),DK)])],
+  /* 飛行場: 補強リブ・大型スライド扉・側面管理棟つきかまぼこ格納庫 */
+  obHangar:()=>[tone(obBase(1.04,.03,1.04),.66),
+    at(loft([[-.48,.48,.22],[.48,.48,.22]],OB_ARC),0,.22,0),
+    ...[-.34,0,.34].map(z=>tone(at(loft([[z-.03,.50,.23],[z+.03,.50,.23]],OB_ARC),0,.22,0),.72)),
+    tone(obx(.72,.28,.03,0,.02,.485),DK), tone(obx(.78,.04,.06,0,.29,.49),.74),
+    ...[-.37,0,.37].map(x=>tone(obx(.035,.28,.05,x,.02,.49),.76)),
+    obBase(.18,.18,.68,.43,0), tone(obx(.20,.025,.70,.43,.18,0),.74),
+    tone(obx(.03,.07,.44,.52,.08,0),obGlass)],
+  /* 飛行場: 基壇・階段コア・斜めガラス管制室・屋上レーダーつき管制塔 */
+  obControl:()=>[...obPodium(.56,.56,.22), tone(obBase(.16,.15,.03,0,.28),DK),
+    at(obPrism(.12,.12,.72,O8),0,.22,0), tone(obx(.11,.74,.10,0,.22,-.12),.78),
+    tone(at(obPrism(.16,.16,.04,O8),0,.56,0),.74),
+    tone(at(new THREE.CylinderGeometry(.24,.18,.18,8),0,1.03,0),obGlass),
+    ...Array.from({length:4},(_,i)=>tone(at(barG([.17,.94,0],[.23,1.12,0],.024,.024),0,0,0,0,i*Math.PI/2+Math.PI/4),.78)),
+    tone(at(new THREE.CylinderGeometry(.27,.25,.045,8),0,1.13,0),.84),
+    tone(at(new THREE.SphereGeometry(.075,7,5),-.05,1.20,0),.90),
+    obMast(.10,1.15,.02,.26), obMast(.02,1.15,-.09,.18)],
+  /* 軍: 装甲掩体・上層司令室・パラボラ・通信マストつき司令部 */
+  obHQ:()=>[tone(obBase(1.02,.03,.96),.64),
+    at(loft([[-.45,.5,.15],[.45,.5,.15]],SLAB),0,.15,0),
+    tone(obBase(.24,.18,.04,.18,.44),DK), tone(obx(.32,.04,.10,.18,.18,.46),.74),
+    obx(.54,.16,.44,-.10,.28,0), tone(obx(.58,.035,.48,-.10,.44,0),.78),
+    tone(obx(.44,.065,.03,-.10,.34,.22),obGlass), tone(obx(.48,.025,.06,-.10,.41,.23),.72),
+    tone(obx(.16,.06,.14,-.24,.47,-.08),.66),
+    obMast(-.28,.47,-.10,.52),
+    at(new THREE.CylinderGeometry(.03,.042,.18,6),.22,.36,-.08),
+    tone(at(new THREE.CylinderGeometry(.16,.03,.065,8),.22,.48,-.08,.52,0,0),.86)],
+  /* 軍: 八角基壇・補強脚・点検台・多面レドーム・制御室つきレーダー */
+  obRadar:()=>[...obPodium(.56,.56,.20), tone(obBase(.18,.15,.16,.18,.18),.76), tone(obBase(.09,.11,.025,.18,.26),DK),
+    at(obPrism(.13,.13,.32,O8),0,.20,0),
+    ...Array.from({length:4},(_,i)=>tone(at(barG([.22,.20,0],[.12,.50,0],.032,.032),0,0,0,0,i*Math.PI/2+Math.PI/4),.72)),
+    tone(at(obPrism(.20,.20,.04,O8),0,.50,0),.76),
+    tone(at(new THREE.SphereGeometry(.27,10,7),0,.73,0),.92),
+    obMast(0,.98,0,.14)],
+  /* 軍: 鉄骨柱・切妻屋根・資材パレット・支持脚つき燃料タンクの補給所 */
+  obDepot:()=>[tone(obBase(.98,.025,.78),.66),
+    ...[[-.41,-.31],[.41,-.31],[-.41,.31],[.41,.31]].map(([x,z])=>tone(obBase(.045,.31,.045,x,z),.74)),
+    ...[-.31,.31].map(z=>tone(obx(.86,.035,.04,0,.29,z),.68)),
+    tone(at(obRoof(.98,.11,.78),0,.355,0),.58), tone(obx(.98,.025,.04,0,.405,0),.72),
+    ...[[-.22,.02,-.10,[.64,.60,.46]],[.04,.02,-.10,[.52,.56,.44]],[-.09,.14,-.10,[.72,.64,.48]],[.25,.02,.12,[.58,.54,.44]]]
+      .map(([x,y,z,c])=>tone(obx(.22,.12,.28,x,y,z),c)),
+    tone(obBase(.05,.07,.10,-.30,.20),.52), tone(obBase(.05,.07,.10,-.14,.20),.52),
+    tone(at(tube(.062,.36,8),-.22,.11,.20,0,Math.PI/2,0),DK),
+    ...[.02,.11].map(x=>tone(at(new THREE.CylinderGeometry(.038,.038,.095,6),x,.07,.22),[.58,.36,.30]))],
   /* ---- 第2回で足した形（2026-11-15。ユーザー「村落、畑・水田、都会を文化圏ごとに3種類、高速道路と都市の道路、鉄道と駅、飛行場、港」）---- */
   /* 畑: うねの縞。水田: あぜで区切った水面と稲の列 */
+  // 箱の畑・水田は旧見本（村を含む）専用。実盤は terrain.js の地表に描く。
   obField:()=>[tone(obx(1,.02,1,0,0,0),OC.soil), ...[...Array(8)].map((_,i)=>tone(obx(.07,.035,.94,-.42+i*.12,0,0),i%4<2?OC.crop:OC.crop2))],
   obPaddy:()=>[tone(obx(1,.02,1,0,0,0),OC.water), ...[-.48,0,.48].flatMap(d=>[tone(obx(1,.045,.04,0,0,d),OC.soil), tone(obx(.04,.045,1,d,0,0),OC.soil)]),
     ...[[-.24,-.24],[.24,.24]].flatMap(([x,z])=>[...Array(5)].map((_,i)=>tone(obx(.36,.03,.03,x,0,z-.16+i*.08),OC.rice)))],
   /* 村の家（中東）: 塀で囲んだ中庭と平屋根の家。村の家（東アジア）: 勾配屋根の母屋と離れ、庭の塀。物置 */
   obFarmME:()=>[obx(.5,.26,.42,-.2,0,-.24), tone(obx(.54,.03,.46,-.2,.26,-.24),.8), obx(.3,.18,.3,.3,0,.3), tone(obx(.34,.03,.34,.3,.18,.3),.8),
     obx(1,.13,.04,0,0,-.48), obx(1,.13,.04,0,0,.48), obx(.04,.13,1,-.48,0,0), obx(.04,.13,.6,.48,0,-.2), tone(obx(.08,.14,.02,-.2,.01,-.02),DK)],
-  obFarmCN:()=>[obx(.66,.24,.36,0,0,-.26), tone(at(obRoof(.74,.16,.46),0,.32,-.26),.6), obx(.26,.18,.4,-.32,0,.18), tone(at(obRoofZ(.34,.12,.46),-.32,.24,.18),.6),
-    obx(.68,.1,.03,.14,0,.385), obx(.03,.1,.5,.465,0,.15), tone(obx(.3,.05,.02,0,.12,-.07),GL)],
-  obShed:()=>[obx(.4,.18,.3,0,0,0), tone(at(obRoof(.46,.1,.36),0,.23,0),.6), tone(obx(.14,.13,.02,0,0,.15),DK)],
-  /* 大都市の事務所ビル: 低い台と薄い板の塔 */
-  obOffice:()=>[obx(.95,.2,.8,0,0,0), tone(obx(.97,.02,.82,0,.2,0),.8), obx(.7,1.5,.4,0,.22,0), tone(obx(.62,1.4,.42,0,.27,0),GL), tone(obx(.74,.03,.44,0,1.72,0),.8), tone(obx(.3,.1,.2,.1,1.75,0),DK)],
-  /* メトロポリタンの超高層: 上へ細くなる八角の塔と尖塔 */
-  obSuper:()=>{ const body=k=>{ const g=loft([[.2,.36*k,.36*k],[1.7,.3*k,.3*k],[2.9,.2*k,.2*k],[3.4,.08*k,.08*k]],O8); g.rotateX(-Math.PI/2); return g; };
-    return [obx(.95,.2,.95,0,0,0), tone(obx(.97,.02,.97,0,.2,0),.8), tone(body(1),GL), ...[0,1,2,3].map(i=>at(obx(.05,3.1,.05,.3,.2,0).rotateZ(.083),0,0,0,0,i*Math.PI/2+Math.PI/8,0)),
-      ...[1,1.7,2.4].map(y=>at(obPrism(.33-.055*(y-.2),.33-.055*(y-.2),.04,O8),0,y,0)), tone(at(new THREE.CylinderGeometry(.01,.03,.6,5),0,3.7,0),DK)]; },
-  /* メトロポリタンの積層都市: 1街区を占める段々の巨大建築。段ごとにガラスの帯と屋上の緑、頂に塔 */
-  obArco:()=>[...[[1,0,.5],[.8,.5,.5],[.6,1,.5],[.4,1.5,.7]].flatMap(([w,y,h])=>[obx(w,h,w,0,y,0), tone(obx(w+.01,h*.5,w+.01,0,y+h*.3,0),GL), tone(obx(w,.02,w,0,y+h,0),OC.crop)]),
-    tone(obx(.42,.03,.42,0,2.2,0),.8), tone(at(new THREE.CylinderGeometry(.012,.03,.5,5),0,2.45,0),DK)],
-  /* メトロポリタンの連結超高層: 3本の塔を2段の空中の輪でつなぐ */
-  obMega:()=>{ const tw=(x,z,h)=>{ const g=loft([[.2,.2,.2],[h*.6,.17,.17],[h,.09,.09]],O8); g.rotateX(-Math.PI/2); g.translate(x,0,z); return [tone(g,GL), at(obPrism(.1,.1,.04,O8),x,h,z), tone(at(new THREE.CylinderGeometry(.008,.02,.4,5),x,h+.2,z),DK)]; };
-    return [obx(1,.2,1,0,0,0), tone(obx(1.02,.02,1.02,0,.2,0),.8), ...tw(0,.27,3.6), ...tw(-.25,-.17,3.1), ...tw(.25,-.17,2.7), ...[1.1,2].flatMap(y=>[at(obPrism(.46,.46,.07,O8),0,y,0), tone(at(obPrism(.47,.47,.03,O8),0,y+.02,0),GL)])]; },
-  /* 中東の大都市の塔: 細い塔に、斜めに切った頂部 */
-  obTowerME:()=>[obx(.9,.16,.9,0,0,0), tone(at(obDomeG(.16,.14),.28,.16,.28),.9), obx(.46,1.7,.46,-.1,.16,-.1), ...[.5,.9,1.3,1.7].map(y=>tone(obx(.47,.2,.47,-.1,y-.14,-.1),GL)),
-    tone(at(loft([[-.23,.23,.2],[.23,.23,.2]],OB_SAW),-.1,2.06,-.1),.8)],
+  obFarmCN:()=>[obBase(.66,.24,.36,0,-.26),tone(at(obRoof(.74,.135,.46),0,.3075,-.26),.52),
+    tone(obx(.76,.033,.042,0,.367,-.26),.64),obBase(.26,.18,.42,-.32,.16),
+    tone(at(obRoofZ(.34,.11,.46),-.32,.235,.18),.55),tone(obx(.04,.03,.49,-.32,.28,.165),.68),
+    tone(obx(.37,.08,.026,.095,.105,-.08),GL),tone(obBase(.15,.18,.025,-.076,-.072),DK),
+    obBase(.41,.095,.035,.005,.381),obBase(.105,.095,.035,.425,.381),obBase(.03,.1,.49,.465,.15),
+    obBase(.16,.1,.03,.39,-.09),...[.205,.378].map(x=>obBase(.036,.17,.044,x,.38)),
+    tone(at(obRoof(.254,.066,.12),.292,.203,.35),.57)],
+  obShed:()=>[obBase(.4,.17,.3,0,0),tone(obx(.46,.022,.36,0,.17,0),.69),
+    tone(at(obRoof(.46,.088,.36),0,.236,0),.52),tone(obBase(.17,.14,.024,0,.15),DK),
+    obx(.22,.024,.034,0,.14,.15),...[-1,1].flatMap(i=>[obBase(.022,.14,.03,i*.094,.15),
+      tone(barG([i*.2,.02,-.13],[i*.2,.154,.13],.019,.019),.64)])],
+  /* 事務所の縦フィンは前後に貫通させて両面を兼ねる */
+  obOffice:()=>[...obPodium(.97,.82,.17),
+    tone(obFaces(obx(.67,1.13,.41,0,.2,0),[4,5]),obGlass),
+    tone(obFaces(obx(.51,.4,.37,-.08,1.33,0),[0,4,5]),obGlass),
+    obFaces(obx(.09,1.56,.46,-.31,.2,0),obTop),obFaces(obx(.055,1.16,.46,.32,.2,0),obTop),
+    obFaces(obx(.04,1.53,.44,.14,.2,0),obWalls),
+    tone(obFaces(obx(.71,.045,.47,0,1.31,0),obTop),.83),obFaces(obx(.55,.035,.42,-.08,1.73,0),obTop),
+    tone(obFaces(obx(.18,.085,.19,-.215,1.765,0),obTop),.68),tone(at(box(.23,.016,.25),.015,1.79,0,.21),DK)],
+  obSuper:()=>obSpire(false),
+  obArco:()=>obArcology(false),
+  obMega:()=>obMegaCity(false),
+  /* 砂岩色の縁と尖頭アーチを重ねた格子、八角の冠 */
+  obTowerME:()=>[...obPodium(.9,.9,.13),tone(obFaces(obx(.45,1.7,.45,-.08,.16,-.08),obWalls),obGlass),
+    ...[-1,1].flatMap(i=>[obFaces(obx(.04,1.7,.48,-.08+i*.199,.16,-.08),obWalls),
+      ...[0,Math.PI/2].flatMap(a=>[.16,.98].map(y=>
+        tone(at(obFaces(barG([i*.21,y,0],[0,y+.85,0],.036,.458),[4,5]),-.08,0,-.08,0,a),obBronze)))]),
+    tone(obx(.49,.06,.51,-.08,1.86,-.08),obBronze),
+    at(new THREE.CylinderGeometry(.14,.26,.21,8,1,true),-.08,2.025,-.08,0,Math.PI/8),
+    tone(at(new THREE.CylinderGeometry(.07,.14,.13,8),-.08,2.195,-.08,0,Math.PI/8),.57),
+    obFaces(obx(.18,.095,.25,.28,.16,.21),obTop)],
   /* 都市の道路（長さ1、z 向き）: 車道、歩道、中央の線。交差点 */
   obRoadCity:()=>[tone(obx(.5,.02,1,0,0,0),OC.asph), ...[-.3,.3].map(x=>tone(obx(.1,.035,1,x,0,0),OC.walk)), ...[-.33,0,.33].map(z=>tone(obx(.015,.024,.18,0,0,z),OC.line))],
   obCross:()=>[tone(obx(.7,.02,.7,0,0,0),OC.asph), ...[[1,1],[1,-1],[-1,1],[-1,-1]].map(([a,b])=>tone(obx(.1,.035,.1,a*.3,0,b*.3),OC.walk)),
@@ -1731,12 +2057,14 @@ const GROUND_SHAPES={
   /* ---- 木（第4回、2026-11-15。ユーザー「森林も現在のに加えて、針葉樹、熱帯雨林など」）。幅はおよそ1、根元は y = 0。色つき ---- */
   /* 広葉樹: 今のゲームの木（丸い塊）に短い幹を足した形。針葉樹: 幹と3段の円すい。熱帯雨林の高木: 細く高い幹の上に平たい樹冠、下に低い樹冠。
      ヤシ: 曲がった幹と放射の葉。下生え: 低い茂み */
+  forestBroad:groundBroadGrove,
+  forestConifer:()=>groundFirGrove(false),
   detailPalm:()=>groundDetailPalm(false),
   detailBroad:()=>[tone(at(new THREE.CylinderGeometry(.055,.085,.55,5,1,true),0,.275,0),OT.trunk),
     tone(at(new THREE.IcosahedronGeometry(.56,0),0,.82,0),OT.broad)],
   detailLowShrub:()=>groundDetailShrub(false),
   baghdadShrub:()=>groundBaghdadShrub(false),
-  detailReeds:()=>[new THREE.ConeGeometry(.07,.17,4)],
+  detailReeds:()=>groundReedClump(false),
   obTreeBroad:()=>[tone(at(new THREE.CylinderGeometry(.06,.09,.4,5),0,.2,0),OT.trunk), tone(obBlob(.5,.55,.5,0,.85,0),OT.broad), tone(obBlob(.32,.34,.32,.22,.6,.12),OT.broad2)],
   obTreeConifer:()=>[tone(at(new THREE.CylinderGeometry(.05,.08,.5,5),0,.25,0),OT.trunk), ...[[.46,.75,.6],[.36,.65,1.05],[.24,.6,1.5]].map(([r,h,y],i)=>tone(at(new THREE.ConeGeometry(r,h,6),0,y,0),i%2?OT.fir2:OT.fir))],
   obTreeRain:()=>[tone(at(new THREE.CylinderGeometry(.05,.1,1.7,5),0,.85,0),OT.trunk), tone(obBlob(.62,.24,.62,0,1.85,0),OT.rain), tone(obBlob(.36,.2,.36,.2,2.02,-.1),OT.rain2),
@@ -1764,25 +2092,10 @@ const GROUND_SHAPES={
   obFireTanks:()=>[tone(obx(1.6,.02,1.4,0,-.02,0),.7), ...GROUND_SHAPES.obTanks()],
   obFireForest:()=>{ const P=[], put=obPut(P), r=obRnd(91); P.push(tone(obx(3.4,.02,2.4,0,-.02,0),[.56,.62,.44]));
     for(let i=0;i<5;i++) for(let j=0;j<3;j++) put(GROUND_SHAPES[r()<.8?'obTreeConifer':'obTreeBroad'](),-1.3+i*.65+(r()-.5)*.25,-.75+j*.75+(r()-.5)*.25,.5+r()*.2); return P; },
-  /* 目印の建物の半壊（2026-11-16。ユーザー「真ん中のランドマークの半壊モデルも」）。元の形が分かるように、折れた所・残った骨組み・落ちた上半分で壊れを見せる。
-     obCut: 先細りの八角の塔を高さ hc で折る（割れ口は暗い）。obSkirt: すそのがれき */
-  obSuperRuin:()=>{ const sec=(y0,y1,r0,r1)=>{ const g=loft([[y0,r0,r0],[y1,r1,r1]],O8); g.rotateX(-Math.PI/2); return g; };
-    return [...obSkirt(1.5), obx(.95,.2,.95,0,0,0), tone(obx(.97,.02,.97,0,.2,0),.7), tone(sec(.2,1.7,.36,.3),GL), tone(sec(1.7,1.95,.3,.285),GL), tone(at(obPrism(.27,.27,.03,O8),0,1.94,0),DK),
-      tone(at(sec(1.9,2.75,.15,.05),.12,0,.08),.5),                                                               // 残った芯
-      ...[0,1,2,3].map(i=>at(obx(.05,i%2?2.6:1.85,.05,.3,.2,0).rotateZ(.083),0,0,0,0,i*Math.PI/2+Math.PI/8,0)),      // 骨組みは2本が割れ口の上まで残る
-      ...[1,1.7].map(y=>at(obPrism(.33-.055*(y-.2),.33-.055*(y-.2),.04,O8),0,y,0)),
-      tone(at(loft([[0,.2,.2],[.75,.11,.11],[1.05,.05,.05]],O8),.74,.2,-.6,0,.5,0),.36), tone(obBlob(.2,.1,.18,.62,.05,-.5),.58), tone(obBlob(.16,.09,.16,1.2,.05,-.05),.58)]; },   // 落ちた上半分
-  obMegaRuin:()=>{ const tw=(x,z,H,hc)=>{ const rr=y=>y<H*.6?.2-(.03)*(y-.2)/(H*.6-.2):.17-.08*(y-H*.6)/(H*.4), S=[[.2,.2,.2]]; if(hc>H*.6) S.push([H*.6,.17,.17]); S.push([hc,rr(hc),rr(hc)]);
-        const g=loft(S,O8); g.rotateX(-Math.PI/2); g.translate(x,0,z); return [tone(g,GL), hc<H?tone(at(obPrism(rr(hc)*.9,rr(hc)*.9,.03,O8),x,hc-.01,z),DK):at(obPrism(.1,.1,.04,O8),x,H,z)]; };
-    return [...obSkirt(1.55), obx(1,.2,1,0,0,0), tone(obx(1.02,.02,1.02,0,.2,0),.7), ...tw(0,.27,3.6,3.6), ...tw(-.25,-.17,3.1,1.55), ...tw(.25,-.17,2.7,2.3),
-      at(obPrism(.46,.46,.07,O8),0,1.1,0), tone(at(obPrism(.47,.47,.03,O8),0,1.12,0),GL), at(obPrism(.3,.3,.07,O8),.125,2,.05), tone(at(obPrism(.31,.31,.03,O8),.125,2.02,.05),GL),   // 上の輪は半分だけ残る
-      tone(at(loft([[0,.15,.15],[1.2,.09,.09]],O8),-.75,.16,-.55,0,-.6,0),.36), tone(obBlob(.2,.1,.18,-.6,.05,-.62),.58), tone(obBlob(.17,.09,.15,.72,.05,.3),.58)]; },
-  obArcoRuin:()=>[...obSkirt(1.6), ...[[1,0,.5],[.8,.5,.5]].flatMap(([w,y,h])=>[obx(w,h,w,0,y,0), tone(obx(w+.01,h*.5,w+.01,0,y+h*.3,0),GL), tone(obx(w,.02,w,0,y+h,0),.5)]),
-    obx(.34,.5,.6,-.13,1,0), tone(obx(.35,.25,.61,-.13,1.15,0),GL), tone(obx(.3,.02,.56,-.13,1.5,0),DK), obx(.2,.42,.3,-.2,1.5,-.1), tone(obx(.16,.02,.26,-.2,1.92,-.1),DK),    // 3段目は半分、頂は割れた芯
-    tone(obBlob(.2,.1,.2,.22,1.06,.1),.58), tone(obBlob(.15,.08,.14,.2,1.05,-.2),.58), tone(obBlob(.22,.11,.2,.62,.06,.6),.58), tone(obBlob(.18,.1,.2,-.7,.05,-.4),.58)],
-  obTwinRuin:()=>{ const tw=(x,h,z,cut)=>[at(obPrism(.19,.19,h,O8),x,0,z), tone(at(obPrism(.195,.195,h*.82,O8),x,h*.1,z),GL), cut?tone(at(obPrism(.17,.17,.03,O8),x,h,z),DK):at(obPrism(.2,.2,.04,O8),x,h,z)];
-    return [...obSkirt(1.5), obx(1,.16,.8,0,0,0), tone(obx(1.02,.02,.82,0,.16,0),.7), ...tw(-.26,2.3,.08), ...tw(.26,1.05,-.08,true), obx(.2,.1,.14,-.1,1.35,0),
-      tone(at(obPrism(.17,.17,.7,O8),.72,.17,-.4,Math.PI/2-.12,.5,0),.36), tone(obBlob(.18,.1,.16,.6,.05,.3),.58)]; },
+  obSuperRuin:()=>obSpire(true),
+  obMegaRuin:()=>obMegaCity(true),
+  obArcoRuin:()=>obArcology(true),
+  obTwinRuin:()=>obTwins(true),
   obOrgEA3D1:()=>obCityFree('org','EA',3,53,{dmg:1}),
   obCityEA2D1F:()=>GROUND_SHAPES.obCityEA2D1(), obCityEA2D2F:()=>GROUND_SHAPES.obCityEA2D2(), obOrgEA2D1F:()=>GROUND_SHAPES.obOrgEA2D1(), obOrgEA2D2F:()=>GROUND_SHAPES.obOrgEA2D2(), obSuperRuinF:()=>GROUND_SHAPES.obSuperRuin(),
   /* 見本用: 町の並び（ゲームの置き方と同じ決まりで並べる）。今の灰色の箱、中東、華南、広州、港と基地。手前の4両は戦車（大きさの比べ用） */
