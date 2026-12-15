@@ -69,7 +69,7 @@ function tutorialTick(){
 }
 function tutorialFrame(){
   if(!tutorialActive()){ tutorialFrames.forEach(e=>e.hidden=true); return; }
-  if(tutorialCondition()==='view'&&!camAnim){ const a=getAngles(); if(tutorial.angles&&(rotKeys.size||stick.az||stick.el||tutorial.dragging)){ const d=Math.abs(((a.az-tutorial.angles.az+540)%360)-180)+Math.abs(a.el-tutorial.angles.el); tutorial.rotation+=d; if(tutorial.rotation>=45) tutorialAdvance(); } tutorial.angles=a; }
+  if(tutorialCondition()==='view'&&!camAnim){ const a=getAngles(); if(tutorial.angles&&(rotKeys.size||tutorial.dragging)){ const d=Math.abs(((a.az-tutorial.angles.az+540)%360)-180)+Math.abs(a.el-tutorial.angles.el); tutorial.rotation+=d; if(tutorial.rotation>=45) tutorialAdvance(); } tutorial.angles=a; }
   if(!talking) talkEl.hidden=over;
   const row=op.tutorial[tutorial.step], targets=row.targets.map(s=>document.querySelector(s));
   tutorialFrames.forEach((e,i)=>{ const t=targets[i], r=t&&t.getBoundingClientRect(); e.hidden=!r||!r.width||!r.height||over; if(!e.hidden) Object.assign(e.style,{left:(r.left-4)+'px',top:(r.top-4)+'px',width:(r.width+8)+'px',height:(r.height+8)+'px'}); });

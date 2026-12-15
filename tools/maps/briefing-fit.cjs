@@ -53,7 +53,11 @@ function labels({fit}){
   const fixed=t=>t.previousElementSibling?.tagName==='rect';
   const rect=t=>{const b=t.getBBox();return [b.x,b.y,b.x+b.width,b.y+b.height]};
   const overlap=(a,b,m=0)=>a[0]<b[2]+m&&a[2]>b[0]-m&&a[1]<b[3]+m&&a[3]>b[1]-m;
-  const outside=a=>a[0]<x||a[1]<y||a[2]>x+width||a[3]>y+height;
+  // 盤外の町は viewBox の左右の余白も含む実際の地図枠で測る。
+  const outside=(a,t)=>{
+    const frame=t.classList.contains('br-surround-town')?svg.querySelector('.br-front-base').getBBox():svg.viewBox.baseVal;
+    return a[0]<frame.x||a[1]<frame.y||a[2]>frame.x+frame.width||a[3]>frame.y+frame.height;
+  };
   if(fit){
     const boxes=[...svg.querySelectorAll('.br-new path[fill^="rgba"][stroke],:scope > circle')].map(rect);
     for(const el of svg.querySelectorAll('[data-orig]')){
@@ -69,7 +73,7 @@ function labels({fit}){
         for(let j=0;j<n;j++){
           const angle=2*Math.PI*j/n,dx=i*step*Math.sin(angle),dy=i*step*Math.cos(angle);
           const b=box.map((v,k)=>v+(k%2?dy:dx));
-          if(outside(b)||boxes.some(a=>overlap(a,b,.12)))continue;
+          if(outside(b,t)||boxes.some(a=>overlap(a,b,.12)))continue;
           const move=el=>{
             const orig={x:el.getAttribute('x'),y:el.getAttribute('y')};
             el.dataset.orig=JSON.stringify(orig);
@@ -97,7 +101,7 @@ function labels({fit}){
   }
   const r={overlap:[],outsideText:[]};
   nodes.forEach((a,i)=>{
-    if(outside(rect(a)))r.outsideText.push(a.textContent);
+    if(outside(rect(a),a))r.outsideText.push(a.textContent);
     for(const b of nodes.slice(i+1))if(overlap(rect(a),rect(b)))r.overlap.push([a.textContent,b.textContent]);
   });
   return r;
@@ -113,7 +117,7 @@ function overview({fit,s}){
   canvas.width=Math.ceil(w*k);canvas.height=Math.ceil(h*k);
   const ctx=canvas.getContext('2d');
   ctx.scale(k,k);ctx.translate(0,h);
-  for(const p of svg.querySelectorAll('#x-land path'))ctx.fill(new Path2D(p.getAttribute('d')));
+  for(const p of svg.querySelectorAll('#x-land path,#br-ov-land path'))ctx.fill(new Path2D(p.getAttribute('d')));
   const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;
   const outside=([x,y])=>x<0||x>w||y>0||y< -h;
   const land=([x,y])=>!outside([x,y])&&data[4*(Math.floor((y+h)*k)*canvas.width+Math.floor(x*k))+3]>127;
@@ -139,7 +143,7 @@ function overview({fit,s}){
     if(P.some(outside))report.outside.arrows++;
     else if(!onLand(P))report.sea.push(P);
   }
-  for(const [key,selector] of Object.entries({fronts:'.x-line path',regions:'.x-occ path[stroke="#ff8f7e"]',circles:'.x-fx path[fill="rgba(255,195,95,.22)"]'})){
+  for(const [key,selector] of Object.entries({fronts:'.x-line path,.br-ov-line path',regions:'.br-ov-occ path,.x-occ path[stroke="#ff8f7e"]',circles:'.x-fx path[fill="rgba(255,195,95,.22)"]'})){
     const paths=[...svg.querySelectorAll(selector)];
     if(fit&&key==='regions')for(const p of paths){
       const P=pts(p);
@@ -157,21 +161,13 @@ function operation({i,id,sea}){
   const s=__p.OPS.find(o=>o.id==='__op').briefing.slides[i];
   const {width,height}=svg.viewBox.baseVal,box=svg.getBoundingClientRect();
   const k=Math.max(width*box.height/box.width,height)/80;
-  const border=svg.querySelector('#br-front-board path');
+  const border=svg.querySelector('.br-front-area');
   const point=([x,y])=>new DOMPoint(x,-y);
-  const water=new Path2D(sea.length?window.__geo.d(sea)+'Z':'');
+  const water=new Path2D(sea.length?'M'+sea.map(([x,y])=>[x,-y]).join('L')+'Z':'');
   const ctx=document.createElement('canvas').getContext('2d');
   const wet=([x,y])=>ctx.isPointInPath(water,x,-y);
   const inside=p=>border.isPointInFill(point(p));
   const fronts=[s.frontLine,...(s.pocketLine?[s.pocketLine]:[]),...(s.lines||[])];
-  if(id==='kuwaitSouth'){
-    // 西→東の境界。両端から盤外へ水平に延長して北側を味方色にする。
-    const a=s.frontLine[0],b=s.frontLine.at(-1);
-    const d=window.__geo.d([[0,a[1]],...s.frontLine,[120,b[1]],[120,90],[0,90]])+'Z';
-    const [red,blue]=svg.querySelectorAll('.br-front-fill path');
-    red.setAttribute('d','M0,0L120,0L120,-90L0,-90Z'+d);
-    blue.setAttribute('d',d);
-  }
   const fills=[...svg.querySelectorAll('.br-front-fill path')];
   const own=(p,e)=>fills.some(f=>f.getAttribute('fill').startsWith(e?'rgba(255,':'rgba(80,')&&f.isPointInFill(point(p)));
   const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);

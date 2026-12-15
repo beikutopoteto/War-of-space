@@ -49,7 +49,7 @@ function inspectMap({slide:s,w,h,bridges=[],ends,scale,sea=[]}) {
   const [,,vw,vh]=svg.getAttribute('viewBox').split(' ').map(Number);
   const box=svg.getBoundingClientRect(), k=scale??Math.max(vw*box.height/box.width,vh)/80;
   const boundaries=[...svg.querySelectorAll('.br-front-lines > g > path:first-child')].map(pts);
-  const clip=svg.querySelector('#br-front-board path');
+  const clip=svg.querySelector('.br-front-area');
   const border=clip?pts(clip):[[0,0],[w,0],[w,-h],[0,-h]];
   const edge=([x,y])=>border.some(([a,b],i)=>{
     const [u,v]=border[(i+1)%border.length],dx=u-a,dy=v-b;

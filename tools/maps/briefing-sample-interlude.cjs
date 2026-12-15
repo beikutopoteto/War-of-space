@@ -33,7 +33,7 @@ function grabWorld(f, m, box, names) {
     if (names && !names.includes(n)) continue;
     for (const r of rings(ft.geometry)) {
       if (hasDatelineJump(r)) continue;
-      if (!r.some(c => c[0] >= box[0] && c[0] <= box[2] && c[1] >= box[1] && c[1] <= box[3])) continue;
+      if (!((xs=>(ys=>Math.max(...xs)>=box[0]-12&&Math.min(...xs)<=box[2]+12&&Math.max(...ys)>=box[1]-12&&Math.min(...ys)<=box[3]+12)(r.map(c=>c[1])))(r.map(c=>c[0])))) continue;
       const step = r.length > 40 ? 3 : r.length > 16 ? 2 : 1;
       out.push(r.filter((_, i) => i % step === 0 || i === r.length - 1).map(c => P(m, c[0], c[1])));
     }
@@ -47,7 +47,7 @@ function grabGlobeLonLat(f, box = null) {
   for (const ft of read(f).features) {
     for (const r of rings(ft.geometry)) {
       if (hasDatelineJump(r)) continue;
-      if (box && !r.some(c => c[0] >= box[0] && c[0] <= box[2] && c[1] >= box[1] && c[1] <= box[3])) continue;
+      if (box && !((xs=>(ys=>Math.max(...xs)>=box[0]-12&&Math.min(...xs)<=box[2]+12&&Math.max(...ys)>=box[1]-12&&Math.min(...ys)<=box[3]+12)(r.map(c=>c[1])))(r.map(c=>c[0])))) continue;
       const step = box ? (r.length > 80 ? 2 : 1) : (r.length > 60 ? 3 : r.length > 20 ? 2 : 1);
       out.push(r.filter((_, i) => i % step === 0 || i === r.length - 1).map(c => [+c[0].toFixed(2), +c[1].toFixed(2)]));
     }
@@ -263,7 +263,7 @@ fitFront(opSlides,terrainBoard,terrainId);
       id: '__ov', name: '地上戦の幕開け（仮）', ground: '__ov', date: 'A.E. 45.04.28–08.20', start: '08:00',
       briefing: {
         en: 'EARTH THEATER OVERVIEW', command: 'EARTH FEDERATION / CENTRAL COMMAND', file: 'OV-2-00', theater: 'EARTH-MOON / NORTHERN HEMISPHERE', duration: 1440,
-        map: { viewBox: [0, -O.h, O.w, O.h], labels: [] },
+        mapStyle: 'overview', map: { viewBox: [0, -O.h, O.w, O.h], labels: [] },
         slides: ovSlides.map(s => ({ ...s, from: 0, to: 0 }))
       }
     });
@@ -1121,14 +1121,13 @@ fitFront(opSlides,terrainBoard,terrainId);
         return pts;
       };
       if (fill && s.frontLine && s.frontLine.length > 1) {
-        const fl = s.frontLine;
-        const friendPoly = [...fl, [0, 36], [0, 0]];
-        const enemyPoly = [...fl, [48, 36], [48, 0]];
+        // 前線の延長と盤周での閉じ方は本編と共有し、演習用の色と包囲だけを加える。
+        const [enemy,friend] = fill.querySelectorAll('path');
         const holes = (s.pockets || []).map(pk => d(circlePoly(pk.at[0], pk.at[1], pk.rx, pk.ry)) + 'Z').join('');
-        fill.replaceChildren();
         var K = (() => { const vb = svg.getAttribute('viewBox').split(' ').map(Number), bx = svg.getBoundingClientRect(); return Math.max(vb[2] / (bx.width / bx.height || 1.9), vb[3]) / 80; })();
-        el('path', { d: d(friendPoly) + 'Z' + holes, 'fill-rule': 'evenodd', fill: 'rgba(80,165,255,.18)', 'clip-path': 'url(#br-front-board)' }, fill);
-        el('path', { d: d(enemyPoly) + 'Z', fill: 'rgba(255,100,80,.20)', 'clip-path': 'url(#br-front-board)' }, fill);
+        friend.setAttribute('d', friend.getAttribute('d') + holes);
+        friend.setAttribute('fill', 'rgba(80,165,255,.18)');
+        enemy.setAttribute('fill', 'rgba(255,100,80,.20)');
         for (const pk of s.pockets || []) {
           const pd = d(circlePoly(pk.at[0], pk.at[1], pk.rx, pk.ry)) + 'Z';
           el('path', { d: pd, fill: 'rgba(255,100,80,.26)', stroke: '#ff7e6e', 'stroke-width': .24 * K, 'stroke-dasharray': `${.6 * K} ${.35 * K}`, 'clip-path': 'url(#br-front-board)' }, fill);
@@ -1171,8 +1170,6 @@ fitFront(opSlides,terrainBoard,terrainId);
         }
         base = el('g', { class: 'x-base', 'clip-path': 'url(#x-ov-frame)' });
         svg.insertBefore(base, layer);
-        // 海（今の俯瞰の地図と同じ #0b2a44）
-        el('rect', { x: vb[0], y: vb[1], width: vb[2], height: vb[3], fill: '#0b2a44' }, base);
         // 陸地（今の俯瞰の地図と同じ #2a2f33・国境 #46525e）
         const cp = el('clipPath', { id: 'x-land' }, defs);
         for (const r of geo.ov.land) {

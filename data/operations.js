@@ -254,7 +254,7 @@ WOS_DATA.operations=[
       {name:'予約と戻す', condition:'queue', targets:['#roster','#undoBtn'], marks:[{label:'C',pos:[-80,70],alt:0},{label:'D',pos:[-60,125],alt:0}], text:'Shift+クリックで、経由地を予約できます。「目標 C」「目標 D」の順に Shift+クリックして、C を通って D へ。……間違えたら、右上の「戻す」か Ctrl+Z で取り消せます。'},
       {name:'戦区軍で動かす', condition:'group', targets:['#newGrp'], marks:[{label:'E',pos:[50,105],alt:0}], text:'艦隊は、戦区軍にまとめて動かせます。Shift+クリックで2つ以上選んで、右下の「＋」で戦区軍に。そのまま「目標 E」へ動かしてください。戦区軍の全軍は、G キーで選べます。'},
       {name:'時間', condition:'speed', targets:['#speed'], text:'時間は右上で、止めることも速めることもできます。一時停止は Space キーです。止めているあいだも、命令は出せます。'},
-      {name:'視点', condition:'view', targets:['#camSticks','#camView'], text:'戦場を見渡してみてください。視点はドラッグか左下のスティックで回して、ホイールで寄ります。右上の VIEW でも切り替えられます。'},
+      {name:'視点', condition:'view', targets:['#camView'], text:'戦場を見渡してみてください。視点はドラッグか十字キーで回して、ホイールで寄ります。右上の VIEW でも切り替えられます。'},
       {name:'索敵', condition:'sight', targets:[], text:'北の防空隊は、まだ見えていません。……敵は、味方の視界に入るまで映りません。艦隊を北へ回り込ませてください。'},
       {name:'攻撃', condition:'attack', targets:[], text:'敵をクリックすると、「攻撃」と「ここへ移動」を選べます。防空隊を一つ、攻撃してください。'},
       {name:'艦載機', condition:'launch', targets:['#fl3'], text:'空母航空打撃群は、近くの敵へ艦載機を自動で出します。敵に近づけてみてください。'},

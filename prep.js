@@ -1826,7 +1826,7 @@ function brDrawBoard(svg, { board, labels=[], towns=[], id }) {
     svg.insertBefore(g, svg.querySelector(before));
     return g;
   };
-  const base = group('.br-front-fill'), layer = group('.br-front-lines');
+  const base = group('.br-front-fill'), layer = group('.br-front-outside, .br-front-lines');
   if(grid){
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(w / grid.stepKm);
@@ -1889,13 +1889,100 @@ function brDrawBoard(svg, { board, labels=[], towns=[], id }) {
     stroke([[x-.4,y-s*.4],[x+.4,y+s*.4]], '#ffd066', .18);
   for (const {x,y,widthKm} of board.fords)
     el('circle',{cx:x,cy:-y,r:widthKm/2,fill:'#c9bc9a'},layer);
+  const labelLayer = labels.length ? group('.br-front-lines') : null;
   for (const [name,x,y] of labels) {
-    const t = el('text',{x,y:-y,fill:'#c9bc9a',class:'br-lbl'},layer);
+    const t = el('text',{x,y:-y,fill:'#c9bc9a',class:'br-lbl'},labelLayer);
     t.style.fontSize='1.15px';
     t.textContent=name;
   }
 }
 
+// 盤外の海岸データを切り、盤の辺との交点を残す。
+function brClipSea(sea,w,h){
+  for(const [axis,limit,sign] of [[0,0,1],[0,w,-1],[1,0,1],[1,h,-1]]){
+    sea=sea.flatMap((p,i)=>{
+      const q=sea.at(i-1);
+      const inside=(p[axis]-limit)*sign>=0;
+      const points=inside?[p]:[];
+      if(inside!==((q[axis]-limit)*sign>=0)){
+        const t=(limit-q[axis])/(p[axis]-q[axis]);
+        const cross=q.map((v,j)=>j===axis?limit:v+t*(p[j]-v));
+        points.unshift(cross);
+      }
+      return points;
+    });
+  }
+  return sea;
+}
+
+// 盤の辺に沿う区間だけを表示枠まで移し、両端は辺に直角につなぐ。
+function brExtendFill(poly,w,h,{x,y,width,height}){
+  const points=poly.filter(([u,v],i)=>u!==poly.at(i-1)[0]||v!==poly.at(i-1)[1]);
+  return points.flatMap(([u,v],i)=>{
+    const prev=points.at(i-1), next=points[(i+1)%points.length];
+    const a=u===0?x:u===w?x+width:u;
+    const b=v===0?-y-height:v===h?-y:v;
+    const edge=p=>(a!==u&&p[0]===u)||(b!==v&&p[1]===v);
+    if(!edge(prev)&&!edge(next)) return [[u,v]];
+    return [...(edge(prev)?[]:[[u,v]]),[a,b],...(edge(next)?[]:[[u,v]])];
+  });
+}
+// 盤内の地形はそのままに、外側だけに周辺の地形を重ねる。
+function brDrawSurround(svg,defs,data,id,w,h,{x,y,width,height}){
+  const frame=`M${x},${y}h${width}v${height}h${-width}Z`;
+  const clip=brEl('clipPath',{id:'br-surround'},defs);
+  brEl('path',{d:frame+`M0,0h${w}v${-h}h${-w}Z`,'clip-rule':'evenodd'},clip);
+  const base=brEl('g',{'clip-path':'url(#br-surround)'},svg);
+  const water=brEl('g',{'clip-path':'url(#br-surround)'},svg);
+  svg.insertBefore(base,svg.querySelector('.br-front-fill'));
+  const polygon=rings=>rings.map(r=>brPath(r)+'Z').join('');
+  if(data.shade){
+    const m=data.margin;
+    brEl('image',{href:data.shade,x:-m,y:-h-m,width:w+2*m,height:h+2*m},base);
+    brEl('path',{d:data.lakes.map(polygon).join(''),'fill-rule':'evenodd',fill:'#0b2a44',
+      stroke:'#5fa4c4','stroke-width':.15},water);
+    const lines=(paths,stroke,width,dash)=>brEl('path',{d:paths.map(p=>brPath(p)).join(''),
+      fill:'none',stroke,'stroke-width':width,'stroke-linejoin':'round','stroke-linecap':'round',
+      'stroke-dasharray':dash},water);
+    lines(data.rivers,'#5fa4c4',.22,'none');
+    lines(data.rail,'#c9bc9a',.15,'.45 .35');
+    lines(data.secondary,'#6f6858',.22,'none');
+    lines(data.main,'#a99d82',.32,'none');
+    const placed=[];
+    for(const [name,u,v] of data.towns){
+      if(u>=0&&u<=w&&v>=0&&v<=h) continue;
+      const left=u<0||(u>w/2&&u<=w);
+      const end=u+(left?-1:1)*(.8+name.length*1.15);
+      const lo=Math.min(u,end),hi=Math.max(u,end);
+      if(lo<x||hi>x+width||-v<y+1||-v>y+height-1) continue;
+      if(placed.some(([a,b,c])=>Math.abs(v-c)<1.8&&lo<b+.6&&hi>a-.6)) continue;
+      placed.push([lo,hi,v]);
+      brEl('circle',{cx:u,cy:-v,r:.48,fill:'#e9eef3'},water);
+      const t=brEl('text',{x:u+(left?-.8:.8),y:-v+.4,fill:'#c9bc9a',class:'br-lbl br-surround-town',
+        'text-anchor':left?'end':'start'},water);
+      t.style.fontSize='1.15px';
+      t.textContent=name;
+    }
+    return;
+  }
+  const land=data.land.map(polygon).join('');
+  // 盤内と同様に海は陣営色を覆い、市街の塗りは陣営色の下に置く。
+  brEl('path',{d:frame+land,'fill-rule':'evenodd',fill:'#0b2a44'},water);
+  brEl('path',{d:land,fill:'none',stroke:'#5fa4c4','stroke-width':.18},water);
+  for(const rings of data.urban){
+    const d=polygon(rings);
+    if(id==='kuwaitSouth'){
+      brEl('path',{d,'fill-rule':'evenodd',fill:'#55524c'},base);
+      brEl('path',{d,fill:'none',stroke:'rgba(220,226,232,.55)','stroke-width':.22,'stroke-dasharray':'.7 .5'},water);
+    }else brEl('path',{d,'fill-rule':'evenodd',fill:'rgba(200,200,200,.24)',stroke:'#c8c8c8',
+      'stroke-width':.15,'stroke-dasharray':'.4 .4'},base);
+  }
+  for(const rings of data.lakes)
+    brEl('path',{d:polygon(rings),'fill-rule':'evenodd',fill:'#0b2a44',stroke:'#5fa4c4','stroke-width':.15},water);
+  for(const line of data.rivers)
+    brEl('path',{d:brPath(line),fill:'none',stroke:'#5fa4c4','stroke-width':.22,
+      'stroke-linecap':'round','stroke-linejoin':'round'},water);
+}
 function brBuildMap(svg,op,B,terrain){
   // 見本と同じ順に地形を重ねる。従来の簡略地図とは二重に描かない。
   const detailed=B.map?.detailed && terrain;
@@ -1908,19 +1995,24 @@ function brBuildMap(svg,op,B,terrain){
   const defs=brEl('defs',{},svg);
   const front=B.mapStyle==='front';
   const w=terrain?.meta?.widthKm||96, h=terrain?.meta?.heightKm||72;
-  {
-    const box=svg.getBoundingClientRect(), aspect=box.width>0&&box.height>0?box.width/box.height:1.9;
-    brK=front?Math.max(vw/aspect,vh)/80:1;
-  }
+  const box=svg.getBoundingClientRect(), aspect=box.width>0&&box.height>0?box.width/box.height:1.9;
+  brK=front?Math.max(vw/aspect,vh)/80:1;
+  const surround=front&&terrain&&window.WOS_BOARD_SURROUND?.[op.ground];
+  let frame;
   if(front){
+    // xMidYMid meet で viewBox の両側に見える余白まで含める。
+    const dx=Math.max(0,vh*aspect-vw)/2, dy=Math.max(0,vw/aspect-vh)/2;
+    const x=Math.min(0,vx-dx), y=Math.min(-h,vy-dy);
+    frame={x,y,width:Math.max(w,vx+vw+dx)-x,height:Math.max(0,vy+vh+dy)-y};
     const clip=brEl('clipPath',{id:'br-front-board'},defs);
-    if(terrain?.display?.board) brEl('path',{d:brPath(terrain.display.board)+'Z'},clip);
-    else brEl('rect',terrain?{x:0,y:-h,width:w,height:h}:{x:vx,y:vy,width:vw,height:vh},clip);
+    brEl('rect',terrain?{x:0,y:-h,width:w,height:h}:frame,clip);
     if(terrain?.water?.sea?.length){
-      const mask=brEl('mask',{id:'br-front-land-mask'},defs);
-      if(terrain.display?.board?.length) brEl('path',{d:brPath(terrain.display.board)+'Z',fill:'#fff'},mask);
-      else brEl('rect',{x:0,y:-h,width:w,height:h,fill:'#fff'},mask);
-      brEl('path',{d:brPath(terrain.water.sea)+'Z',fill:'#000'},mask);
+      const clipped=brClipSea(terrain.water.sea,w,h);
+      const sea=surround?clipped:brExtendFill(clipped,w,h,frame);
+      terrain={...terrain,water:{...terrain.water,sea}};
+      const mask=brEl('mask',{id:'br-front-land-mask',maskUnits:'userSpaceOnUse',...frame},defs);
+      brEl('rect',{...frame,fill:'#fff'},mask);
+      brEl('path',{d:brPath(sea)+'Z',fill:'#000'},mask);
     }
     const hatch=brEl('pattern',{id:'br-front-hatch',width:1.1,height:1.1,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},defs);
     brEl('line',{x1:0,y1:0,x2:0,y2:1.1,stroke:'rgba(255,143,126,.45)','stroke-width':.22},hatch);
@@ -1931,12 +2023,16 @@ function brBuildMap(svg,op,B,terrain){
   }
   const gx0=Math.floor((vx-10)/10)*10, gx1=Math.ceil((vx+vw+10)/10)*10;
   const gy0=Math.floor((vy-10)/10)*10, gy1=Math.ceil((vy+vh+10)/10)*10;
-  brEl('rect',{x:gx0,y:gy0,width:gx1-gx0,height:gy1-gy0,fill:'#16202c'},svg);
-  for(let x=gx0;x<=gx1;x+=10) brEl('line',{x1:x,y1:gy0,x2:x,y2:gy1,stroke:'#1f2d3d','stroke-width':.08},svg);
-  for(let y=gy0;y<=gy1;y+=10) brEl('line',{x1:gx0,y1:y,x2:gx1,y2:y,stroke:'#1f2d3d','stroke-width':.08},svg);
+  if(front) brEl('rect',{class:'br-front-base',...frame,fill:'#2a2f33'},svg);
+  else{
+    brEl('rect',{x:gx0,y:gy0,width:gx1-gx0,height:gy1-gy0,fill:'#16202c'},svg);
+    for(let x=gx0;x<=gx1;x+=10) brEl('line',{x1:x,y1:gy0,x2:x,y2:gy1,stroke:'#1f2d3d','stroke-width':.08},svg);
+    for(let y=gy0;y<=gy1;y+=10) brEl('line',{x1:gx0,y1:y,x2:gx1,y2:y,stroke:'#1f2d3d','stroke-width':.08},svg);
+  }
   if(terrain){
-    const board=terrain.display?.board||[[0,0],[w,0],[w,h],[0,h]];
-    brEl('path',{d:brPath(board)+'Z',fill:'#2a2f33',stroke:'#4d6a86','stroke-width':.15,'stroke-dasharray':'.6 .4'},svg);
+    const board=terrain.display?.board?.length?terrain.display.board:[[0,0],[w,0],[w,h],[0,h]];
+    const outline=brEl('path',{d:brPath(board)+'Z',fill:front?'none':'#2a2f33',stroke:'#4d6a86','stroke-width':.15,'stroke-dasharray':'.6 .4'},svg);
+    if(front) outline.setAttribute('class','br-front-area');
     if(!front) brDrawMapWater(svg,terrain);
     for(const d of terrain.objects?.districts||[]){
       if(d.polygon?.length) brEl('path',{d:brPath(d.polygon)+'Z',fill:d.kind==='industrial'?'#4a4a4e':'#55524c',stroke:'none'},svg);
@@ -1945,9 +2041,13 @@ function brBuildMap(svg,op,B,terrain){
       if(p.polygon?.length) brEl('path',{d:brPath(p.polygon)+'Z',fill:'#2f5140'},svg);
     }
   }
-  if(front) brEl('g',{class:'br-front-fill','clip-path':'url(#br-front-board)'},svg);
+  if(front){
+    const fill=brEl('g',{class:'br-front-fill'},svg);
+    if(terrain?.water?.sea?.length) fill.setAttribute('mask','url(#br-front-land-mask)');
+  }
   if(terrain){
-    if(front) brDrawMapWater(svg,terrain);
+    if(surround) brDrawSurround(svg,defs,surround,op.ground,w,h,frame);
+    if(front) brDrawMapWater(svg,terrain,true);
     const roadAllow=B.map?.roads?new Set(B.map.roads):null;
     for(const r of terrain.objects?.roads||[]){
       if(roadAllow&&!roadAllow.has(r.id)) continue;
@@ -1964,8 +2064,15 @@ function brBuildMap(svg,op,B,terrain){
     for(const rv of terrain.water?.rivers||[]){
       if(rv.points?.length) brEl('path',{d:brPath(rv.points),fill:'none',stroke:'#5fa4c4','stroke-width':.4,'stroke-linejoin':'round'},detail);
     }
+    const {x,y,width,height}=frame;
+    const area=svg.querySelector('.br-front-area').getAttribute('d');
+    brEl('path',{class:'br-front-outside',d:`M${x},${y}h${width}v${height}h${-width}Z`+area,
+      'fill-rule':'evenodd',fill:'rgba(20,26,34,.28)'},svg);
   }
-  if(front) brEl('g',terrain?.water?.sea?.length?{class:'br-front-lines',mask:'url(#br-front-land-mask)'}:{class:'br-front-lines'},svg);
+  if(front){
+    const lines=brEl('g',{class:'br-front-lines','clip-path':'url(#br-front-board)'},svg);
+    if(terrain?.water?.sea?.length) lines.setAttribute('mask','url(#br-front-land-mask)');
+  }
   if(terrain||front){
     for(const l of B.map?.labels||[]){
       const [x,y]=l.at;
@@ -1995,9 +2102,12 @@ function brLabelSize(e,size){
   e.style.fontSize=(size*brK)+'px';
   e.style.strokeWidth=(.45*brK)+'px';
 }
-function brDrawMapWater(svg,terrain){
+function brDrawMapWater(svg,terrain,front=false){
   if(terrain.water?.sea?.length) brEl('path',{d:brPath(terrain.water.sea)+'Z',fill:'#0b2a44'},svg);
-  if(terrain.water?.coast?.length) brEl('path',{d:brPath(terrain.water.coast),fill:'none',stroke:'#5fa4c4','stroke-width':.18},svg);
+  if(terrain.water?.coast?.length){
+    const coast=brEl('path',{d:brPath(terrain.water.coast),fill:'none',stroke:'#5fa4c4','stroke-width':.18},svg);
+    if(front) coast.setAttribute('clip-path','url(#br-front-board)');
+  }
 }
 function brDrawItem(g,item){
   if(item.type==='unit'){
@@ -2060,6 +2170,26 @@ function brSegmentDistance(q,a,dx,dy,len2){
   return Math.hypot(a[0]+dx*t-q[0],a[1]+dy*t-q[1]);
 }
 
+// 南西原点。前線の両端から接線を盤の辺まで延ばし、終点から反時計回りに左側を閉じる。
+function brFrontBoundary(front,corners,friendlyClose){
+  const [[left,bottom],,[right,top]]=corners;
+  function extend([x,y],[u,v]){
+    const dx=x-u, dy=y-v;
+    const tx=dx?((dx>0?right:left)-x)/dx:Infinity;
+    const ty=dy?((dy>0?top:bottom)-y)/dy:Infinity;
+    if(tx<ty) return {point:[dx>0?right:left,y+dy*tx],side:dx>0?1:3};
+    return {point:[x+dx*ty,dy>0?top:bottom],side:dy>0?2:0};
+  }
+  const start=extend(front[0],front[1]), end=extend(brEnd(front),front.at(-2));
+  const close=[];
+  // 指定の閉じ方がある場合はその巻き方向を保ち、折り返し点は盤の角に置く。
+  const poly=friendlyClose&&[...front,...friendlyClose];
+  const clockwise=poly&&poly.reduce((sum,[x,y],i)=>sum+poly.at(i-1)[0]*y-poly.at(i-1)[1]*x,0)<0;
+  for(let i=end.side;i!==start.side;i=(i+(clockwise?3:1))%4)
+    close.push(corners[clockwise?i:(i+1)%4]);
+  return [start.point,...front,end.point,...close];
+}
+
 function brDrawFront(root,s,friendlyClose){
   const fill=root.querySelector('.br-front-fill'), lines=root.querySelector('.br-front-lines');
   fill.replaceChildren();
@@ -2067,13 +2197,13 @@ function brDrawFront(root,s,friendlyClose){
   const front=s.frontLine, pocket=s.pocketLine, inner=s.lines||[];
   // 輪の進む向きから、内側へ向く歯と部隊の向きを決める。
   const ring=brPocketRing(pocket);
-  const [x,y,w,h]=root.querySelector('.br-svg').getAttribute('viewBox').split(' ').map(Number);
-  const outer=[[x-20,-y-h-20],[x+w+20,-y-h-20],[x+w+20,-y+20],[x-20,-y+20]];
-  const close=friendlyClose||[
-    [Math.max(x+w+20,brEnd(front)[0]+60),brEnd(front)[1]-30],
-    [Math.max(x+w+20,front[0][0]+60),front[0][1]+30]
-  ];
-  const friendly=front?.length>1?brPath([...front,...close])+'Z':brPath(outer)+'Z';
+  const frame=root.querySelector('.br-front-base').getBBox();
+  const {x,y,width,height}=frame;
+  const outer=[[x,-y-height],[x+width,-y-height],[x+width,-y],[x,-y]];
+  const {width:w,height:h}=root.querySelector('#br-front-board rect').getBBox();
+  const board=[[0,0],[w,0],[w,h],[0,h]];
+  const boundary=front?.length>1?brFrontBoundary(front,board,friendlyClose):board;
+  const friendly=brPath(brExtendFill(boundary,w,h,frame))+'Z';
   const hole=ring?brPath(ring)+'Z':'';
   brEl('path',{d:brPath(outer)+'Z'+friendly+hole,'fill-rule':'evenodd',fill:'rgba(255,100,80,.24)'},fill);
   brEl('path',{d:friendly+hole,'fill-rule':'evenodd',fill:'rgba(80,165,255,.22)'},fill);
@@ -2090,7 +2220,14 @@ function brDrawFront(root,s,friendlyClose){
     const a=ln[i-1], dx=b[0]-a[0], dy=b[1]-a[1];
     return brSegmentDistance(q,a,dx,dy,dx*dx+dy*dy)<3;
   })));
-  if(front?.length>1) brDrawTeeth(lines,front,-1,external);
+  if(front?.length>1){
+    brDrawTeeth(lines,front,-1,external);
+    // 延長部は細線だけ。元の前線の歯の位置をずらさない。
+    for(const [a,b] of [[boundary[0],front[0]],[brEnd(front),boundary[front.length+1]]]){
+      if(a[0]!==b[0]||a[1]!==b[1])
+        brEl('path',{d:brPath([a,b]),fill:'none',stroke:'#a9e4ff','stroke-width':.2*brK,opacity:.85},lines);
+    }
+  }
   if(ring) brDrawTeeth(lines,ring,1,external);
   for(const ln of inner) brDrawTeeth(lines,ln,-1,null);
   return ring;
@@ -2248,14 +2385,14 @@ function brBuildOverviewMap(svg,ov){
   const map=ov.mapId&&window.WOS_BRIEFING_MAPS?window.WOS_BRIEFING_MAPS[ov.mapId]:null;
   const vb=ov.viewBox||[0,-(map?.height||103.2),map?.width||118.9,map?.height||103.2];
   svg.setAttribute('viewBox',vb.join(' '));
-  const [vx,vy,vw,vh]=vb;
+  // xMidYMid meet で viewBox の外に見える余白も海にする。
+  svg.style.backgroundColor='#0b2a44';
   const defs=brEl('defs',{},svg);
   for(const [id,c] of [['br-ab','#8bdfff'],['br-ar','#ff8f7e'],['br-ag','#ffd27a'],['br-at','#7fe0c2']]){
     const m=brEl('marker',{id,viewBox:'0 0 10 10',refX:6,refY:5,markerWidth:3.2,markerHeight:3.2,orient:'auto-start-reverse'},defs);
     brEl('path',{d:'M0,0L10,5L0,10z',fill:c},m);
   }
   const base=brEl('g',{class:'br-ov-base'},svg);
-  brEl('rect',{x:vx-5,y:vy-5,width:vw+10,height:vh+10,fill:'#0b2a44'},base);
   if(map){
     const cp=brEl('clipPath',{id:'br-ov-land'},defs);
     for(const r of map.land||[]){
@@ -2540,7 +2677,7 @@ function renderBriefing(){
       `<div class="br-legend">${legendHtml}</div></div>`+
       `<div class="br-plate br-side"></div></div>`+
       `<footer class="br-foot"><div class="br-plate br-say"></div><button type="button" class="br-plate br-nav" id="briefPrev">← 前へ</button><span class="br-count"></span><button type="button" class="br-plate br-nav" id="briefNext">次へ →</button></footer>`;
-    if(isOverview) brBuildOverviewMap(root.querySelector('.br-svg'),ov);
+    if(isOverview||B.mapStyle==='overview') brBuildOverviewMap(root.querySelector('.br-svg'),isOverview?ov:B.map);
     else brBuildMap(root.querySelector('.br-svg'),op,B,terrain);
     root.querySelectorAll('[data-br-idx]').forEach(b=>b.onclick=()=>brSelectPhase(Number(b.dataset.brIdx)));
     root.querySelector('#briefPrev').onclick=()=>stepBriefing(-1);

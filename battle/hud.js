@@ -178,7 +178,7 @@ function setView(i){ viewIdx=i; const a=getAngles();
   updateViewButtons(); }
 function cycleView(){ tutorialEvent('view'); setView((viewIdx+1)%VIEWS.length); }
 function focusSelected(){ if(!selected||!selected.alive) return; const d=camera.position.clone().sub(controls.target); flyTo(selected.pos,d,Math.min(d.length(),120)); }
-/* view angle: one spring stick turns and tilts the camera; arrow keys do the same. */
+/* view angle: arrow keys turn and tilt the camera (the on-screen stick was removed 2026-12-15). */
 const EL_MIN=-80, EL_MAX=88, _sph=new THREE.Spherical(), _off=new THREE.Vector3();
 function getAngles(){ _off.subVectors(camera.position,controls.target); _sph.setFromVector3(_off); return {az:THREE.MathUtils.radToDeg(_sph.theta), el:90-THREE.MathUtils.radToDeg(_sph.phi)}; }
 function setAngles(az,el){
@@ -187,27 +187,14 @@ function setAngles(az,el){
   if(el!=null) _sph.phi=THREE.MathUtils.degToRad(90-Math.max(EL_MIN,Math.min(EL_MAX,el)));
   _off.setFromSpherical(_sph); camera.position.copy(controls.target).add(_off);
 }
-const stick={az:0,el:0};
-function bindStick(tr){
-  const kn=tr.querySelector('.kn');
-  const put=(x,y)=>{ const length=Math.hypot(x,y); if(length>1){ x/=length; y/=length; }
-    stick.az=x; stick.el=y; kn.style.left=(50+42*x)+'%'; kn.style.top=(50+42*y)+'%'; };
-  const from=e=>{ const r=tr.getBoundingClientRect(); put((e.clientX-r.left)/r.width*2-1,(e.clientY-r.top)/r.height*2-1); };
-  const free=()=>{ tr.classList.remove('held'); put(0,0); };
-  tr.addEventListener('pointerdown',e=>{ tr.setPointerCapture(e.pointerId); tr.classList.add('held'); from(e); });
-  tr.addEventListener('pointermove',e=>{ if(tr.hasPointerCapture(e.pointerId)) from(e); });
-  tr.addEventListener('pointerup',free); tr.addEventListener('pointercancel',free); tr.addEventListener('lostpointercapture',free);
-}
-bindStick(document.getElementById('camPad'));
 const rotKeys=new Set();
 addEventListener('keydown',e=>{ if(e.target===altTrack) return; if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){ rotKeys.add(e.key); e.preventDefault(); } });
 addEventListener('keyup',e=>rotKeys.delete(e.key));
 addEventListener('blur',()=>rotKeys.clear());
-/* turns per second: arrow keys 90° around / 60° up-down; a stick pushed all the way 130° / 75° (pushing it up looks from higher) */
-const dz=v=>Math.abs(v)<.08?0:v;   // a small dead zone around the middle of a stick
+/* turns per second: arrow keys 90° around / 60° up-down */
 function rotateByKeys(dt){
-  const daz=(rotKeys.has('ArrowLeft')?-90:0)+(rotKeys.has('ArrowRight')?90:0)+130*dz(stick.az),
-    del=(rotKeys.has('ArrowUp')?60:0)+(rotKeys.has('ArrowDown')?-60:0)-75*dz(stick.el);
+  const daz=(rotKeys.has('ArrowLeft')?-90:0)+(rotKeys.has('ArrowRight')?90:0),
+    del=(rotKeys.has('ArrowUp')?60:0)+(rotKeys.has('ArrowDown')?-60:0);
   if(!daz&&!del) return; const a=getAngles();
   setAngles(a.az+daz*dt, a.el+del*dt);
 }
