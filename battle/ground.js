@@ -419,8 +419,9 @@ function groundConfigure(active){
   }
   const clockEl=document.getElementById('clock'), speedEl=document.getElementById('speed'), camViewEl=document.getElementById('camView');
   const tbClock=document.getElementById('tbClockSlot'), gmSpeed=document.getElementById('gmSpeedRow'), gmView=document.getElementById('gmViewRow'), gmCtrl=document.getElementById('gmControlsSlot');
-  const lplate=document.querySelector('#legend .lplate'), lgs=document.querySelector('#legend .lgs');
-  const lgEa=document.querySelector('.row.t0'), lgEn=document.querySelector('.row.t1');
+  const qs=s=>document.querySelector?.(s)||null;
+  const lplate=qs('#legend .lplate'), lgs=qs('#legend .lgs');
+  const lgEa=qs('.row.t0'), lgEn=qs('.row.t1');
   const tbTagEa=document.getElementById('tbTagEa'), tbTagEn=document.getElementById('tbTagEn');
   if(active){
     if(clockEl&&tbClock&&clockEl.parentElement!==tbClock) tbClock.appendChild(clockEl);

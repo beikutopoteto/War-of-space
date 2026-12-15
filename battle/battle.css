@@ -194,7 +194,6 @@ html,body{height:100%;margin:0;background:var(--void);color:var(--ink);font-fami
   #alt button{height:24px;width:30px}
   #alt .val{font-size:12px}
 }
-/* the view stick: see the end of this file */
 @media (max-width:760px),(max-height:500px){
   #brief h2{font-size:15px}
   #brief p{font-size:11.5px;line-height:1.55}
@@ -374,18 +373,6 @@ body.dbg-battle #pause .pbtns .dbg{display:block}
 #rtip .r em{font-style:normal;font-family:var(--f-num);color:var(--blue)} #rtip .r.z{opacity:.4} #rtip .r.z em{color:var(--red)}
 body.inmenu #rtip{display:none}
 
-/* ---------- the view stick (user decision 2026-11-05): one octagonal stick; left and right turn the view, up and down tilt it.
-   85px on a 900px-high screen, growing and shrinking with the screen ---------- */
-#camSticks{display:none!important}
-#camPad{position:relative;width:var(--pad);height:var(--pad);touch-action:none;cursor:grab;opacity:.88;
-  background:radial-gradient(circle,rgba(226,197,138,.08),rgba(8,14,26,.72) 70%);clip-path:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%)}
-#camPad::before{content:"";position:absolute;inset:16%;border-radius:50%;border:1px dashed rgba(226,197,138,.28)}
-#camPad svg.fr{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#camPad .a{position:absolute;color:rgba(226,197,138,.8);font-size:8px;line-height:1}
-#camPad .a.l{left:7%;top:50%;transform:translateY(-50%)} #camPad .a.r{right:7%;top:50%;transform:translateY(-50%)}
-#camPad .a.u{top:6%;left:50%;transform:translateX(-50%)} #camPad .a.d{bottom:6%;left:50%;transform:translateX(-50%)}
-#camPad .kn{position:absolute;left:50%;top:50%;width:28%;height:28%;border-radius:50%;background:var(--brass);box-shadow:0 0 9px var(--brass);transform:translate(-50%,-50%);transition:left .18s ease-out,top .18s ease-out}
-#camPad.held{cursor:grabbing} #camPad.held .kn{transition:none}
 .eye{font-family:var(--f-num);font-style:italic;font-weight:600;letter-spacing:.12em;color:var(--blue);font-size:10.5px;line-height:1.2}
 .eye span{font-family:var(--f-ui);font-style:normal;font-weight:500;letter-spacing:0;color:var(--ink-dim);margin-left:5px;font-size:10px}
 
@@ -467,7 +454,7 @@ body.noui #legend .lplate,body.noui #legend .lgs{display:none!important}
 #tlBtns,#hudTabs,#goal{flex-shrink:0}
 /* 左上の欄はスクロールさせず、中身に合わせて枠を伸ばす（ユーザー指示 2026-12-13「スクロールバーではなく枠を拡大して見せて」） */
 #brief{min-height:0;overflow:visible}
-/* Leave the view stick clear when a conversation is open. */
+/* Keep the conversation clear of the bottom HUD. */
 #talk{bottom:calc(52px + clamp(64px,9.45vh,128px) + env(safe-area-inset-bottom,0px))}
 
 /* Fleet markers and the compact U2 plate (facilities keep their existing labels). */
@@ -526,7 +513,6 @@ body.nolabels .fleet-label .nm{display:none}
 #groundAlt button:disabled{opacity:.3;cursor:default}
 #alt.ground-alt #stance{display:flex;gap:4px}
 #alt.ground-alt #stance button{flex:1;width:auto;font-size:10px}
-#alt.ground-alt ~ #camSticks{left:258px}
 
 /* 地上戦の地形マップタブ（C案）。既存パネルの幅・枠・配色に合わせる。 */
 #groundAltTabs{display:flex;gap:4px;margin:2px 0 4px}
@@ -860,4 +846,4 @@ body.ground-mode #legend .lgs{padding:2px 8px;gap:10px}
 #groundCommandBar .command-toggle:disabled{opacity:.35;cursor:default}
 #groundCommandBar .command-toggle[hidden]{display:none}
 /* 地上戦の視点のパッドはパソコンでは出さない（マウスのドラッグと矢印キーで回す）。タッチの画面と宇宙戦には残す */
-@media (hover:hover) and (pointer:fine){#alt.ground-alt ~ #camSticks{display:none!important}}
+

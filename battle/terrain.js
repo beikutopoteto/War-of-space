@@ -2363,7 +2363,8 @@ for(const [spec,t] of townLayouts){
   ctx.fill();
   ctx.fillStyle=pavePattern;ctx.fill();
  }else{
-  const cx=px(t.c[0],scale),cy=py(t.c[1],scale),rad=Math.max(.35,t.R)*scale;
+  if(!t.c||!Number.isFinite(t.c[0])||!Number.isFinite(t.c[1])){ctx.restore();continue;}
+  const cx=px(t.c[0],scale),cy=py(t.c[1],scale),rad=Math.max(.35,Number.isFinite(t.R)?t.R:0)*scale;
   const g=ctx.createRadialGradient(cx,cy,rad*.55,cx,cy,rad*1.04);
   const col=spec.industrial?'148,151,146':'162,163,157';
   g.addColorStop(0,`rgba(${col},.72)`);g.addColorStop(.78,`rgba(${col},.48)`);g.addColorStop(1,`rgba(${col},0)`);
@@ -2662,12 +2663,14 @@ ink.fillStyle='#'+pavement.getHexString();ink.fillRect(0,0,256,64);
 ink.fillStyle='rgba(236,231,212,.76)';
 for(const y of [7,55])ink.fillRect(0,y,256,1.6);
 for(let x=0;x<256;x+=64)ink.fillRect(x,31.2,32,1.6);
-const deckPixels=ink.getImageData(0,0,256,64),dust=townRng(d.meta.seed||1);
-for(let i=0;i<deckPixels.data.length;i+=4){
- const shade=(dust()-.5)*(deckPixels.data[i]>160?42:14);
- for(let c=0;c<3;c++)deckPixels.data[i+c]+=shade;
+const deckPixels=ink.getImageData?.(0,0,256,64),dust=townRng(d.meta.seed||1);
+if(deckPixels?.data){
+ for(let i=0;i<deckPixels.data.length;i+=4){
+  const shade=(dust()-.5)*(deckPixels.data[i]>160?42:14);
+  for(let c=0;c<3;c++)deckPixels.data[i+c]+=shade;
+ }
+ ink.putImageData(deckPixels,0,0);
 }
-ink.putImageData(deckPixels,0,0);
 const deckMap=new THREE.CanvasTexture(deck);
 deckMap.wrapS=THREE.RepeatWrapping;
 world.userData.deckMap=deckMap;

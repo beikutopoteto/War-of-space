@@ -19,9 +19,9 @@ const OP_PATH = path.resolve(args[3] || path.join(__dirname, 'briefing-data', 'c
 const { chromium } = require(path.join(ROOT, 'node_modules/playwright'));
 fs.mkdirSync(path.join(OUT, 'frames'), { recursive: true });
 
-const {loadBoard,drawBoard,preparePreview,saveAudit}=require('./briefing-board.cjs');
-const {measure,fitFront}=require('./briefing-fit.cjs');
-const terrainId='kuwaitSouth', terrainBoard=loadBoard(terrainId), audit=[];
+const {loadBoard,preparePreview}=require('./briefing-board.cjs');
+const {fitFront}=require('./briefing-fit.cjs');
+const terrainId='kuwaitSouth', terrainBoard=loadBoard(terrainId);
 preparePreview(OUT,terrainId);
 
 // ---- 俯瞰（エジプト〜イラン、Natural Earth 1:50m）----
@@ -43,7 +43,7 @@ function grab(f, m, box, names, step = 1) {
     const n = ft.properties.name || ft.properties.NAME;
     if (names && !names.includes(n)) continue;
     for (const r of rings(ft.geometry)) {
-      if (!r.some(c => c[0] >= box[0] && c[0] <= box[2] && c[1] >= box[1] && c[1] <= box[3])) continue;
+      if (!((xs=>(ys=>Math.max(...xs)>=box[0]-12&&Math.min(...xs)<=box[2]+12&&Math.max(...ys)>=box[1]-12&&Math.min(...ys)<=box[3]+12)(r.map(c=>c[1])))(r.map(c=>c[0])))) continue;
       out.push(r.filter((_, i) => i % step === 0 || i === r.length - 1).map(c => P(m, c[0], c[1])));
     }
   }
@@ -245,95 +245,52 @@ fitFront(opSlides,terrainBoard,terrainId);
   await page.goto('file://' + path.join(OUT, 'index-x.html'));
   await page.waitForTimeout(1500);
 
-  await page.evaluate(({ geo, ovSlides, opSlides, opGroups, cities, mountains, O }) => {
-    const NS = 'http://www.w3.org/2000/svg';
-    const el = (t, a, p) => {
-      const e = document.createElementNS(NS, t);
-      for (const k in a) e.setAttribute(k, a[k]);
-      p && p.appendChild(e);
-      return e;
-    };
-    const d = pts => 'M' + pts.map(([x, y]) => x + ',' + (-y)).join('L');
-    window.__geo = { geo, cities, mountains, el, d };
-
-    const board = (w, h) => ({ meta: { widthKm: w, heightKm: h }, display: { board: [[0, 0], [w, 0], [w, h], [0, h]] } });
-    window.WOS_TERRAIN.__ov = board(O.w, O.h);
-
-    window.WOS_TERRAIN.__op={...WOS_TERRAIN.kuwaitSouth,objects:{},water:{sea:WOS_TERRAIN.kuwaitSouth.water.sea,coast:WOS_TERRAIN.kuwaitSouth.water.coast}};
-    __p.OPS.push({
-      id: '__ov',
-      name: '中東戦線の推移（ホルムズ撤退・案）',
-      ground: '__ov',
-      date: 'A.E. 45.09.08',
-      start: '06:00',
-      briefing: {
-        en: 'MIDDLE EAST FRONT',
-        command: 'EARTH FEDERATION / MIDDLE EAST COMMAND',
-        file: 'OV-2-01',
-        theater: 'EGYPT — IRAN',
-        duration: 1440,
-        map: { viewBox: [0, -O.h, O.w, O.h], labels: [] },
-        slides: ovSlides.map(s => ({ ...s, from: 0, to: 0 }))
-      }
-    });
-
-    __p.OPS.push({
-      id: '__op',
-      name: 'ホルムズ撤退（案）',
-      ground: '__op',
-      date: 'A.E. 45.09.08',
-      start: '06:00',
-      briefing: {
-        en: 'HORMUZ WITHDRAWAL',
-        command: 'EARTH FEDERATION / MIDDLE EAST COMMAND',
-        file: 'OP-2-01',
-        theater: 'KUWAIT SOUTH',
-        mapStyle: 'front',
-        groups: opGroups,
-        duration: 1440,
-        map: {
-          viewBox: [22, -75, 88, 87],
-          labels: [
-            { text: '40号線', at: [66.8, 43.0], color: '#c9bc9a', size: 1.15 },
-            { text: '30号線', at: [61.5, 53.6], color: '#c9bc9a', size: 1.15 },
-            { text: '306号線', at: [41.5, 29.0], color: '#c9bc9a', size: 1.15 },
-            { text: '95号線（サウジへ）', at: [83.2, -3.5], color: '#c9bc9a', size: 1.15 },
-            { text: '国境道路', at: [56.0, 9.0], color: '#c9bc9a', size: 1.15 },
-            { text: 'ペルシャ湾', at: [75.0, 56.5], color: '#5f8fae' },
-            { text: 'サウジアラビア（盤の外）', at: [67.0, -9.0], color: '#8a96a3', size: 1.2 }
-          ]
-        },
-        slides: opSlides
-      }
-    });
-  }, {
-    geo,
-    ovSlides,
-    opSlides,
-    opGroups: OP_GROUPS,
-    cities: cities.map(([n, a, b]) => [n, ...O(a, b)]),
-    mountains: mountains.map(([n, pts, at]) => [n, OL(pts), O(...at)]),
-    O: { w: ov.w, h: ov.h }
-  });
-
+  const op = {
+    id: '__op',
+    name: 'ホルムズ撤退（案）',
+    ground: terrainId,
+    date: 'A.E. 45.09.08',
+    start: '06:00',
+    briefing: {
+      en: 'HORMUZ WITHDRAWAL',
+      command: 'EARTH FEDERATION / MIDDLE EAST COMMAND',
+      file: 'OP-2-01',
+      theater: 'KUWAIT SOUTH',
+      mapStyle: 'front',
+      groups: OP_GROUPS,
+      duration: 1440,
+      map: {
+        viewBox: [22, -75, 88, 87],
+        labels: [
+          { text: '40号線', at: [66.8, 43.0], color: '#c9bc9a', size: 1.15 },
+          { text: '30号線', at: [61.5, 53.6], color: '#c9bc9a', size: 1.15 },
+          { text: '306号線', at: [41.5, 29.0], color: '#c9bc9a', size: 1.15 },
+          { text: '95号線（サウジへ）', at: [83.2, -3.5], color: '#c9bc9a', size: 1.15 },
+          { text: '国境道路', at: [56.0, 9.0], color: '#c9bc9a', size: 1.15 },
+          { text: 'ペルシャ湾', at: [75.0, 56.5], color: '#5f8fae' },
+          { text: 'サウジアラビア（盤の外）', at: [67.0, -9.0], color: '#8a96a3', size: 1.2 }
+        ]
+      },
+      slides: opSlides
+    }
+  };
+  const out = op.briefing;
   // WOS_EXPORT=<出力先.js> では、撮影と同じ座標補正後のデータを保存する。
-  if (process.env.WOS_EXPORT) {
-    const [ovBrief, out] = await page.evaluate(() =>
-      ['__ov', '__op'].map(id => __p.OPS.find(o => o.id === id).briefing));
+  out.scaleLabel = '大きさ＝規模（中隊・大隊・連隊）';
+  out.map.detailed=true;
+  out.map.roads = terrainBoard.roads.map(r => r.id);
+  for (const l of out.map.labels) if (l.at[1] < 0) l.offboard = true;
+  out.slides = out.slides.map(({ front, ...s }) => s);
+  out.overview = {
+    en: 'MIDDLE EAST FRONT', command: out.command, file: 'OV-2-01',
+    theater: 'EGYPT — IRAN　約3,600 × 3,100 km', dateRange: 'A.E.45.09.03–09.08',
+    totalDays: 5.5, days: Array.from({length: 6}, (_, i) => ['09.0' + (i + 3), i]),
+    mapId: 'mideast', viewBox: [0,-ov.h,ov.w,ov.h], groups: OV_GROUPS,
+    slides: ovSlides.map(({ arrows, labels, drops, mapUnits, ...s }) => ({...s,from:0,to:0}))
+  };
+  if(process.env.WOS_EXPORT){
     await browser.close();
-    if (pageErrors.length) throw new AggregateError(pageErrors, '書き出し中にページ例外');
-    out.scaleLabel = '大きさ＝規模（中隊・大隊・連隊）';
-    out.map.detailed=true;
-    out.map.roads = terrainBoard.roads.map(r => r.id);
-    for (const l of out.map.labels) if (l.at[1] < 0) l.offboard = true;
-    out.slides = out.slides.map(({ front, ...s }) => s);
-    out.overview = {
-      en: ovBrief.en, command: ovBrief.command, file: ovBrief.file,
-      theater: 'EGYPT — IRAN　約3,600 × 3,100 km', dateRange: 'A.E.45.09.03–09.08',
-      totalDays: 5.5, days: Array.from({length: 6}, (_, i) => ['09.0' + (i + 3), i]),
-      mapId: 'mideast', viewBox: ovBrief.map.viewBox, groups: OV_GROUPS,
-      slides: ovBrief.slides.map(({ arrows, labels, drops, mapUnits, ...s }) => s)
-    };
+    if(pageErrors.length)throw new AggregateError(pageErrors);
     fs.writeFileSync(path.resolve(process.env.WOS_EXPORT),
       '/* 第二章 第1節「ホルムズ撤退」の作戦説明。tools/maps/briefing-sample-kuwait.cjs の WOS_EXPORT で作成。 */\n' +
       'window.WOS_BRIEFING_DATA=window.WOS_BRIEFING_DATA||{};\n' +
@@ -341,221 +298,9 @@ fitFront(opSlides,terrainBoard,terrainId);
     console.log('wrote', process.env.WOS_EXPORT);
     return;
   }
-
-  await page.evaluate(() => {
-    const { geo, cities, mountains, el, d } = window.__geo;
-    const st = document.createElement('style');
-    st.id = 'x-noanim';
-    st.textContent = '#briefingView .br-new{animation:none!important}';
-    document.head.appendChild(st);
-
-    window.__addOpBase = () => {
-      // 凡例の「大きさ＝規模」を第1節の規模に合わせる
-      const lg = document.querySelector('#briefingView .br-legend');
-      if (lg) {
-        lg.innerHTML = lg.innerHTML.replace(
-          '大きさ＝規模（旅団・師団・軍団。一番小さい水色はプレイヤーの大隊）',
-          '大きさ＝規模（中隊・大隊・連隊）'
-        );
-      }
-    };
-
-    window.__decorateOverview = s => {
-      const svg = document.querySelector('#briefingView .br-svg');
-      const layer = svg.querySelector('.br-layer');
-      let base = svg.querySelector('.x-base');
-      if (!base) {
-        base = el('g', { class: 'x-base' });
-        svg.insertBefore(base, layer);
-        const vb = svg.getAttribute('viewBox').split(' ').map(Number);
-        el('rect', { x: vb[0] - 5, y: vb[1] - 5, width: vb[2] + 10, height: vb[3] + 10, fill: '#0b2a44' }, base);
-        const cp = el('clipPath', { id: 'x-land' }, svg.querySelector('defs'));
-        for (const r of geo.ov.land) {
-          el('path', { d: d(r) + 'Z' }, cp);
-          el('path', { d: d(r) + 'Z', fill: '#2a2f33', stroke: '#46525e', 'stroke-width': 0.12 }, base);
-        }
-        for (const r of geo.ov.lakes) el('path', { d: d(r) + 'Z', fill: '#0b2a44' }, base);
-        el('g', { class: 'x-occ', 'clip-path': 'url(#x-land)' }, base);
-        for (const r of geo.ov.rivers) el('path', { d: d(r), fill: 'none', stroke: '#5fa4c4', 'stroke-width': 0.22 }, base);
-        for (const [n, pts, at] of mountains) {
-          el('path', { d: d(pts), fill: 'none', stroke: 'rgba(160,128,86,.38)', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, base);
-          const t = el('text', { x: at[0], y: -at[1], fill: '#bda57e', class: 'br-lbl' }, base);
-          t.textContent = n;
-        }
-        el('g', { class: 'x-line' }, base);
-        for (const [n, x, y] of cities) {
-          el('circle', { cx: x, cy: -y, r: 0.45, fill: '#e9eef3' }, base);
-          const t = el('text', { x: x + 0.8, y: -y + 0.5, fill: '#e9eef3', class: 'br-lbl' }, base);
-          t.style.fontSize = '1.3px';
-          t.textContent = n;
-        }
-        for (const [n, x, y] of [['地中海', 4, 77], ['紅海', 10, 32], ['ペルシャ湾', 75, 42], ['カスピ海', 78, 96], ['黒海', 30, 99], ['アラビア海', 100, 8]]) {
-          const t = el('text', { x, y: -y, fill: '#5f8fae', class: 'br-lbl' }, base);
-          t.textContent = n;
-        }
-      }
-      const occ = base.querySelector('.x-occ');
-      const line = base.querySelector('.x-line');
-      occ.replaceChildren();
-      line.replaceChildren();
-      for (const r of s.regions || []) {
-        el('path', { d: d(r) + 'Z', fill: 'rgba(255,120,100,.2)', stroke: '#ff8f7e', 'stroke-width': 0.15, 'stroke-dasharray': '.6 .4' }, occ);
-      }
-      if (s.line) el('path', { d: d(s.line), fill: 'none', stroke: '#8bdfff', 'stroke-width': 0.55, 'stroke-linejoin': 'round' }, line);
-      for (const l of s.elines || []) {
-        el('path', { d: d(l), fill: 'none', stroke: '#ff6a55', 'stroke-width': 0.6, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, line);
-      }
-    };
+  await require('./briefing-capture.cjs')({page,browser,pageErrors,op,OUT,
+    board:terrainBoard,skipGif:process.argv.includes('--skip-gif'),
+    map:{...geo.ov,cities:cities.map(([n,a,b])=>[n,...O(a,b)]),
+      mountains:mountains.map(([n,pts,at])=>[n,OL(pts),O(...at)])}
   });
-
-  await page.evaluate(([n, m]) => { window.__ovCount = n; window.__opN = m; }, [OV_GROUPS.length, OP_GROUPS ? OP_GROUPS.length : opSlides.length]);
-
-  const shoot = async (which, opId, slides, prefix) => {
-    await page.evaluate(({ id, which }) => {
-      __p.open(id);
-      if (which === 'op') window.__addOpBase();
-    }, { id: opId, which });
-    if(which==='op')await page.evaluate(drawBoard,{board:terrainBoard,id:terrainId});
-
-    const GR = which === 'ov' ? OV_GROUPS : OP_GROUPS;
-    const frames = GR ? GR.flatMap((g, gi) => g.subs.map((i, k) => ({ i, gi, k }))) : slides.map((s, i) => ({ i }));
-
-    for (const fr of frames) {
-      const i = fr.i;
-      const grp = GR ? GR[fr.gi] : null;
-
-      if (which === 'op') {
-        await page.evaluate(({ fr, i, n }) => {
-          if (!WOS_MENU.showBriefingStage(fr.gi ?? i, fr.k ?? 0)) throw new Error('作戦の撮影段階が見つからない');
-
-          const root = document.getElementById('briefingView');
-          root.querySelector('.br-count').textContent = (window.__ovCount + (fr.gi ?? i) + 1) + ' / ' + (window.__ovCount + window.__opN);
-          root.querySelector('#briefPrev').disabled = i === 0;
-          root.querySelector('#briefNext').disabled = i === n - 1;
-        }, { fr, i, n: slides.length });
-      } else {
-        await page.evaluate(({ i, s, slides, grp, fr, groups }) => {
-          __p.slide(i);
-          window.__decorateOverview(s);
-          const NS = 'http://www.w3.org/2000/svg';
-          const svg = document.querySelector('#briefingView .br-svg');
-          const layer = svg.querySelector('.br-layer');
-          layer.querySelectorAll('g').forEach((g, k) => {
-            const items = slides[k].items || [];
-            for (const it of items) {
-              if (it.type === 'drop') {
-                const p = document.createElementNS(NS, 'path');
-                p.setAttribute('d', `M${it.at[0] - 1.4},${-it.at[1] - 1.4}L${it.at[0] + 1.4},${-it.at[1] - 1.4}L${it.at[0]},${-it.at[1] + 1}Z`);
-                p.setAttribute('fill', '#ff8f7e');
-                g.appendChild(p);
-              }
-            }
-            const arrows = [...g.querySelectorAll('path[marker-end]')];
-            const planItems = items.filter(it => it.type === 'arrow');
-            arrows.forEach((a, j) => {
-              const it = planItems[j];
-              if (it?.team === 'g') a.setAttribute('stroke', '#8fe8c0');
-              if (it?.dash) a.setAttribute('stroke-dasharray', '1 .6');
-            });
-          });
-          const kScale = 1.9;
-          layer.querySelectorAll('path[marker-end]').forEach(p => {
-            const w = parseFloat(p.getAttribute('stroke-width')) * kScale;
-            p.setAttribute('stroke-width', w);
-            const da = p.getAttribute('stroke-dasharray');
-            if (da) p.setAttribute('stroke-dasharray', da.split(/[ ,]+/).map(v => parseFloat(v) * kScale).join(' '));
-          });
-          const gs = [...layer.querySelectorAll(':scope > g')];
-          gs.forEach((g, j) => {
-            const cur = j === gs.length - 1;
-            if (!cur) {
-              g.setAttribute('opacity', 0.5);
-              // 前の枚は矢印だけを薄い点線で残し、古い名札・部隊箱・降下印は消して重なりを防ぐ
-              g.querySelectorAll('text, rect, path:not([marker-end])').forEach(n => n.remove());
-            }
-            g.querySelectorAll('path[marker-end]').forEach(p => {
-              if (cur) {
-                if (p.getAttribute('stroke') === '#ff8f7e') p.removeAttribute('stroke-dasharray');
-              } else {
-                p.setAttribute('stroke-dasharray', '1.4 1');
-              }
-            });
-          });
-          const lg = document.querySelector('#briefingView .br-legend');
-          if (lg) {
-            lg.innerHTML =
-              '<span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#ff8f7e" stroke-width="2"/></svg>侵攻（この時期）</span>' +
-              '<span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#ff8f7e" stroke-width="2" stroke-dasharray="4 3" opacity=".5"/></svg>それ以前の侵攻</span>' +
-              '<span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#7fe0c2" stroke-width="2"/></svg>味方の後退</span>' +
-              '<span><svg viewBox="0 0 26 8" aria-hidden="true"><rect x="1" y="1" width="22" height="6" fill="rgba(255,120,100,.3)" stroke="#ff8f7e"/></svg>敵の占領地域</span>' +
-              '<span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#8bdfff" stroke-width="2"/></svg>防衛線</span>';
-          }
-          const root = document.getElementById('briefingView');
-          const caps = root.querySelectorAll('.br-side .br-cap b');
-          const names = ['OVERVIEW　俯瞰', 'SITUATION　状況', 'FORCES　我が部隊', 'ENEMY　敵情', 'RESULT　結果'];
-          caps.forEach((c, idx) => { if (names[idx]) c.textContent = names[idx]; });
-          root.querySelector('.br-title span').textContent = s.date;
-          root.querySelector('.br-mapbox .br-cap .end').textContent = 'EGYPT — IRAN　約3,600 × 3,100 km';
-          const tl = root.querySelector('.br-timeline');
-          tl.querySelectorAll('.br-tick').forEach(t => t.remove());
-          const totalDays = 5.5;
-          const days = [['09.03', 0], ['09.04', 1], ['09.05', 2], ['09.06', 3], ['09.07', 4], ['09.08', 5]];
-          for (const [txt, dd] of days) {
-            const t = document.createElement('span');
-            t.className = 'br-tick';
-            t.style.left = (dd / totalDays * 100) + '%';
-            t.textContent = txt;
-            tl.appendChild(t);
-          }
-          const seg = root.querySelector('.br-seg');
-          const pos = s.span || [0, 1];
-          seg.style.left = (pos[0] / totalDays * 100) + '%';
-          seg.style.width = (pos[1] / totalDays * 100) + '%';
-          root.querySelector('.br-status span').textContent = 'A.E.45.09.03–09.08';
-          const esc = x => String(x).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-          const ph = root.querySelector('.br-phases');
-          ph.style.setProperty('--n', groups.length);
-          ph.innerHTML = groups.map((g, gi) => {
-            const s0 = slides[g.subs[0]];
-            return `<button type="button" class="br-plate br-ph" aria-pressed="${gi === fr.gi}"><code>${esc(g.code || s0.code)}　${esc(g.num || s0.num)}</code>${esc(g.title || s0.title)}</button>`;
-          }).join('');
-          if (grp.subs.length > 1) {
-            const gs = grp.span || grp.seg;
-            seg.style.left = (gs[0] / totalDays * 100) + '%';
-            seg.style.width = (gs[1] / totalDays * 100) + '%';
-            root.querySelector('.br-side').innerHTML =
-              `<div class="br-sec"><div class="br-cap"><b>OVERVIEW　俯瞰</b><span class="end">${esc(grp.code)}</span></div><div class="br-title"><b>${esc(grp.title)}</b><span>${esc(grp.date)}</span></div></div>` +
-              `<div class="br-sec"><div class="br-cap"><b>SITUATION　状況</b></div><p>${esc(grp.aim)}</p></div>` +
-              `<div class="br-sec"><div class="br-cap"><b>SEQUENCE　経過</b><span class="end">${fr.k + 1} / ${grp.subs.length}</span></div><ul class="x-steps">${grp.steps.map((x, j) => `<li class="${j === fr.k ? 'on' : j < fr.k ? 'done' : ''}">${esc(x)}</li>`).join('')}</ul></div>` +
-              `<div class="br-sec br-trg"><div class="br-cap"><b>RESULT　結果</b></div><ul>${grp.trg.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
-          }
-          root.querySelector('.br-count').textContent = (fr.gi + 1) + ' / ' + (groups.length + window.__opN);
-          root.querySelector('.br-side .br-cap .end').textContent = grp.code || s.code;
-          if (grp.subs.length === 1) {
-            root.querySelector('.br-title b').textContent = s.title;
-            root.querySelector('.br-side .br-cap .end').textContent = grp.code;
-          }
-          root.querySelector('.br-side .br-title').insertAdjacentHTML('beforeend', __p.brForceMarkup(s.force));
-        }, { i, s: slides[i], slides, grp, fr, groups: GR });
-      }
-
-      await page.waitForTimeout(150);
-      const name = grp
-        ? (grp.subs.length > 1 ? `frames/${prefix}${String(fr.gi + 1).padStart(2, '0')}-${fr.k + 1}.png` : `${prefix}${String(fr.gi + 1).padStart(2, '0')}.png`)
-        : `${prefix}${String(i + 1).padStart(2, '0')}.png`;
-      audit.push(await measure(page,{s:slides[i],which,i,name,id:terrainId,board:terrainBoard}));
-      await page.screenshot({ path: path.join(OUT, name) });
-    }
-  };
-
-  await shoot('ov', '__ov', ovSlides, 'a-');
-  await shoot('op', '__op', opSlides, 'b-');
-  await browser.close();
-  saveAudit(OUT,audit);
-  if (pageErrors.length) throw new AggregateError(pageErrors, '撮影中にページ例外');
-
-  // 動く枚を GIF に（全部の GIF で共通の色の表・ぼかしなし・厳密一致パレット）
-  if(process.argv.includes('--skip-gif'))return;
-  require('child_process').execFileSync('python3',[path.join(__dirname,'briefing-gif.py'),OUT,JSON.stringify([])]);
-  console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });

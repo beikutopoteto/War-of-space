@@ -1,4 +1,4 @@
-// 第二章第3節「北江防衛戦（仮）」（韶関）の作戦説明の見本（紙芝居）。ゲームの作戦説明画面に、仮の作戦を2つ（俯瞰・作戦）入れて写す。
+// 第二章第3節「北江防衛戦（仮）」（韶関）の作戦説明の見本（紙芝居）。ゲームの作戦説明画面に、俯瞰と作戦を入れて写す。
 // 使い方: node tools/maps/briefing-sample-shaoguan.cjs <Natural Earth の geojson のフォルダ> <写真を書き出すフォルダ> <俯瞰の JSON> <作戦の JSON> [作戦中の命令の JSON]
 //   作戦図だけ: node tools/maps/briefing-sample-shaoguan.cjs --board-only 出力先 - 作戦JSON [差し込みJSON]
 //   作戦の JSON: {sites:{記号:[名前,x,y]},slides:[{code,num,title,from,to,aim,units,est,trg,say,items:[{type:unit|label|arrow|area|blast|pontoon,…}],lines}]}。from・to は 14:00 からの分
@@ -11,7 +11,7 @@ const ROOT = path.join(__dirname, '..', '..'), NE = path.resolve(process.argv[2]
 const { chromium } = require(path.join(ROOT, 'node_modules/playwright'));
 fs.mkdirSync(path.join(OUT, 'frames'), { recursive: true });
 
-const {readBoard,drawBoard,saveAudit,preparePreview}=require('./briefing-board.cjs');
+const {readBoard,preparePreview}=require('./briefing-board.cjs');
 preparePreview(OUT);
 const boardOnly=process.argv[2]==='--board-only';
 
@@ -32,7 +32,7 @@ function grab(f, m, box, names, step = 1) {
     const n = ft.properties.name || ft.properties.NAME;
     if (names && !names.includes(n)) continue;
     for (const r of rings(ft.geometry)) {
-      if (!r.some(c => c[0] >= box[0] && c[0] <= box[2] && c[1] >= box[1] && c[1] <= box[3])) continue;
+      if (!((xs=>(ys=>Math.max(...xs)>=box[0]-12&&Math.min(...xs)<=box[2]+12&&Math.max(...ys)>=box[1]-12&&Math.min(...ys)<=box[3]+12)(r.map(c=>c[1])))(r.map(c=>c[0])))) continue;
       out.push(r.filter((_, i) => i % step === 0 || i === r.length - 1).map(c => P(m, c[0], c[1])));
     }
   }
@@ -289,60 +289,35 @@ for (const s of opSlides) {
   await page.goto('file://' + path.join(OUT, 'index-x.html'));
   await page.waitForTimeout(1500);
 
-  await page.evaluate(({ geo, ovSlides, opSlides, opGroups, cities, mountains, seas, sites, O, lcSize }) => {
-    const NS = 'http://www.w3.org/2000/svg';
-    const el = (t, a, p) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); p && p.appendChild(e); return e; };
-    const d = pts => 'M' + pts.map(([x, y]) => x + ',' + (-y)).join('L');
-    window.__geo = { geo, cities, mountains, seas, el, d };
-    const board = (w, h) => ({ meta: { widthKm: w, heightKm: h }, display: { board: [[0, 0], [w, 0], [w, h], [0, h]] } });
-    window.WOS_TERRAIN.__ov = board(O.w, O.h);
-    window.WOS_TERRAIN.__op = { ...board(lcSize.w, lcSize.h), sites: sites.map(([id, name, x, y]) => ({ id, name, x, y })) };
-    __p.OPS.push({
-      id: '__ov', name: '華南戦線の推移（仮）', ground: '__ov', date: 'A.E. 45.10.03', start: '14:00',
-      briefing: {
-        en: 'SOUTH CHINA FRONT', command: 'EARTH FEDERATION / SOUTH CHINA COMMAND', file: 'OV-2-03', theater: 'WUHAN — GUANGZHOU', duration: 1440,
-        map: { viewBox: [0, -O.h, O.w, O.h], labels: [] },
-        slides: ovSlides.map(s => ({ ...s, from: 0, to: 0 }))
-      }
-    });
-    __p.OPS.push({
-      id: '__op', name: '北江防衛戦（仮）', ground: '__op', date: 'A.E. 45.10.03', start: '14:00',
-      briefing: {
-        en: 'BEIJIANG DEFENSE', command: 'EARTH FEDERATION / SOUTH CHINA COMMAND', file: 'OP-2-03', theater: 'SHAOGUAN', mapStyle: 'front',
-        scaleLabel: '大きさ＝規模（大隊・旅団・師団）',
-        duration: 1440, groups: opGroups,
-        map: {
-          viewBox: [-2, -lcSize.h, lcSize.w + 2, lcSize.h], roads: [],
-          labels: [
-            { text: '武江', at: [14, 67], color: '#5f8fae' },
-            { text: '湞江', at: [70, 61.5], color: '#5f8fae' },
-            { text: '北江', at: [25, 22], color: '#5f8fae' },
-            { text: '衡陽・長沙へ', at: [0.5, 76], color: '#8a96a3', size: 1.2 },
-            { text: '贛州へ', at: [71, 77], color: '#8a96a3', size: 1.2 },
-            { text: '広州へ（約200km）', at: [42, 2.5], color: '#8a96a3', size: 1.2 }
-          ]
-        },
-        slides: opSlides
-      }
-    });
-  }, {
-    geo, ovSlides, opSlides, opGroups: OP_GROUPS,
-    cities: cities.map(([n, a, b]) => [n, ...O(a, b)]),
-    mountains: mountains.map(([n, pts, at]) => [n, OL(pts), O(...at)]),
-    seas,
-    sites,
-    O: { w: ov.w, h: ov.h },
-    lcSize: { w: lc.w, h: lc.h }
-  });
-
+  const terrainId='shaoguan';
+  const op = {
+    id: '__op', name: '北江防衛戦（仮）', ground: terrainId, date: 'A.E. 45.10.03', start: '14:00',
+    briefing: {
+      en: 'BEIJIANG DEFENSE', command: 'EARTH FEDERATION / SOUTH CHINA COMMAND', file: 'OP-2-03', theater: 'SHAOGUAN', mapStyle: 'front',
+      scaleLabel: '大きさ＝規模（大隊・旅団・師団）',
+      duration: 1440, groups: OP_GROUPS,
+      map: {
+        viewBox: [-2, -lc.h, lc.w + 2, lc.h], roads: [],
+        labels: [
+          { text: '武江', at: [14, 67], color: '#5f8fae' },
+          { text: '湞江', at: [70, 61.5], color: '#5f8fae' },
+          { text: '北江', at: [25, 22], color: '#5f8fae' },
+          { text: '衡陽・長沙へ', at: [0.5, 76], color: '#8a96a3', size: 1.2 },
+          { text: '贛州へ', at: [71, 77], color: '#8a96a3', size: 1.2 },
+          { text: '広州へ（約200km）', at: [42, 2.5], color: '#8a96a3', size: 1.2 }
+        ]
+      },
+      slides: opSlides
+    }
+  };
+  const out = op.briefing;
   // WOS_EXPORT=data/briefing-beijiang.js と --board-only で作戦図と P-05 を出力。
+  delete out.map.roads;
+  out.map.detailed=true;
+  out.map.roadLabels=[['京広幹線',20,65],['仁化への道',55,70]];
+  out.map.hideSites=['N1','N2'];
+  out.map.friendlyClose=[[-22,100],[-22,-20],[100,-20],[100,65]];
   if(process.env.WOS_EXPORT){
-    const out=await page.evaluate(()=>__p.OPS.find(o=>o.id==='__op').briefing);
-    delete out.map.roads;
-    out.map.detailed=true;
-    out.map.roadLabels=[['京広幹線',20,65],['仁化への道',55,70]];
-    out.map.hideSites=['N1','N2'];
-    out.map.friendlyClose=[[-22,100],[-22,-20],[100,-20],[100,65]];
     const group=out.groups.find(g=>g.mid);
     if(!group)throw Error('差し込み命令の JSON が必要です');
     const {mid,subs,...info}=group;
@@ -354,238 +329,16 @@ for (const s of opSlides) {
     return;
   }
 
-  await page.evaluate(() => {
-    const { geo, cities, mountains, seas, el, d } = window.__geo;
-    const st = document.createElement('style');
-    st.id = 'x-noanim';
-    st.textContent = '#briefingView .br-new{animation:none!important}';
-    document.head.appendChild(st);
-
-    // 東西横断の前線の塗りつぶし（北＝敵赤、南＝地球水色）を補正し、爆破・仮橋マークを描く
-    window.__decorateOp = s => {
-      const svg = document.querySelector('#briefingView .br-svg');
-      const fill = svg.querySelector('.br-front-fill');
-      if (fill && s.frontLine && s.frontLine.length > 1) {
-        // 湞江の東端から武江の北端まで。同じ境界を両方の面で共有する。
-        const fl = s.frontLine;
-        const friendPoly = [...fl,[0,80],[0,0],[80,0]];
-        const enemyPoly = [...fl,[80,80]];
-        fill.replaceChildren();
-        el('path', { d: d(enemyPoly) + 'Z', fill: 'rgba(255,112,96,.16)', 'clip-path': 'url(#br-front-board)' }, fill);
-        el('path', { d: d(friendPoly) + 'Z', fill: 'rgba(110,190,255,.14)', 'clip-path': 'url(#br-front-board)' }, fill);
-      }
-      for (const t of svg.querySelectorAll(':scope > text')) {
-        const id=t.textContent.split(' ')[0];
-        const offset={
-          A:[-12,-1], B:s.mid?[-15,-2]:[2,-1], C:[3,1.5], D:[-10,-2], E:[-5,-3.5],
-          F:[1.5,-2], G:[-9,1.8], H:[-12,-2]
-        }[id];
-        if (!offset) continue;
-        const mark=t.previousElementSibling;
-        t.setAttribute('x',+mark.getAttribute('cx')+offset[0]);
-        t.setAttribute('y',+mark.getAttribute('cy')-offset[1]);
-        if (id==='H') mark.style.display=t.style.display=s.mid?'':'none';
-      }
-      const extra = svg.querySelector('.x-op-extra');
-      if (extra) {
-        extra.replaceChildren();
-        for (const it of s.items || []) {
-          if (it.type === 'blast') {
-            const [x, y] = [it.at[0], -it.at[1]];
-            el('circle', { cx: x, cy: y, r: 1.9, fill: 'rgba(255,180,70,.22)', stroke: '#ffb84d', 'stroke-width': .35, 'stroke-dasharray': '.8 .5' }, extra);
-            el('path', { d: `M${x - 1.1},${y - 1.1}L${x + 1.1},${y + 1.1}M${x + 1.1},${y - 1.1}L${x - 1.1},${y + 1.1}`, stroke: '#ffd066', 'stroke-width': .45, 'stroke-linecap': 'round' }, extra);
-          } else if (it.type === 'pontoon') {
-            const [x, y] = [it.at[0], -it.at[1]];
-            el('circle', { cx: x, cy: y, r: 2.0, fill: 'rgba(255,100,85,.18)', stroke: '#ff7060', 'stroke-width': .35, 'stroke-dasharray': '.7 .5' }, extra);
-            el('path', { d: `M${x - 1.5},${y - .7}L${x + 1.5},${y + .5}M${x - 1.3},${y + .4}L${x + 1.7},${y + 1.6}`, stroke: '#ff9688', 'stroke-width': .42, 'stroke-linecap': 'round' }, extra);
-          }
-        }
-      }
-    };
-
-    window.__decorateOverview = s => {
-      const svg = document.querySelector('#briefingView .br-svg'), layer = svg.querySelector('.br-layer');
-      let base = svg.querySelector('.x-base');
-      if (!base) {
-        base = el('g', { class: 'x-base' });
-        svg.insertBefore(base, layer);
-        const vb = svg.getAttribute('viewBox').split(' ').map(Number);
-        el('rect', { x: vb[0] - 5, y: vb[1] - 5, width: vb[2] + 10, height: vb[3] + 10, fill: '#0b2a44' }, base);
-        const cp = el('clipPath', { id: 'x-land' }, svg.querySelector('defs'));
-        for (const r of geo.ov.land) {
-          el('path', { d: d(r) + 'Z' }, cp);
-          el('path', { d: d(r) + 'Z', fill: '#2a2f33', stroke: '#46525e', 'stroke-width': .12 }, base);
-        }
-        for (const r of geo.ov.lakes) el('path', { d: d(r) + 'Z', fill: '#0b2a44' }, base);
-        el('g', { class: 'x-occ', 'clip-path': 'url(#x-land)' }, base);
-        for (const r of geo.ov.rivers) el('path', { d: d(r), fill: 'none', stroke: '#5fa4c4', 'stroke-width': .24 }, base);
-        for (const [n, pts, at] of mountains) {
-          el('path', { d: d(pts), fill: 'none', stroke: 'rgba(160,128,86,.42)', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, base);
-          const t = el('text', { x: at[0], y: -at[1], fill: '#bda57e', class: 'br-lbl' }, base);
-          t.textContent = n;
-        }
-        el('g', { class: 'x-line' }, base);
-        for (const [n, x, y] of cities) {
-          el('circle', { cx: x, cy: -y, r: .48, fill: n === '韶関' ? '#8bdfff' : '#e9eef3' }, base);
-          const t = el('text', { x: x + .85, y: -y + .45, fill: n === '韶関' ? '#8bdfff' : '#e9eef3', class: 'br-lbl' }, base);
-          t.style.fontSize = n === '韶関' ? '1.45px' : '1.3px';
-          t.textContent = n;
-        }
-        for (const [n, x, y] of seas) {
-          const t = el('text', { x, y: -y, fill: '#5f8fae', class: 'br-lbl' }, base);
-          t.textContent = n;
-        }
-      }
-      const occ = base.querySelector('.x-occ'), line = base.querySelector('.x-line');
-      occ.replaceChildren();
-      line.replaceChildren();
-      for (const r of s.regions || []) el('path', { d: d(r) + 'Z', fill: 'rgba(255,120,100,.2)', stroke: '#ff8f7e', 'stroke-width': .15, 'stroke-dasharray': '.6 .4' }, occ);
-      // 俯瞰の前線は歯のない太線
-      if (s.line) el('path', { d: d(s.line), fill: 'none', stroke: '#8bdfff', 'stroke-width': .55, 'stroke-linejoin': 'round', 'stroke-dasharray': s.code === 'S-02b' ? '1.2 .7' : '' }, line);
-      for (const l of s.elines || []) el('path', { d: d(l), fill: 'none', stroke: '#ff6a55', 'stroke-width': .6, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, line);
-    };
-  });
-
-  const OV_GROUPS = OV_JSON ? OV_JSON.groups : [{ subs: [0] }];
-  await page.evaluate(([n, m]) => { window.__ovCount = n; window.__opN = m; }, [OV_GROUPS.length, OP_GROUPS ? OP_GROUPS.length : opSlides.length]);
-
-  const {measure}=require('./briefing-fit.cjs');
-  const audit = [];
-  const shoot = async (which, opId, slides, prefix) => {
-    await page.evaluate(({ id, which }) => {
-      __p.open(id);
-
-    }, { id: opId, which });
-    if (which === 'op') {
-      await page.evaluate(drawBoard, { board:lc, labels:[['京広幹線',20,65],['仁化への道',55,70]],
-        towns:require('./site-check.cjs').checkSites(lc,sites.map(([id,name,x,y])=>({id,name,x,y})),require('./shaoguan/places.json'))
-          .filter(r=>['B','D','C'].includes(r.id)).map(r=>r.town) });
-      await page.evaluate(()=>window.__geo.el('g',{class:'x-op-extra'},document.querySelector('#briefingView .br-svg')));
-    }
-    const GR = which === 'ov' ? OV_GROUPS : OP_GROUPS;
-    const frames = GR ? GR.flatMap((g, gi) => g.subs.map((i, k) => ({ i, gi, k }))) : slides.map((s, i) => ({ i }));
-    for (const fr of frames) {
-      const i = fr.i, grp = GR ? GR[fr.gi] : null;
-      if (which === 'op') {
-        await page.evaluate(({ fr, i, n, s }) => {
-          if (!WOS_MENU.showBriefingStage(fr.gi ?? i, fr.k ?? 0)) throw new Error('作戦の撮影段階が見つからない');
-          window.__decorateOp(s);
-          const root = document.getElementById('briefingView');
-          root.querySelector('.br-count').textContent = (window.__ovCount + (fr.gi ?? i) + 1) + ' / ' + (window.__ovCount + window.__opN);
-          root.querySelector('#briefPrev').disabled = i === 0;
-          root.querySelector('#briefNext').disabled = i === n - 1;
-        }, { fr, i, n: slides.length, s: slides[i] });
-      } else {
-        await page.evaluate(({ i, s, slides, grp, fr, groups }) => {
-          __p.slide(i);
-          window.__decorateOverview(s);
-          const NS = 'http://www.w3.org/2000/svg', svg = document.querySelector('#briefingView .br-svg'), layer = svg.querySelector('.br-layer');
-          layer.querySelectorAll('g').forEach((g, k) => {
-            const items = slides[k].items || [];
-            for (const it of items) {
-              if (it.type === 'drop') {
-                const p = document.createElementNS(NS, 'path');
-                p.setAttribute('d', `M${it.at[0] - 1.4},${-it.at[1] - 1.4}L${it.at[0] + 1.4},${-it.at[1] - 1.4}L${it.at[0]},${-it.at[1] + 1}Z`);
-                p.setAttribute('fill', '#ff8f7e');
-                g.appendChild(p);
-              }
-            }
-            const arrows = [...g.querySelectorAll('path[marker-end]')], planItems = items.filter(it => it.type === 'arrow');
-            arrows.forEach((a, j) => {
-              const it = planItems[j];
-              if (it?.team === 'g') a.setAttribute('stroke', '#8fe8c0');
-              if (it?.dash) { a.setAttribute('stroke-dasharray', '1 .6'); a.dataset.prior = '1'; }
-            });
-          });
-          // 矢印を濃く・太く
-          const k = 1.9;
-          layer.querySelectorAll('path[marker-end]').forEach(p => {
-            const w = parseFloat(p.getAttribute('stroke-width')) * k;
-            p.setAttribute('stroke-width', w);
-            const da = p.getAttribute('stroke-dasharray');
-            if (da) p.setAttribute('stroke-dasharray', da.split(/[ ,]+/).map(v => parseFloat(v) * k).join(' '));
-          });
-          // 俯瞰は実際に起きたこと: その枚の侵攻は実線、前の枚は濃さ5割の点線
-          const gs = [...layer.querySelectorAll(':scope > g')];
-          gs.forEach((g, j) => {
-            const cur = j === gs.length - 1;
-            if(!cur){g.setAttribute('opacity',.5);g.querySelectorAll('text,rect,path:not([marker-end])').forEach(n=>n.remove());}
-            g.querySelectorAll('path[marker-end]').forEach(p => {
-              if (cur && p.dataset.prior) { p.setAttribute('stroke-dasharray', '1.4 1'); p.setAttribute('opacity', .5); } // それ以前の侵攻（前の枚と同じ見た目）
-              else if (cur) { if (p.getAttribute('stroke') === '#ff8f7e') p.removeAttribute('stroke-dasharray'); }
-              else p.setAttribute('stroke-dasharray', '1.4 1');
-            });
-          });
-          const lg = document.querySelector('#briefingView .br-legend');
-          if (lg) lg.innerHTML =
-            '<span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#ff8f7e" stroke-width="2"/></svg>侵攻（この時期）</span>' +
-            '<span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#ff8f7e" stroke-width="2" stroke-dasharray="4 3" opacity=".5"/></svg>それ以前の侵攻</span>' +
-            '<span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#7fe0c2" stroke-width="2"/></svg>味方の後退</span>' +
-            '<span><svg viewBox="0 0 26 8" aria-hidden="true"><rect x="1" y="1" width="22" height="6" fill="rgba(255,120,100,.3)" stroke="#ff8f7e"/></svg>敵の占領地域</span>' +
-            '<span><svg viewBox="0 0 26 8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="#8bdfff" stroke-width="2"/></svg>防衛線</span>';
-          const root = document.getElementById('briefingView');
-          const caps = root.querySelectorAll('.br-side .br-cap b');
-          const names = ['OVERVIEW　俯瞰', 'SITUATION　状況', 'FORCES　我が部隊', 'ENEMY　敵情', 'RESULT　結果'];
-          caps.forEach((c, idx) => { if (names[idx]) c.textContent = names[idx]; });
-          root.querySelector('.br-title span').textContent = s.date;
-          root.querySelector('.br-mapbox .br-cap .end').textContent = 'WUHAN — GUANGZHOU　約1,800 × 1,400 km';
-          const tl = root.querySelector('.br-timeline');
-          tl.querySelectorAll('.br-tick').forEach(t => t.remove());
-          const days = [['09.25', 0], ['09.28', 3], ['10.02', 7], ['10.03', 8]];
-          for (const [txt, dd] of days) {
-            const t = document.createElement('span');
-            t.className = 'br-tick';
-            t.style.left = (dd / 8 * 100) + '%';
-            t.textContent = txt;
-            tl.appendChild(t);
-          }
-          const seg = root.querySelector('.br-seg'), pos = s.span || [0, 1];
-          seg.style.left = (pos[0] / 8 * 100) + '%';
-          seg.style.width = (pos[1] / 8 * 100) + '%';
-          root.querySelector('.br-status span').textContent = 'A.E.45.09.25–10.03';
-          const esc = x => String(x).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-          const ph = root.querySelector('.br-phases');
-          ph.style.setProperty('--n', groups.length);
-          ph.innerHTML = groups.map((g, gi) => {
-            const s0 = slides[g.subs[0]];
-            return `<button type="button" class="br-plate br-ph" aria-pressed="${gi === fr.gi}"><code>${esc(g.code || s0.code)}　${esc(g.num || s0.num)}</code>${esc(g.title || s0.title)}</button>`;
-          }).join('');
-          if (grp.subs.length > 1) {
-            const gs2 = grp.span || grp.seg;
-            seg.style.left = (gs2[0] / 8 * 100) + '%';
-            seg.style.width = (gs2[1] / 8 * 100) + '%';
-            root.querySelector('.br-side').innerHTML =
-              `<div class="br-sec"><div class="br-cap"><b>OVERVIEW　俯瞰</b><span class="end">${esc(grp.code)}</span></div><div class="br-title"><b>${esc(grp.title)}</b><span>${esc(grp.date)}</span></div></div>` +
-              `<div class="br-sec"><div class="br-cap"><b>SITUATION　状況</b></div><p>${esc(grp.aim)}</p></div>` +
-              `<div class="br-sec"><div class="br-cap"><b>SEQUENCE　経過</b><span class="end">${fr.k + 1} / ${grp.subs.length}</span></div><ul class="x-steps">${grp.steps.map((x, j) => `<li class="${j === fr.k ? 'on' : j < fr.k ? 'done' : ''}">${esc(x)}</li>`).join('')}</ul></div>` +
-              `<div class="br-sec br-trg"><div class="br-cap"><b>RESULT　結果</b></div><ul>${grp.trg.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
-          }
-          root.querySelector('.br-count').textContent = (fr.gi + 1) + ' / ' + (groups.length + window.__opN);
-          root.querySelector('.br-side .br-cap .end').textContent = grp.code || s.code;
-          const n = root.querySelector('.br-side .br-cap b');
-          if (n && grp.subs.length === 1) root.querySelector('.br-title b').textContent = s.title;
-          if (grp.subs.length === 1) root.querySelector('.br-side .br-cap .end').textContent = grp.code;
-          root.querySelector('.br-side .br-title').insertAdjacentHTML('beforeend', __p.brForceMarkup(s.force));
-        }, { i, s: slides[i], slides, grp, fr, groups: GR });
-      }
-      await page.waitForTimeout(150);
-      const name = grp
-        ? (grp.subs.length > 1 ? `frames/${prefix}${String(fr.gi + 1).padStart(2, '0')}-${fr.k + 1}.png` : `${prefix}${String(fr.gi + 1).padStart(2, '0')}.png`)
-        : `${prefix}${String(i + 1).padStart(2, '0')}.png`;
-      audit.push(await measure(page,{s:slides[i],which,i,name,id:"shaoguan",board:lc,expected:sites.map(([id,name,x,y])=>({id,name,x,y}))}));
-      await page.screenshot({ path: path.join(OUT, name) });
-    }
+  if(!boardOnly) out.overview={
+    en:'SOUTH CHINA FRONT',command:out.command,file:'OV-2-03',theater:'WUHAN — GUANGZHOU　約1,800 × 1,400 km',
+    dateRange:'A.E.45.09.25–10.03',totalDays:8,days:[['09.25',0],['09.28',3],['10.02',7],['10.03',8]],
+    mapId:'southChina',viewBox:[0,-ov.h,ov.w,ov.h],groups:OV_JSON.groups,slides:ovSlides
   };
-
-  if(!boardOnly) await shoot('ov', '__ov', ovSlides, 'a-');
-  await shoot('op', '__op', opSlides, 'b-');
-  await browser.close();
-  if (pageErrors.length) throw new AggregateError(pageErrors, '撮影中にページ例外');
-
-  saveAudit(OUT,audit);
-  if(boardOnly) return;
-
-  // 動く枚（俯瞰2、作戦段階1）を GIF に。1段階2.2秒、最後は4秒止める。Python の Pillow で組む
-  require('child_process').execFileSync('python3',[path.join(__dirname,'briefing-gif.py'),OUT,JSON.stringify([])]);
-  console.log('ok');
+  const expected=sites.map(([id,name,x,y])=>({id,name,x,y}));
+  require('./site-check.cjs').checkSites(lc,expected,require('./shaoguan/places.json'));
+  await require('./briefing-capture.cjs')({page,browser,pageErrors,op,OUT,
+    board:lc,expected,skipGif:boardOnly,
+    map:{...geo.ov,cities:cities.map(([n,a,b])=>[n,...O(a,b)]),
+      mountains:mountains.map(([n,pts,at])=>[n,OL(pts),O(...at)]),seas}
+  });
 })().catch(e => { console.error(e); process.exit(1); });
